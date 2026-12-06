@@ -18,6 +18,12 @@ others, and the credit matters:
   Indonesian translation of the game itself, Mali support and the rest of the
   list below — is by UnknuwProjects.
 
+The downloadable GPU drivers are other people's work too: **MaliSX2** by
+[bmdhacks](https://github.com/bmdhacks/malisx2) for Mali GPUs, and the
+**Turnip** builds by [K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers)
+and [StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), from
+Mesa's Freedreno driver, for Adreno GPUs.
+
 **No game data is included or distributed here.** You need your own copy of
 the game; see *What you need*.
 

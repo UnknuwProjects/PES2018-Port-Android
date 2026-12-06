@@ -19,6 +19,12 @@ pekerjaan orang lain, dan kreditnya penting:
   terjemahan Bahasa Indonesia untuk game-nya sendiri, dukungan Mali dan
   sisanya di daftar bawah — adalah karya UnknuwProjects.
 
+Driver GPU yang bisa diunduh juga karya orang lain: **MaliSX2** oleh
+[bmdhacks](https://github.com/bmdhacks/malisx2) untuk GPU Mali, dan build
+**Turnip** oleh [K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers)
+dan [StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), dari
+driver Freedreno milik Mesa, untuk GPU Adreno.
+
 **Tidak ada data game yang disertakan atau dibagikan di sini.** Kamu butuh
 salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
 

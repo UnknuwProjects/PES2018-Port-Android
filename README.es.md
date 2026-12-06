@@ -19,6 +19,12 @@ de otros, y el crédito importa:
   panel de pausa dentro del juego, la traducción del propio juego, el
   soporte para Mali y el resto de la lista — es de UnknuwProjects.
 
+Los drivers de GPU descargables también son trabajo de otros: **MaliSX2**
+de [bmdhacks](https://github.com/bmdhacks/malisx2) para GPU Mali, y las
+builds de **Turnip** de [K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers)
+y [StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), del driver
+Freedreno de Mesa, para GPU Adreno.
+
 **Aquí no se incluye ni se distribuye ningún dato del juego.** Necesitas tu
 propia copia; mira *Qué necesitas*.
 
