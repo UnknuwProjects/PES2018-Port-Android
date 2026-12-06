@@ -44,8 +44,8 @@ salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
 - **Kontrol sentuh dengan L3 dan R3 tampil**, dalam layout Xbox maupun
   PlayStation, plus opsi fill screen untuk layar yang lebih sempit dari 16:9.
 - **Perbaikan untuk issue yang dilaporkan** di proyek aslinya: impor DLC yang
-  gagal di paket STFS besar (#10), deteksi fitur CPU yang salah baca di
-  sebagian HP (#16), dan label dialog yang tampil tak terlihat.
+  gagal di paket STFS besar ([sharifhidayatulloh/pes2018-recomp#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), deteksi fitur CPU yang salah baca di
+  sebagian HP ([sharifhidayatulloh/pes2018-recomp#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), dan label dialog yang tampil tak terlihat.
 
 ## Yang kamu butuhkan
 

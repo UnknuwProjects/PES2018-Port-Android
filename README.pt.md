@@ -48,8 +48,8 @@ sua própria cópia; veja *O que você precisa*.
   PlayStation, além de uma opção de preencher a tela para telas mais
   estreitas que 16:9.
 - **Correções de problemas relatados** no projeto original: a importação de
-  DLC que falhava em pacotes STFS grandes (#10), a detecção de recursos da
-  CPU que errava em alguns celulares (#16) e os rótulos de diálogo que
+  DLC que falhava em pacotes STFS grandes ([sharifhidayatulloh/pes2018-recomp#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), a detecção de recursos da
+  CPU que errava em alguns celulares ([sharifhidayatulloh/pes2018-recomp#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) e os rótulos de diálogo que
   apareciam invisíveis.
 
 ## O que você precisa
