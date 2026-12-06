@@ -43,8 +43,8 @@ the game; see *What you need*.
 - **Touch controls with L3 and R3 shown**, in both Xbox and PlayStation
   layouts, plus a fill-screen option for displays narrower than 16:9.
 - **Fixes for reported issues** from the original project: DLC imports
-  failing on large STFS packages ([sharifhidayatulloh/pes2018-recomp#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), CPU feature detection misreading
-  some phones ([sharifhidayatulloh/pes2018-recomp#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), and dialog labels that rendered invisibly.
+  failing on large STFS packages ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), CPU feature detection misreading
+  some phones ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), and dialog labels that rendered invisibly.
 
 ## What you need
 

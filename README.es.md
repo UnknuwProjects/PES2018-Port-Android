@@ -48,8 +48,8 @@ propia copia; mira *Qué necesitas*.
   PlayStation, además de una opción de pantalla completa para pantallas más
   estrechas que 16:9.
 - **Correcciones de problemas reportados** en el proyecto original: la
-  importación de DLC que fallaba con paquetes STFS grandes ([sharifhidayatulloh/pes2018-recomp#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), la
-  detección de funciones de la CPU que fallaba en algunos teléfonos ([sharifhidayatulloh/pes2018-recomp#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) y
+  importación de DLC que fallaba con paquetes STFS grandes ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), la
+  detección de funciones de la CPU que fallaba en algunos teléfonos ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) y
   etiquetas de diálogo que se renderizaban invisibles.
 
 ## Qué necesitas
