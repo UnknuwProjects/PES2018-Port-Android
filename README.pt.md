@@ -46,7 +46,7 @@ sua própria cópia; veja *O que você precisa*.
   de um toque no painel.
 - **Controles de toque com L3 e R3 visíveis**, nos layouts Xbox e
   PlayStation, além de uma opção de preencher a tela para telas mais
-  estreitas que 16:9.
+  estreitas que 16:9 ([#17](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/17), [#25](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/25)).
 - **Correções de problemas relatados** no projeto original: a importação de
   DLC que falhava em pacotes STFS grandes ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), a detecção de recursos da
   CPU que errava em alguns celulares ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) e os rótulos de diálogo que

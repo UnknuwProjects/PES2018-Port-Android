@@ -41,7 +41,7 @@ the game; see *What you need*.
   support it), and Mali phones get tuned defaults: a 30 FPS limit with frame
   generation and a one-tap **performance saver** preset in the panel.
 - **Touch controls with L3 and R3 shown**, in both Xbox and PlayStation
-  layouts, plus a fill-screen option for displays narrower than 16:9.
+  layouts, plus a fill-screen option for displays narrower than 16:9 ([#17](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/17), [#25](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/25)).
 - **Fixes for reported issues** from the original project: DLC imports
   failing on large STFS packages ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), CPU feature detection misreading
   some phones ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), and dialog labels that rendered invisibly.
