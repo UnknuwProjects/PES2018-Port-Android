@@ -11,7 +11,8 @@ Repo ini adalah rumah publik port oleh
 pekerjaan orang lain, dan kreditnya penting:
 
 - Kompilasi ulang dan runtime-nya berasal dari PES 2017 Android recomp oleh
-  PaulCombal, GuruMachanica dan para kontributor.
+  PaulCombal, GuruMachanica dan para kontributor, yang dipelihara sebagai
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - Port PES 2018 dari pekerjaan itu adalah karya
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - Rilis Android ini — main langsung dari image disc, panel pause dalam game,

@@ -10,7 +10,8 @@ This repository is the public home of the port by
 others, and the credit matters:
 
 - The recompilation and runtime come from the PES 2017 Android recomp by
-  PaulCombal, GuruMachanica and contributors.
+  PaulCombal, GuruMachanica and contributors, maintained as
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - The PES 2018 port of that work is by
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - This Android release — direct disc-image play, the in-game pause panel, the

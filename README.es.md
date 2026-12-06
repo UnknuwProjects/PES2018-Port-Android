@@ -11,7 +11,8 @@ Este repositorio es la casa pública del port de
 de otros, y el crédito importa:
 
 - La recompilación y el runtime vienen del recomp de PES 2017 para Android
-  de PaulCombal, GuruMachanica y colaboradores.
+  de PaulCombal, GuruMachanica y colaboradores, mantenido como
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - El port a PES 2018 de ese trabajo es de
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - Esta versión de Android — jugar directamente desde la imagen de disco, el
