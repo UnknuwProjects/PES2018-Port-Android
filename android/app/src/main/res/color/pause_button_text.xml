@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Words on a pause panel button: white on the navy at rest, navy on the
+     cyan bar while the button holds the focus or a press. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/pes_panel_deep" />
+    <item android:state_pressed="true" android:color="@color/pes_panel_deep" />
+    <item android:color="@color/pes_on_dark" />
+</selector>

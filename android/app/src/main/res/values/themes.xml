@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher's screens: a white page, navy type, red controls. -->
+    <style name="Theme.PES17" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pes_page</item>
+        <item name="colorPrimary">@color/pes_navy</item>
+        <item name="colorPrimaryDark">@color/pes_navy</item>
+        <item name="colorAccent">@color/pes_red</item>
+        <item name="colorControlActivated">@color/pes_red</item>
+        <item name="android:textColorPrimary">@color/pes_text</item>
+        <item name="android:textColorSecondary">@color/pes_muted</item>
+        <item name="buttonStyle">@style/PanelButton</item>
+        <item name="android:buttonStyle">@style/PanelButton</item>
+        <item name="alertDialogTheme">@style/Theme.PES17.Dialog</item>
+        <!-- The app's pages are white: the system bars show dark icons and the
+             page colour, so the status bar's time and battery stay readable. -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">@color/pes_page</item>
+        <item name="android:navigationBarColor">@color/pes_page</item>
+    </style>
+
+    <!-- The run: black behind the surface, and the dark pad editor over it. -->
+    <style name="Theme.PES17.Game" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="colorPrimary">#0E1A36</item>
+        <item name="colorPrimaryDark">#070D1C</item>
+        <item name="colorAccent">@color/pes_gold</item>
+        <item name="android:textColorPrimary">#EAF1FF</item>
+        <item name="android:textColorSecondary">#8FA0C2</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <!-- The in-game dialogs are the launcher's: a white panel over the run. -->
+        <item name="alertDialogTheme">@style/Theme.PES17.Dialog</item>
+    </style>
+
+    <!-- Every AlertDialog in the app (both themes point alertDialogTheme here):
+         the white panel with navy type, and buttons that are actually visible on
+         it. Base AlertDialog.AppCompat.Light leaves its borderless buttons with
+         a white label, which is invisible on the white panel. -->
+    <style name="Theme.PES17.Dialog" parent="Theme.AppCompat.Light.Dialog.Alert">
+        <item name="colorPrimary">@color/pes_navy</item>
+        <item name="colorPrimaryDark">@color/pes_navy</item>
+        <item name="colorAccent">@color/pes_red</item>
+        <item name="colorControlActivated">@color/pes_red</item>
+        <item name="android:textColorPrimary">@color/pes_text</item>
+        <item name="android:textColorSecondary">@color/pes_muted</item>
+        <item name="alertDialogStyle">@style/PES17.AlertDialog</item>
+        <item name="buttonBarPositiveButtonStyle">@style/DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/DialogButtonQuiet</item>
+        <item name="buttonBarNeutralButtonStyle">@style/DialogButtonQuiet</item>
+    </style>
+
+    <!-- The attrs AlertController reads with alertDialogStyle as defStyleAttr. -->
+    <style name="PES17.AlertDialog" parent="AlertDialog.AppCompat.Light">
+        <item name="buttonBarPositiveButtonStyle">@style/DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/DialogButtonQuiet</item>
+        <item name="buttonBarNeutralButtonStyle">@style/DialogButtonQuiet</item>
+    </style>
+
+    <!-- The confirming action: the app's navy action button. -->
+    <style name="DialogButton" parent="ActionButton">
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:minWidth">88dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+    </style>
+
+    <!-- A dialog that has to explain itself above a list of choices. -->
+    <style name="DialogTitle">
+        <item name="android:textColor">@color/pes_navy</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+
+    <style name="DialogBody">
+        <item name="android:textColor">@color/pes_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+
+    <!-- CANCEL and other ways out: blue capitals, no fill. -->
+    <style name="DialogButtonQuiet" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:minWidth">88dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:textColor">@color/pes_blue</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- A settings panel's header row: a solid bar, as the PES 6 menus' header strips. -->
+    <style name="SectionHeading">
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="android:background">@drawable/bg_section_bar</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:textColor">@color/pes_on_dark</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+
+    <!-- One setting: a row with a hairline under it, label on the left. -->
+    <style name="SettingLabel">
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:background">@drawable/bg_setting_row</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:paddingBottom">5dp</item>
+        <item name="android:textColor">@color/pes_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+
+    <style name="SettingHint">
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/pes_muted</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <style name="SettingSwitch">
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:background">@drawable/bg_setting_row</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:paddingBottom">5dp</item>
+        <item name="android:textColor">@color/pes_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+
+    <!-- The main menu's entries: big italic capitals, left-aligned, as PES 6's. -->
+    <style name="MenuEntry">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:drawableStart">@drawable/ic_menu_cursor_space</item>
+        <item name="android:textColor">@color/pes_navy</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:letterSpacing">0.04</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- The same entries in portrait, where the column scrolls: a row that
+         grows with the system font instead of a fixed 48dp box, so at
+         fontScale 2.0 the label is not cut off. The weight is cancelled, not
+         inherited. -->
+    <style name="MenuEntryRow" parent="MenuEntry">
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">0</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <!-- A card holding one group of settings (Display, Frame rate, ...). -->
+    <style name="SettingGroup">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:background">@drawable/bg_setting_group</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:padding">4dp</item>
+    </style>
+
+    <style name="TabEntry">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">34dp</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/pes_on_dark</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- BACK: gold italic capitals with an arrow, on the strip's navy. -->
+    <style name="BackButton">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textColor">@color/pes_gold</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <style name="PanelButton" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_button_action</item>
+        <item name="android:textColor">@color/pes_on_dark</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- PATCHES' actions: a full 48dp target, so a thumb or TalkBack hits it. -->
+    <style name="ActionButton" parent="PanelButton">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="DangerButton" parent="ActionButton">
+        <item name="android:background">@drawable/bg_button_danger</item>
+        <item name="android:textColor">@color/pes_red</item>
+    </style>
+
+    <style name="QuietButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/pes_blue</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- The pause panel's widgets are inflated under this overlay so their
+         accents (switch tracks, seek bars, radio buttons) come out in the
+         game's cyan instead of the game theme's gold. -->
+    <style name="ThemeOverlay.PES17.PausePanel" parent="">
+        <item name="colorAccent">@color/pes_cyan</item>
+        <item name="colorControlActivated">@color/pes_cyan</item>
+        <item name="android:textColorPrimary">@color/pes_on_dark</item>
+        <item name="android:textColorSecondary">@color/pes_panel_muted</item>
+    </style>
+
+    <!-- A pause panel section: the game's cyan bar, navy words on it. -->
+    <style name="PanelSection">
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:background">@color/pes_cyan</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:textColor">@color/pes_panel_deep</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:letterSpacing">0.06</item>
+    </style>
+
+    <!-- One pause panel setting: a flat row, label on the left, hairline under. -->
+    <style name="PanelLabel">
+        <item name="android:background">@drawable/bg_pause_row</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/pes_on_dark</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+
+    <style name="PanelSwitch">
+        <item name="android:background">@drawable/bg_pause_row</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:textColor">@color/pes_on_dark</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+
+    <style name="PanelHint">
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/pes_panel_muted</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <!-- A pause panel tab: white italic capitals; the chosen one sits on the
+         cyan bar with navy words (PausePanel swaps both). -->
+    <style name="PanelTab">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/pes_on_dark</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:letterSpacing">0.05</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- The pause panel's header and footer buttons. -->
+    <style name="PanelHeaderButton" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_pause_button</item>
+        <item name="android:textColor">@color/pause_button_text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- INSTALLED / INCOMPLETE / NOT INSTALLED, on a navy or red pill. -->
+    <style name="StatusPill">
+        <item name="android:background">@drawable/bg_pill_badge</item>
+        <item name="android:paddingStart">9dp</item>
+        <item name="android:paddingEnd">9dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:textColor">@color/pes_gold</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:textStyle">bold|italic</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:letterSpacing">0.06</item>
+    </style>
+</resources>

@@ -1,0 +1,95 @@
+# PES 2018 — Port Android
+
+Port Android dari **Pro Evolution Soccer 2018** (Xbox 360, Eropa) yang berjalan
+natif di HP ARM64. Kode PowerPC game ini dikompilasi ulang sejak awal ke C++
+dengan XenonRecomp; runtime tuan rumah menangani kernel, GPU (Vulkan) dan
+audio konsolnya, dan aplikasi Kotlin mengurus penyiapan, pengaturan dan
+peluncuran.
+
+Repo ini adalah rumah publik port oleh
+[UnknuwProjects](https://github.com/UnknuwProjects). Port ini berdiri di atas
+pekerjaan orang lain, dan kreditnya penting:
+
+- Kompilasi ulang dan runtime-nya berasal dari PES 2017 Android recomp oleh
+  PaulCombal, GuruMachanica dan para kontributor.
+- Port PES 2018 dari pekerjaan itu adalah karya
+  [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
+- Rilis Android ini — main langsung dari image disc, panel pause dalam game,
+  terjemahan Bahasa Indonesia untuk game-nya sendiri, dukungan Mali dan
+  sisanya di daftar bawah — adalah karya UnknuwProjects.
+
+**Tidak ada data game yang disertakan atau dibagikan di sini.** Kamu butuh
+salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
+
+## Bedanya dari port aslinya
+
+- **Main langsung dari image disc.** Arahkan aplikasi ke ISO milikmu dan
+  main — tanpa install 7,3 GB. File game, simpanan dan log tinggal di folder
+  bersama yang kamu pilih, di luar `Android/data`, jadi mencopot aplikasi
+  tidak menghilangkan apa pun.
+- **Game-nya berbahasa Indonesia.** 11.364 string milik game sendiri — menu,
+  Liga Master, Menjadi Legenda, tips permainan, pesan sistem — diterjemahkan
+  dan tertanam di APK. ISO tidak pernah diubah; terjemahannya dimuat sebagai
+  overlay dan bisa dimatikan.
+- **Aplikasi empat bahasa.** Launcher dan panel pause berbahasa Indonesia,
+  Inggris, Spanyol dan Portugis, dipilih di satu tempat: satu pengaturan
+  bahasa di launcher dan di panel mengatur antarmuka dan teks game sekaligus.
+- **Panel pause bergaya game-nya sendiri.** Navy gelap dan cyan, seperti menu
+  game-nya, dengan tab grafik, performa, kontrol, driver dan cheat (ukuran
+  bola, penonton) — menggantikan dialog bawaan.
+- **Dukungan Mali yang langsung bekerja.** MaliSX2 bisa diunduh dari dalam
+  aplikasi, multisampling dijaga mati selama driver itu aktif (dia memang
+  tidak mendukungnya), dan HP Mali mendapat bawaan yang disetel: batas 30 FPS
+  dengan frame generation dan preset **Hemat performa** satu sentuh di panel.
+- **Kontrol sentuh dengan L3 dan R3 tampil**, dalam layout Xbox maupun
+  PlayStation, plus opsi fill screen untuk layar yang lebih sempit dari 16:9.
+- **Perbaikan untuk issue yang dilaporkan** di proyek aslinya: impor DLC yang
+  gagal di paket STFS besar (#10), deteksi fitur CPU yang salah baca di
+  sebagian HP (#16), dan label dialog yang tampil tak terlihat.
+
+## Yang kamu butuhkan
+
+- HP **Android arm64**, disarankan Android 10 atau lebih baru, dengan Vulkan
+  dan ruang kosong sekitar 10 GB.
+- Salinan milikmu sendiri dari **PES 2018 untuk Xbox 360, Eropa** (XEX versi
+  16). Region dan versi lain tidak akan bekerja — aplikasi memeriksa SHA-256
+  executable-nya dan memberi tahu kalau milikmu berbeda. Image disc (ISO)
+  maupun folder hasil ekstrak sama-sama bisa.
+
+## Cara pasang
+
+1. Unduh `PES2018.apk` dari
+   [rilis terbaru](https://github.com/UnknuwProjects/PES2018-Port-Android/releases/latest)
+   dan pasang. Android mungkin memintamu mengizinkan pemasangan dari file
+   manager; Play Protect mungkin menawarkan memindai aplikasinya — itu wajar
+   untuk aplikasi yang dipasang di luar Play Store.
+2. Buka aplikasinya dan pilih folder tempat game-mu berada, atau file
+   ISO-nya langsung.
+3. Di HP Mali, buka layar **Driver** dan unduh **MaliSX2** — di kebanyakan
+   GPU Mali dia terasa jauh lebih mulus daripada driver bawaan.
+4. Ketuk **Kick Off** dan main. Panel pause terbuka di tengah pertandingan;
+   preset Hemat performa ada di tab Performa-nya.
+
+## Periksa unduhanmu
+
+APK rilis ditandatangani dengan kunci proyek ini sendiri. Kalau sidik jari
+APK yang kamu unduh berbeda dari ini, itu bukan dari sini:
+
+```
+SHA-256: 8F:D1:4C:92:1C:12:F6:54:99:42:74:A3:87:84:E4:1C:78:EF:FD:1A:0D:3A:F9:CF:D7:8A:87:B4:FB:AF:82:1E
+```
+
+## Dukungan
+
+Laporan bug paling cepat lewat Telegram: https://t.me/unknuwprojects —
+laporan yang disertai model HP, versi Android dan log game (di folder `logs`
+di samping game-mu) adalah laporan yang benar-benar bisa diperbaiki.
+
+Kalau port ini berharga buatmu:
+[Saweria](https://saweria.co/Unknuw) ·
+[Sociabuzz](https://sociabuzz.com/unknuw/tribe)
+
+## Lisensi
+
+GPL-3.0 — lihat [LICENSE](LICENSE). Game-nya sendiri milik pemiliknya
+masing-masing; tidak ada bagian darinya di repo ini.

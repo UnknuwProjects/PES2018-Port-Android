@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The driver in use: a translucent wash of the app's blue (pes_blue at
+     15%) over the chosen row, deeper while the row is pressed, so the
+     choice reads on the row itself and a press still answers. The row's
+     navy text stays readable on both. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#4D004D98" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#26004D98" />
+        </shape>
+    </item>
+</selector>

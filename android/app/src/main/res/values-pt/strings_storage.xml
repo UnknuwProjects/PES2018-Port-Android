@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Configurações > ARQUIVOS DO JOGO: o resumo de patches somente leitura e as
+  linhas de armazenamento. Fora de strings.xml para que esta tela tenha seu
+  próprio texto.
+-->
+<resources>
+
+    <string name="settings_row_patch">PATCH</string>
+    <string name="settings_row_edited">DADOS EDITADOS</string>
+    <string name="settings_row_previous">ANTERIOR</string>
+    <string name="settings_row_title">%1$s — %2$s</string>
+
+    <string name="settings_change_folder">Mudar a pasta do jogo</string>
+    <string name="settings_install_hint">Copia os arquivos do jogo da sua própria imagem de disco ou de uma pasta extraída para dentro do app. São necessários cerca de 7 GB de espaço livre.</string>
+
+    <string name="patch_summary_none">Nenhum — instale em PATCHES</string>
+    <string name="patch_summary_hand">Encontrado na pasta do jogo</string>
+    <string name="patch_summary_stale">Mudado na pasta do jogo</string>
+    <string name="patch_summary_stats_dp">%1$d CPK · %2$s · DpFileList %3$s, %4$d itens</string>
+    <string name="patch_summary_stats_no_dp">%1$d CPK · %2$s · sem DpFileList</string>
+    <string name="edit_summary_none">Nenhum instalado.</string>
+    <string name="edit_summary_stats">%1$s · %2$s · v%3$d · %4$s jogadores · %5$d times · %6$s</string>
+    <string name="previous_none">Nenhum mantido.</string>
+    <string name="previous_patch_modified">Patch anterior \u00b7 modificado em %1$s</string>
+    <string name="previous_edit_modified">Edit save anterior \u00b7 modificado em %1$s</string>
+    <string name="previous_patch_line">Patch: %1$s · %2$s · %3$s</string>
+    <string name="previous_edit_line">Editado: %1$s · %2$s · %3$s</string>
+    <string name="settings_section_patches">Patches (somente leitura)</string>
+    <string name="patches_summary_hint">Instale, restaure e remova pacotes de dados na tela PATCHES.</string>
+
+    <string name="storage_measuring">Medindo…</string>
+    <string name="storage_unavailable">Nenhuma pasta do jogo escolhida ainda; os tamanhos aparecem quando houver uma.</string>
+    <string name="storage_row_game">Arquivos do jogo</string>
+    <string name="storage_row_patch_data">Dados de patch (dlc)</string>
+    <string name="storage_row_saves">Saves</string>
+    <string name="storage_row_system">Save do sistema (gerenciado pelo jogo)</string>
+    <string name="storage_row_save_backups">Backups de saves</string>
+    <string name="storage_row_patch_backups">Backups de patches</string>
+    <string name="storage_row_staging">Área temporária (resto de instalação)</string>
+    <string name="storage_row_app_data">Dados do app (shaders, logs, capturas)</string>
+    <string name="storage_row_free">Espaço livre</string>
+    <string name="storage_note">Os tamanhos são medidos em segundo plano. O espaço livre é o que o armazenamento que guarda a pasta do jogo relata.</string>
+
+</resources>

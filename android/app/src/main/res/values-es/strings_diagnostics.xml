@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  El texto propio de la exportación de diagnósticos: la hoja de compartir y
+  los fallos que la pantalla tiene que decir en voz alta. El informe en sí
+  está en inglés para un desarrollador y se escribe en DiagnosticsReport.kt.
+
+  El botón y sus etiquetas viven en strings.xml con el resto de la pantalla
+  de ajustes; estas son solo las cadenas que usan Diagnostics.kt y
+  Downloads.kt.
+-->
+<resources>
+
+    <string name="diagnostics_share_title">Enviar diagnósticos</string>
+    <string name="diagnostics_running">Ya hay una exportación de diagnósticos en curso.</string>
+    <string name="diagnostics_failed">El ZIP de diagnósticos no se pudo escribir: %1$s</string>
+    <string name="diagnostics_no_space">No hay espacio libre suficiente para el ZIP de diagnósticos.</string>
+    <string name="diagnostics_no_folder">La carpeta de diagnósticos no se pudo crear.</string>
+
+    <string name="diagnostics_downloads_permission">Permite el acceso al almacenamiento para guardar en Descargas.</string>
+    <string name="diagnostics_downloads_failed">No se pudo guardar en Descargas: %1$s</string>
+
+</resources>

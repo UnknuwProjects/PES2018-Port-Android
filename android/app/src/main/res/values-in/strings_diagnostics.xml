@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Teks milik ekspor diagnostik itu sendiri: lembar bagikan dan kegagalan yang
+  harus diucapkan layar. Laporannya sendiri berbahasa Inggris untuk developer
+  dan ditulis di DiagnosticsReport.kt.
+
+  Tombol dan labelnya ada di strings.xml bersama sisa layar pengaturan; ini
+  hanya string yang dipakai Diagnostics.kt dan Downloads.kt.
+-->
+<resources>
+
+    <string name="diagnostics_share_title">Kirim diagnostik</string>
+    <string name="diagnostics_running">Ekspor diagnostik sudah berjalan.</string>
+    <string name="diagnostics_failed">ZIP diagnostik tidak bisa ditulis: %1$s</string>
+    <string name="diagnostics_no_space">Ruang kosong tidak cukup untuk ZIP diagnostik.</string>
+    <string name="diagnostics_no_folder">Folder diagnostik tidak bisa dibuat.</string>
+
+    <string name="diagnostics_downloads_permission">Izinkan akses penyimpanan untuk menyimpan ke Downloads.</string>
+    <string name="diagnostics_downloads_failed">Tidak bisa menyimpan ke Downloads: %1$s</string>
+
+</resources>

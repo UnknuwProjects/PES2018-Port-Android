@@ -1,0 +1,8 @@
+# Game material never belongs in this repository.
+*.iso
+*.xex
+*.cpk.orig
+/game/
+/games/
+*.keystore
+*.jks
