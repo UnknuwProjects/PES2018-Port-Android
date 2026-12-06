@@ -88,7 +88,7 @@ SHA-256: 8F:D1:4C:92:1C:12:F6:54:99:42:74:A3:87:84:E4:1C:78:EF:FD:1A:0D:3A:F9:CF
 
 ## Dukungan
 
-Laporan bug paling cepat lewat Telegram: https://t.me/unknuwprojects —
+Laporan bug lewat [GitHub Issues](https://github.com/UnknuwProjects/PES2018-Port-Android/issues) —
 laporan yang disertai model HP, versi Android dan log game (di folder `logs`
 di samping game-mu) adalah laporan yang benar-benar bisa diperbaiki.
 

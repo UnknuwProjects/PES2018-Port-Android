@@ -94,8 +94,7 @@ SHA-256: 8F:D1:4C:92:1C:12:F6:54:99:42:74:A3:87:84:E4:1C:78:EF:FD:1A:0D:3A:F9:CF
 
 ## Suporte
 
-Relatos de bugs chegam mais rápido pelo Telegram:
-https://t.me/unknuwprojects — um relato com o modelo do celular, a versão
+Relatos de bugs vão pelo [GitHub Issues](https://github.com/UnknuwProjects/PES2018-Port-Android/issues) — um relato com o modelo do celular, a versão
 do Android e o log do jogo (na pasta `logs` ao lado do seu jogo) é um relato
 que dá para corrigir de verdade.
 
