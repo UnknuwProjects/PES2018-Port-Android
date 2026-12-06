@@ -42,7 +42,7 @@ if [ "${1:-}" = "--" ]; then
   LABEL_B=${1:?label after --}; shift
   while [ $# -gt 0 ]; do ENV_B+=("$1"); shift; done
 fi
-PKG=com.pes2018.recomp
+PKG=com.unknuw.pes2018.unofficial
 ACT=$PKG/com.pes2017.recomp.MainActivity
 F=/sdcard/Android/data/$PKG/files
 OUT=${OUT:-/tmp/pes17_ab}; mkdir -p "$OUT"

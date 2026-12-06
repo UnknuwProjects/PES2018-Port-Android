@@ -49,7 +49,7 @@ android {
     ndkVersion = setting("PES17_NDK_VERSION") ?: "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.pes2018.recomp"
+        applicationId = "com.unknuw.pes2018.unofficial"
         // A build with its own package (PES17_APP_ID_SUFFIX=diag gives
         // com.pes2017.recomp.diag) installs beside the release instead of over
         // it, which is what a diagnostic build next to a working one wants.

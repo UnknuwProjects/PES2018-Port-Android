@@ -58,7 +58,7 @@
             android:paddingStart="10dp"
             android:paddingTop="6dp"
             android:paddingBottom="4dp"
-            android:text="https://github.com/sharifhidayatulloh/pes2018-recomp"
+            android:text="https://github.com/UnknuwProjects/PES2018-Port-Android"
             android:textColor="@color/pes_blue"
             android:textColorLink="@color/pes_blue"
             android:textSize="13sp"
