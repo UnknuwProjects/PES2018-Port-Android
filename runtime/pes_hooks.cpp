@@ -168,9 +168,77 @@ namespace
     }
 }
 
+// Replay-skip diagnostics, on only with the same switch as the widened
+// edge below (PES17_REPLAY_EDGE_WIDE=1): the widened edge alone did not
+// make replays skippable on device, and the log said nothing about why.
+// These probes answer, from one run, whether the flow script asks
+// CheckPadInput at all during a replay, what it asks for, whether live
+// button bits ever enter the history ring, and how often the widened
+// edge fires. Log-only: no answer the title gets is changed.
+//
+// Throttling: CheckPadInput lines are sampled to at most four a second,
+// plus every hit (result 1) up to a hundred; ring pushes are sampled
+// every 2400 calls (the push runs for all 24 records each frame), plus
+// every push whose previous slot carried button bits, up to two hundred.
+// A counter summary rides the push hook every 7200 calls.
+namespace replayprobe
+{
+    bool On()
+    {
+        static const bool on = env::Flag("PES17_REPLAY_EDGE_WIDE");
+        if (on)
+        {
+            static std::atomic<int> announced{ 0 };
+            if (announced++ == 0)
+                LOGI("replayprobe: active (CheckPadInput, ring push and widened-edge "
+                     "counters; sampled, see pes_hooks.cpp)");
+        }
+        return on;
+    }
+
+    std::atomic<uint64_t> gPadCalls{ 0 }, gPadHits{ 0 }, gPushCalls{ 0 },
+        gPushFilled{ 0 }, gPushButtons{ 0 }, gWideFired{ 0 }, gEdgeHits{ 0 };
+
+    // At most `perSecond` sampled lines from this bucket.
+    bool Sample(std::atomic<int64_t>& lastMs, int perSecond)
+    {
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        int64_t last = lastMs.load(std::memory_order_relaxed);
+        if (now - last < 1000 / perSecond) return false;
+        return lastMs.compare_exchange_strong(last, now, std::memory_order_relaxed);
+    }
+
+    uint32_t Word(uint32_t address)
+    {
+        return EdgeReadable(address) ? uint32_t(*GuestPtr<be32>(address)) : 0xDEADDEADu;
+    }
+
+    int32_t Head(uint32_t record)
+    {
+        const int32_t head = int32_t(Word(record + 2000));
+        return head >= 0 && head < 100 ? head : -1;
+    }
+
+    uint32_t SlotWord0(uint32_t record, int32_t head, uint32_t depth)
+    {
+        if (head < 0 || depth > 99) return 0xDEADDEADu;
+        return Word(record + uint32_t(EdgeSlot(head, depth)) * 20);
+    }
+
+    int32_t ArgInt(uint32_t args, uint32_t offset)
+    {
+        const uint32_t bits = Word(args + offset);
+        float value = 0.0f;
+        std::memcpy(&value, &bits, sizeof value);
+        return int32_t(value < 0 ? value - 0.5f : value + 0.5f);
+    }
+}
+
 GUEST_HOOK(82A92210)
 {
-    static const bool wide = env::Flag("PES17_REPLAY_EDGE_WIDE");
+    static const bool wide = replayprobe::On();
     if (!wide)
     {
         GUEST_ORIG(82A92210)(ctx, base);
@@ -195,6 +263,7 @@ GUEST_HOOK(82A92210)
     if (!record) return;
     if (ctx.r3.u32 != 0)
     {
+        replayprobe::gEdgeHits.fetch_add(1, std::memory_order_relaxed);
         EdgeNoteFired(record, bit, EdgeSlot(head, depth), head);
         return;
     }
@@ -211,7 +280,108 @@ GUEST_HOOK(82A92210)
         return;
     }
     EdgeNoteFired(record, bit, slot, head);
+    const uint64_t fired = replayprobe::gWideFired.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (fired <= 20 || fired % 100 == 0)
+        LOGI("replayprobe: widened edge fired #%llu (bit %u depth %u head %d)",
+             (unsigned long long)fired, bit, depth, head);
     ctx.r3.u64 = 1;
+}
+
+// CheckPadInput, the flow scripts' input bind (sub_8317C1E8): r3 is the
+// script argument block, floats at +4 player, +8 mode (0 press edge,
+// 1 level, 2 release edge), +12 button bit, +16 depth; the records hang
+// off *( *(r3) + 72 ), 2004 bytes each. Logged with the ring slots the
+// query spans, so a replay run shows whether the script asks, for which
+// bit, and what the ring held when it asked.
+GUEST_HOOK(8317C1E8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(8317C1E8)(ctx, base);
+        return;
+    }
+    const uint32_t args = ctx.r3.u32;
+    const int32_t player = replayprobe::ArgInt(args, 4);
+    const int32_t mode = replayprobe::ArgInt(args, 8);
+    const int32_t bit = replayprobe::ArgInt(args, 12);
+    const int32_t depth = replayprobe::ArgInt(args, 16);
+    uint32_t record = 0;
+    int32_t head = -1;
+    uint32_t slot = 0xDEADDEADu, older = 0xDEADDEADu;
+    if (player >= 0 && player < 24 && depth >= 0 && depth <= 98)
+    {
+        const uint32_t scriptCtx = replayprobe::Word(args);
+        const uint32_t records = replayprobe::Word(scriptCtx + 72);
+        if (EdgeReadable(records))
+        {
+            record = records + uint32_t(player) * 2004;
+            head = replayprobe::Head(record);
+            slot = replayprobe::SlotWord0(record, head, uint32_t(depth));
+            older = replayprobe::SlotWord0(record, head, uint32_t(depth) + 1);
+        }
+    }
+    GUEST_ORIG(8317C1E8)(ctx, base);
+    const uint32_t result = ctx.r3.u32;
+    const uint64_t calls = replayprobe::gPadCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t hits = result ? replayprobe::gPadHits.fetch_add(1, std::memory_order_relaxed) + 1
+                                 : replayprobe::gPadHits.load(std::memory_order_relaxed);
+    static std::atomic<int64_t> lastLog{ 0 };
+    if ((result && hits <= 100) || replayprobe::Sample(lastLog, 4))
+        LOGI("replayprobe: CheckPadInput mode %d player %d bit %d depth %d -> %u "
+             "(head %d slot %08X older %08X%s, calls %llu hits %llu)",
+             mode, player, bit, depth, result, head, slot, older,
+             (older & 0x80000000u) ? " veto" : "", (unsigned long long)calls,
+             (unsigned long long)hits);
+}
+
+// The ring push for one record (sub_82A8E6D8: records base in r3, player
+// in r4): advances the head and leaves the new slot as 0x80000000 for the
+// fill step. The slot being left says whether the fill ever ran: marker
+// still set means nobody filled it, button bits mean live input entered
+// the ring. That distinction is the whole question during a replay.
+GUEST_HOOK(82A8E6D8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A8E6D8)(ctx, base);
+        return;
+    }
+    const uint32_t records = ctx.r3.u32;
+    const int32_t player = int32_t(ctx.r4.u32);
+    uint32_t previous = 0xDEADDEADu;
+    int32_t head = -1;
+    if (player >= 0 && player < 24 && EdgeReadable(records))
+    {
+        const uint32_t record = records + uint32_t(player) * 2004;
+        head = replayprobe::Head(record);
+        previous = replayprobe::SlotWord0(record, head, 0);
+    }
+    GUEST_ORIG(82A8E6D8)(ctx, base);
+    const uint64_t calls = replayprobe::gPushCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool filled = previous != 0xDEADDEADu && !(previous & 0x80000000u);
+    const bool buttons = (previous & 0x7FFFFFFFu) != 0;
+    if (filled) replayprobe::gPushFilled.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t withButtons =
+        buttons ? replayprobe::gPushButtons.fetch_add(1, std::memory_order_relaxed) + 1
+                : replayprobe::gPushButtons.load(std::memory_order_relaxed);
+    if ((buttons && withButtons <= 200) || calls % 2400 == 0)
+        LOGI("replayprobe: ring push player %d head %d previous slot %08X%s "
+             "(pushes %llu filled %llu with-buttons %llu)",
+             player, head, previous,
+             previous == 0x80000000u ? " unfilled-marker" : filled ? " filled" : "",
+             (unsigned long long)calls,
+             (unsigned long long)replayprobe::gPushFilled.load(std::memory_order_relaxed),
+             (unsigned long long)withButtons);
+    if (calls % 7200 == 0)
+        LOGI("replayprobe: summary pad calls %llu hits %llu, pushes %llu filled %llu "
+             "with-buttons %llu, edge hits %llu widened fired %llu",
+             (unsigned long long)replayprobe::gPadCalls.load(std::memory_order_relaxed),
+             (unsigned long long)replayprobe::gPadHits.load(std::memory_order_relaxed),
+             (unsigned long long)calls,
+             (unsigned long long)replayprobe::gPushFilled.load(std::memory_order_relaxed),
+             (unsigned long long)withButtons,
+             (unsigned long long)replayprobe::gEdgeHits.load(std::memory_order_relaxed),
+             (unsigned long long)replayprobe::gWideFired.load(std::memory_order_relaxed));
 }
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
