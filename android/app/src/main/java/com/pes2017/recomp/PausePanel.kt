@@ -146,6 +146,7 @@ class PausePanel(
     private lateinit var testingDisplayPacingSwitch: SwitchCompat
     private lateinit var testingBindlessSwitch: SwitchCompat
     private lateinit var testingHudFitSwitch: SwitchCompat
+    private lateinit var testingGuestCpuSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
@@ -372,6 +373,13 @@ class PausePanel(
                 refreshFooter()
             }
         }
+        testingGuestCpuSwitch = panel.findViewById(R.id.panel_testing_guest_cpu)
+        testingGuestCpuSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingGuestCpu = on
+                refreshFooter()
+            }
+        }
 
         // The language is staged like the picture settings, not live like
         // the rest of its page -- and staging it is not a picture change,
@@ -462,6 +470,7 @@ class PausePanel(
         testingDisplayPacingSwitch.isChecked = values.testingDisplayPacing
         testingBindlessSwitch.isChecked = values.testingBindless
         testingHudFitSwitch.isChecked = values.testingHudFit
+        testingGuestCpuSwitch.isChecked = values.testingGuestCpu
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()

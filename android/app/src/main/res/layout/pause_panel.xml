@@ -1038,6 +1038,19 @@
                         android:layout_height="wrap_content"
                         android:text="@string/testing_hud_fit_hint" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_guest_cpu"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_guest_cpu" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_guest_cpu_hint" />
+
                     <TextView
                         style="@style/PanelHint"
                         android:layout_width="match_parent"

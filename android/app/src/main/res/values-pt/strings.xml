@@ -62,6 +62,8 @@
     <string name="testing_bindless_hint">Ligado, as texturas vivem numa tabela de descritores que o shader indexa diretamente, se o driver oferecer descriptor indexing completo; senão, os conjuntos de descritores de textura são reutilizados em vez de criados para cada combinação. Desligado por padrão enquanto é testado. Precisa reiniciar.</string>
     <string name="testing_hud_fit">HUD sem distorção</string>
     <string name="testing_hud_fit_hint">Ligado, com a câmera no formato da tela numa tela mais larga ou mais estreita, a interface da partida (radar, placar, barras de nomes) mantém as proporções originais numa área 16:9 centralizada em vez de esticar com a tela. Fundos de menu e imagens em tela cheia não são alterados. Desligado por padrão enquanto é testado. Precisa reiniciar.</string>
+    <string name="testing_guest_cpu">Amostrador de CPU guest</string>
+    <string name="testing_guest_cpu_hint">Ligado, as threads do jogo são amostradas 250 vezes por segundo e as funções guest mais ocupadas são escritas no log a cada 10 segundos, para uma partida lenta poder ser lida depois e a próxima correção ir ao lugar certo. É uma ferramenta de medição, não um ajuste de velocidade: deixe desligado para jogar normal. Desligado por padrão. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>

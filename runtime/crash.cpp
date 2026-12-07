@@ -677,6 +677,7 @@ const char* crash::CurrentThreadName() { return t_name; }
 
 void crash::UnregisterThread()
 {
+    profiler::Forget();
     std::lock_guard g(g_threadsLock);
     pthread_t self = pthread_self();
     for (auto it = g_threads.begin(); it != g_threads.end(); ++it)
@@ -860,7 +861,7 @@ void crash::RegisterThread(const char* name)
 }
 
 const char* crash::CurrentThreadName() { return t_name; }
-void crash::UnregisterThread() {}
+void crash::UnregisterThread() { profiler::Forget(); }
 
 void crash::DumpAllThreads(const char* reason)
 {

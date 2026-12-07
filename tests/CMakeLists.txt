@@ -236,3 +236,12 @@ add_executable(disc-backend-test
     "${PES17_RUNTIME}/kernel/disc_table.cpp")
 target_include_directories(disc-backend-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME disc-backend COMMAND disc-backend-test)
+
+# ---- the guest CPU sampler's aggregation -------------------------------------
+# Leaf and inclusive counts over sampled stacks (runtime/profile_agg.h): a
+# repeated stack address once a sample, zero frames skipped, the top cut and
+# the percentages the ten-second guest-cpu report prints. Header-only.
+add_executable(profile-agg-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/profile_agg_test.cpp")
+target_include_directories(profile-agg-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME profile-agg COMMAND profile-agg-test)
