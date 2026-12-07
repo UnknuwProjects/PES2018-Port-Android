@@ -116,7 +116,10 @@ android {
 
     // One executable, one app: PES 2017 is installed from the disc as it is.
     defaultConfig {
-        resValue("string", "app_name", "PES 2018")
+        // Beta builds carry their version in the launcher label
+        // (PES17_APP_LABEL, set by beta.yml) so a test build is never
+        // mistaken for the release beside it.
+        resValue("string", "app_name", setting("PES17_APP_LABEL") ?: "PES 2018")
     }
 
     // -PprebuiltNative=<dir with arm64-v8a/*.so> packages libraries built by

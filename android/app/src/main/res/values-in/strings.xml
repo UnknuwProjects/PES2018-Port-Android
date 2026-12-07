@@ -14,7 +14,7 @@
     <string name="qg_title">Grafis &amp; performa</string>
     <string name="qg_preset">Preset</string>
     <string name="qg_scene">Resolusi adegan: %1$d%%</string>
-    <string name="qg_scale">Resolusi internal: %1$dx (1x = 1280x720; 2x atau 3x untuk GPU yang kuat)</string>
+    <string name="qg_scale">Resolusi internal: %1$dx (1x = 1280x720; 2x, 3x atau 4x untuk GPU yang kuat)</string>
     <string name="qg_fps">Batas frame rate: %1$d</string>
     <string name="qg_msaa">Anti-aliasing (MSAA)</string>
     <string name="qg_fsr">Upscaler FSR</string>
@@ -303,6 +303,8 @@
     <string name="preset_low">Rendah</string>
     <string name="preset_medium">Sedang</string>
     <string name="preset_high">Tinggi</string>
+    <string name="preset_potato">Rata Tanah</string>
+    <string name="preset_maxed">Rata Kanan</string>
     <string name="preset_custom">Kustom</string>
     <string name="preset_detected">HP ini terlihat seperti %1$s (%2$s; %3$s, %4$d core cepat di %5$d MHz, %6$.1f GB). Preset mengatur kualitas render, aturan panas dan beban GPU, multisampling, FSR, batas frame rate dan mode memori rendah; ubah salah satunya setelahnya dan preset akan terbaca Kustom.</string>
     <string name="preset_gpu_unknown">GPU tidak dikenal</string>
@@ -312,7 +314,7 @@
     <string name="resolution">Resolusi tampilan: %1$d%%</string>
     <string name="resolution_hint">Berapa banyak piksel yang digambar di layar, sebagai bagian darinya. Tampilan menaikkan hasilnya. PES menggambar pada 1280×720 yang tetap, jadi ini kebanyakan menukar ketajaman dengan baterai.</string>
     <string name="render_scale">Pengali render internal: %1$dx</string>
-    <string name="render_scale_hint">Menggambar pertandingan pada 2x atau 3x dari 1280×720 milik konsol. Butuh banyak GPU; biarkan di 1x kecuali HP-nya punya ruang sisa.</string>
+    <string name="render_scale_hint">Menggambar pertandingan pada 2x, 3x atau 4x dari 1280×720 milik konsol. Butuh banyak GPU; biarkan di 1x kecuali HP-nya punya ruang sisa.</string>
     <string name="msaa">Tepi halus (multisampling)</string>
     <string name="msaa_hint">Menjaga garis lapangan yang tipis tidak pecah jadi garis putus-putus. Murah di kebanyakan HP; matikan kalau pertandingan tersendat.</string>
     <string name="prefer_60">Kunci tampilan ke 60 Hz</string>

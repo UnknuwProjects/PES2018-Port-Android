@@ -205,13 +205,15 @@ bool vk::renderer::Initialise()
                      : "the device draws at 1x only");
     }
 
-    // PES17_SCALE=2 or 3 draws everything that many times wider and taller. A
+    // PES17_SCALE=2..4 draws everything that many times wider and taller. A
     // surface is at most 4096 of the title's pixels either way, and the scale
-    // is lowered until that fits an image of the device's.
+    // is lowered until that fits an image of the device's — so 4x needs a
+    // 16384-pixel image limit, and no phone's 8192 or 16384 limit holds the
+    // 32768 an 8x scale would need.
     {
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g.physical, &properties);
-        const uint32_t asked = uint32_t(std::clamp<uint64_t>(env::Number("PES17_SCALE", 1), 1, 3));
+        const uint32_t asked = uint32_t(std::clamp<uint64_t>(env::Number("PES17_SCALE", 1), 1, 4));
         g.scale = asked;
         while (g.scale > 1 && 4096 * g.scale > properties.limits.maxImageDimension2D) g.scale--;
         g.presentWidth *= g.scale;

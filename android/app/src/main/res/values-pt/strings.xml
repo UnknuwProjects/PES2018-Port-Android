@@ -14,7 +14,7 @@
     <string name="qg_title">Gráficos e desempenho</string>
     <string name="qg_preset">Predefinição</string>
     <string name="qg_scene">Resolução da cena: %1$d%%</string>
-    <string name="qg_scale">Resolução interna: %1$dx (1x = 1280x720; 2x ou 3x para GPUs potentes)</string>
+    <string name="qg_scale">Resolução interna: %1$dx (1x = 1280x720; 2x, 3x ou 4x para GPUs potentes)</string>
     <string name="qg_fps">Limite de quadros: %1$d</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>
     <string name="qg_fsr">Upscaler FSR</string>
@@ -303,6 +303,8 @@
     <string name="preset_low">Baixa</string>
     <string name="preset_medium">Média</string>
     <string name="preset_high">Alta</string>
+    <string name="preset_potato">Mínimo</string>
+    <string name="preset_maxed">Máximo</string>
     <string name="preset_custom">Personalizada</string>
     <string name="preset_detected">Este celular parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Uma predefinição define a qualidade de renderização, as regras de calor e de carga da GPU, o multisampling, o FSR, o limite de quadros e o modo de pouca memória; mude qualquer um deles depois e a predefinição vira Personalizada.</string>
     <string name="preset_gpu_unknown">GPU desconhecida</string>
@@ -312,7 +314,7 @@
     <string name="resolution">Resolução da tela: %1$d%%</string>
     <string name="resolution_hint">Quantos pixels são desenhados na tela, como uma parcela dela. A tela amplia o resultado. O PES desenha em 1280×720 fixos, então isto basicamente troca nitidez por bateria.</string>
     <string name="render_scale">Multiplicador de renderização interna: %1$dx</string>
-    <string name="render_scale_hint">Desenha a partida em 2x ou 3x os 1280×720 do console. Precisa de muita GPU; deixe em 1x, a menos que o celular tenha folga.</string>
+    <string name="render_scale_hint">Desenha a partida em 2x, 3x ou 4x os 1280×720 do console. Precisa de muita GPU; deixe em 1x, a menos que o celular tenha folga.</string>
     <string name="msaa">Bordas suaves (multisampling)</string>
     <string name="msaa_hint">Impede que as linhas finas do gramado se quebrem em traços. Barato na maioria dos celulares; desligue se a partida engasgar.</string>
     <string name="prefer_60">Travar a tela em 60 Hz</string>

@@ -141,7 +141,30 @@
                             android:layout_weight="1"
                             android:text="@string/preset_high" />
 
+                    
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/preset_potato"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/preset_potato" />
+
+                        <Button
+                            android:id="@+id/preset_maxed"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/preset_maxed" />
+
                     </LinearLayout>
+</LinearLayout>
 
                     <TextView
                         android:id="@+id/preset_detected"

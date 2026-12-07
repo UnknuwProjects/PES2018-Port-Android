@@ -34,11 +34,12 @@ class Prefs(context: Context) {
 
     /**
      * Internal Vulkan render scale multiplier (PES17_SCALE):
-     * 1 = 1x native base dimensions, 2 = 2x multiplier, 3 = 3x multiplier.
+     * 1 = 1x native base dimensions, up to 4 = 4x. The renderer lowers
+     * the scale itself when the device's image limit cannot hold it.
      */
     var renderScale: Int
-        get() = store.getInt(KEY_RENDER_SCALE, 1).coerceIn(1, 3)
-        set(value) = store.edit().putInt(KEY_RENDER_SCALE, value.coerceIn(1, 3)).apply()
+        get() = store.getInt(KEY_RENDER_SCALE, 1).coerceIn(1, DeviceProfile.MAX_RENDER_SCALE)
+        set(value) = store.edit().putInt(KEY_RENDER_SCALE, value.coerceIn(1, DeviceProfile.MAX_RENDER_SCALE)).apply()
 
     /**
      * How large the 3D scene is drawn, in percent of 1280x720 (PES17_SCENE_SCALE,

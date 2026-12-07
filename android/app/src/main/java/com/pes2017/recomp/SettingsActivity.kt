@@ -136,7 +136,7 @@ class SettingsActivity : LocalizedActivity() {
         hudLevel.setOnCheckedChangeListener { _, id -> prefs.hudLevel = hudChoices.indexOf(id).coerceAtLeast(0) }
         switch(R.id.heat_scale, prefs.heatScale) { prefs.heatScale = it; presetTouched() }
         switch(R.id.perf_hint, prefs.perfHint) { prefs.perfHint = it }
-        switch(R.id.crowd, prefs.crowd) { prefs.crowd = it }
+        switch(R.id.crowd, prefs.crowd) { prefs.crowd = it; presetTouched() }
 
         // ---- controls and sound ----
         switch(R.id.touch, prefs.touchControls) { prefs.touchControls = it }
@@ -151,15 +151,15 @@ class SettingsActivity : LocalizedActivity() {
         switch(R.id.audio, prefs.audioEnabled) { prefs.audioEnabled = it }
 
         // ---- advanced: rendering, memory, testing ----
-        bar(R.id.render_scale, R.id.render_scale_label, 2, prefs.renderScale - 1,
-            { getString(R.string.render_scale, it + 1) }) { prefs.renderScale = it + 1 }
+        bar(R.id.render_scale, R.id.render_scale_label, DeviceProfile.MAX_RENDER_SCALE - 1, prefs.renderScale - 1,
+            { getString(R.string.render_scale, it + 1) }) { prefs.renderScale = it + 1; presetTouched() }
         switch(R.id.load_scale, prefs.loadScale) { prefs.loadScale = it; presetTouched() }
         switch(R.id.low_memory, prefs.lowMemory) { prefs.lowMemory = it; presetTouched() }
         // 0 means "let the runtime decide"; then 128 MB steps to 2 GB.
         bar(R.id.texture_budget, R.id.texture_label, 15,
             if (prefs.textureBudgetMB <= 0) 0 else (prefs.textureBudgetMB / 128).coerceIn(1, 15),
             { textureText(it) }) { prefs.textureBudgetMB = if (it == 0) 0 else it * 128 }
-        switch(R.id.prewarm_all, prefs.prewarmAllShaders) { prefs.prewarmAllShaders = it }
+        switch(R.id.prewarm_all, prefs.prewarmAllShaders) { prefs.prewarmAllShaders = it; presetTouched() }
         switch(R.id.gamepad_p2, prefs.padAsPlayer2) { prefs.padAsPlayer2 = it }
         // The test options only exist for someone who turned the developer tools on.
         // The bug-hunting experiments (arena size, render path, the black-frame guard) are the same: hidden
@@ -359,6 +359,16 @@ class SettingsActivity : LocalizedActivity() {
                 recreate()
             }
         }
+        listOf(
+            R.id.preset_potato to DeviceProfile.PRESET_POTATO,
+            R.id.preset_maxed to DeviceProfile.PRESET_MAXED,
+        ).forEach { (id, name) ->
+            findViewById<Button>(id).setOnClickListener {
+                DeviceProfile.applyExtreme(prefs, name)
+                intent.putExtra(EXTRA_TAB, TAB_GRAPHICS)
+                recreate()
+            }
+        }
     }
 
     private lateinit var presetLabel: TextView
@@ -376,6 +386,8 @@ class SettingsActivity : LocalizedActivity() {
             DeviceProfile.Tier.LOW.name -> R.string.preset_low
             DeviceProfile.Tier.MEDIUM.name -> R.string.preset_medium
             DeviceProfile.Tier.HIGH.name -> R.string.preset_high
+            DeviceProfile.PRESET_POTATO -> R.string.preset_potato
+            DeviceProfile.PRESET_MAXED -> R.string.preset_maxed
             else -> R.string.preset_custom
         },
     )

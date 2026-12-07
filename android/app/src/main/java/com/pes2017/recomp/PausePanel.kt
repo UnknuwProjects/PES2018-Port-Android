@@ -120,6 +120,13 @@ class PausePanel(
         R.id.panel_language_es, R.id.panel_language_pt,
     )
 
+    /** The preset row, weakest first; the middle three are the detected tiers. */
+    private val presetNames = listOf(
+        DeviceProfile.PRESET_POTATO, DeviceProfile.Tier.LOW.name,
+        DeviceProfile.Tier.MEDIUM.name, DeviceProfile.Tier.HIGH.name,
+        DeviceProfile.PRESET_MAXED,
+    )
+
     private var values: QuickGraphics.Values = QuickGraphics.Values.from(prefs)
     private var quiet = false
     private var tab = TAB_GRAPHICS
@@ -165,22 +172,29 @@ class PausePanel(
     private fun bindStaged(panel: View) {
         presetGroup = panel.findViewById(R.id.panel_preset)
         presetCustom = panel.findViewById(R.id.panel_preset_custom)
-        listOf(R.id.panel_preset_low, R.id.panel_preset_medium, R.id.panel_preset_high)
-            .forEach { tierButtons.add(panel.findViewById(it)) }
-        val tiers = DeviceProfile.Tier.values()
+        listOf(
+            R.id.panel_preset_potato, R.id.panel_preset_low, R.id.panel_preset_medium,
+            R.id.panel_preset_high, R.id.panel_preset_maxed,
+        ).forEach { tierButtons.add(panel.findViewById(it)) }
         tierButtons.forEachIndexed { i, button ->
             button.setOnClickListener {
                 if (quiet) return@setOnClickListener
                 val mali = DeviceProfile.isMali(
                     try { DeviceProfile.detect(activity, prefs).specs.gpu } catch (_: Throwable) { "" },
                 )
-                val p = DeviceProfile.preset(tiers[i], mali)
-                values.scene = p.sceneScalePercent; values.scale = 1
+                val name = presetNames[i]
+                val p = when (name) {
+                    DeviceProfile.PRESET_POTATO, DeviceProfile.PRESET_MAXED ->
+                        DeviceProfile.extremePreset(name)
+                    else -> DeviceProfile.preset(DeviceProfile.Tier.valueOf(name), mali)
+                }
+                values.scene = p.sceneScalePercent; values.scale = p.renderScale
+                values.crowd = p.crowd
                 values.msaa = p.multisampling; values.fsr = p.fsr; values.fps = p.fpsLimit
                 values.frameGeneration = p.frameGeneration; values.lowMemory = p.lowMemory
                 values.heat = p.heatScale; values.loadScale = p.loadScale
                 values.prewarm = p.prewarmAllShaders
-                values.preset = tiers[i].name
+                values.preset = name
                 refreshStaged()
             }
         }
@@ -285,8 +299,7 @@ class PausePanel(
     /** Push the staged values into every staged widget, quietly. */
     private fun refreshStaged() {
         quiet = true
-        val tiers = DeviceProfile.Tier.values()
-        tiers.forEachIndexed { i, tier -> tierButtons[i].isChecked = values.preset == tier.name }
+        presetNames.forEachIndexed { i, name -> tierButtons[i].isChecked = values.preset == name }
         presetCustom.visibility =
             if (values.preset == DeviceProfile.PRESET_CUSTOM) View.VISIBLE else View.GONE
         scaleBar.progress = values.scale - 1

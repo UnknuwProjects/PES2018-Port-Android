@@ -11,7 +11,7 @@ namespace settings
     void Load();
 
     // PES17_SCALE: how many times the console's 1280x720 the game draws at.
-    constexpr int kMaxScale = 3;
+    constexpr int kMaxScale = 4;
     int Scale();
     void SetScale(int scale);
 

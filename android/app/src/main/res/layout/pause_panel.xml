@@ -134,8 +134,20 @@
                             android:layout_weight="1"
                             android:orientation="horizontal">
 
+
+                            <RadioButton
+                                android:id="@+id/panel_preset_potato"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/preset_potato"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
                             <RadioButton
                                 android:id="@+id/panel_preset_low"
+                                android:layout_marginStart="10dp"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="sans-serif-condensed"
@@ -165,6 +177,17 @@
                                 android:textColor="@color/pes_on_dark"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
+                            <RadioButton
+                                android:id="@+id/panel_preset_maxed"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/preset_maxed"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
                         </RadioGroup>
 
                         <TextView
@@ -202,7 +225,7 @@
                             android:id="@+id/panel_scale"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:max="2" />
+                            android:max="3" />
                     </LinearLayout>
 
                     <LinearLayout

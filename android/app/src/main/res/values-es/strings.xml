@@ -14,7 +14,7 @@
     <string name="qg_title">Gráficos y rendimiento</string>
     <string name="qg_preset">Preajuste</string>
     <string name="qg_scene">Resolución de la escena: %1$d%%</string>
-    <string name="qg_scale">Resolución interna: %1$dx (1x = 1280x720; 2x o 3x para GPU potentes)</string>
+    <string name="qg_scale">Resolución interna: %1$dx (1x = 1280x720; 2x, 3x o 4x para GPU potentes)</string>
     <string name="qg_fps">Límite de fotogramas: %1$d</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>
     <string name="qg_fsr">Escalador FSR</string>
@@ -303,6 +303,8 @@
     <string name="preset_low">Bajo</string>
     <string name="preset_medium">Medio</string>
     <string name="preset_high">Alto</string>
+    <string name="preset_potato">Mínimo</string>
+    <string name="preset_maxed">Máximo</string>
     <string name="preset_custom">Personalizado</string>
     <string name="preset_detected">Este teléfono parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Un preajuste fija la calidad de renderizado, las reglas de calor y carga de GPU, el multisampling, FSR, el límite de fotogramas y el modo de memoria baja; cambia cualquiera después y el preajuste pasará a Personalizado.</string>
     <string name="preset_gpu_unknown">GPU desconocida</string>
@@ -312,7 +314,7 @@
     <string name="resolution">Resolución de pantalla: %1$d%%</string>
     <string name="resolution_hint">Cuántos píxeles se dibujan en la pantalla, como parte de ella. La pantalla escala el resultado hacia arriba. PES dibuja a un fijo 1280×720, así que esto sobre todo cambia nitidez por batería.</string>
     <string name="render_scale">Multiplicador de renderizado interno: %1$dx</string>
-    <string name="render_scale_hint">Dibuja el partido a 2x o 3x del 1280×720 de la consola. Necesita mucha GPU; déjalo en 1x a menos que al teléfono le sobre potencia.</string>
+    <string name="render_scale_hint">Dibuja el partido a 2x, 3x o 4x del 1280×720 de la consola. Necesita mucha GPU; déjalo en 1x a menos que al teléfono le sobre potencia.</string>
     <string name="msaa">Bordes suaves (multisampling)</string>
     <string name="msaa_hint">Evita que las líneas finas del campo se rompan en guiones. Barato en la mayoría de teléfonos; desactívalo si el partido se entrecorta.</string>
     <string name="prefer_60">Bloquear la pantalla a 60 Hz</string>

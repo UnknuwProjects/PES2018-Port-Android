@@ -52,6 +52,8 @@ object DeviceProfile {
     /** The settings a tier starts from; everything else keeps its own default. */
     data class Preset(
         val sceneScalePercent: Int,
+        val renderScale: Int = 1,
+        val crowd: Boolean = true,
         val multisampling: Boolean,
         val fsr: Boolean,
         val fpsLimit: Int,
@@ -97,8 +99,29 @@ object DeviceProfile {
     }
 
     fun apply(prefs: Prefs, tier: Tier, mali: Boolean = false) {
-        val p = preset(tier, mali)
+        write(prefs, preset(tier, mali), tier.name)
+    }
+
+    /**
+     * The two ends of the preset row, beyond the detected tiers. Potato
+     * cuts everything a weak phone can spare — crowd, the vertex shadow
+     * buffer, multisampling — and leans on frame generation and both
+     * adaptive scales, but keeps the scene at 100% with FSR sharpening
+     * it, so the picture stays sharp and only drops under real load.
+     * Maxed is the other end: the highest internal resolution the
+     * renderer allows, every effect on, no adaptive lowering.
+     */
+    fun extremePreset(name: String): Preset = when (name) {
+        PRESET_POTATO -> Preset(100, renderScale = 1, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
+        else -> Preset(100, renderScale = MAX_RENDER_SCALE, crowd = true, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false, prewarmAllShaders = true)
+    }
+
+    fun applyExtreme(prefs: Prefs, name: String) = write(prefs, extremePreset(name), name)
+
+    private fun write(prefs: Prefs, p: Preset, name: String) {
         prefs.sceneScalePercent = p.sceneScalePercent
+        prefs.renderScale = p.renderScale
+        prefs.crowd = p.crowd
         prefs.multisampling = p.multisampling
         prefs.fsr = p.fsr
         prefs.fpsLimit = p.fpsLimit
@@ -107,7 +130,7 @@ object DeviceProfile {
         prefs.heatScale = p.heatScale
         prefs.loadScale = p.loadScale
         prefs.prewarmAllShaders = p.prewarmAllShaders
-        prefs.preset = tier.name
+        prefs.preset = name
     }
 
     /**
@@ -280,4 +303,9 @@ object DeviceProfile {
     }
 
     const val PRESET_CUSTOM = "CUSTOM"
+    const val PRESET_POTATO = "POTATO"
+    const val PRESET_MAXED = "MAXED"
+
+    /** The renderer's own cap (PES17_SCALE); it lowers itself to the device's image limit. */
+    const val MAX_RENDER_SCALE = 4
 }
