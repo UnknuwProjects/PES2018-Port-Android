@@ -78,6 +78,10 @@ android {
         buildConfigField("String", "PES_XEX_SHA256", "\"$pesXexSha256\"")
         buildConfigField("String", "BUILD_SHA", "\"${setting("PES17_BUILD_SHA") ?: "local"}\"")
         buildConfigField("String", "BUILD_STAMP", "\"${setting("PES17_BUILD_STAMP") ?: "unstamped"}\"")
+        // The compat build (PES_ARMV82=OFF) runs on ARMv8.0 cores like the
+        // Snapdragon 845; the CPU gate and the update checker both need to
+        // know which build they are in.
+        buildConfigField("boolean", "COMPAT_BUILD", (setting("PES17_COMPAT") == "1").toString())
 
         ndk {
             // The guest's address space is 4 GiB reserved in one mapping, so

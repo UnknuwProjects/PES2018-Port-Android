@@ -14,6 +14,22 @@ permissions:
 
 jobs:
   build:
+    name: build (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The normal build needs ARMv8.2-A. The compat build drops those
+          # instructions so ARMv8.0 phones (Snapdragon 845 and friends) can
+          # run it too, at some speed cost.
+          - variant: normal
+            armv82: "ON"
+            compat: ""
+            suffix: ""
+          - variant: compat
+            armv82: "OFF"
+            compat: "1"
+            suffix: "-compat"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -65,7 +81,7 @@ jobs:
             -pass env:XEX_PASSPHRASE
 
       - name: Build the native library
-        run: GAME="$GITHUB_WORKSPACE/pes" JOBS=4 ./build.sh
+        run: GAME="$GITHUB_WORKSPACE/pes" JOBS=4 PES_ARMV82=${{ matrix.armv82 }} ./build.sh
 
       - name: Stage the native libraries
         run: |
@@ -84,7 +100,8 @@ jobs:
       # whatever is on the phone.
       - name: Stamp the version
         run: |
-          echo "PES17_VERSION_NAME=beta-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "PES17_VERSION_NAME=beta-${GITHUB_SHA::7}${{ matrix.suffix }}" >> "$GITHUB_ENV"
+          echo "PES17_COMPAT=${{ matrix.compat }}" >> "$GITHUB_ENV"
           echo "PES17_VERSION_CODE=$((120000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           echo "PES17_BUILD_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
 
@@ -106,13 +123,13 @@ jobs:
             --ks "$RUNNER_TEMP/pes2018.keystore" --ks-key-alias pes2018 \
             --ks-pass env:PES_KEYSTORE_PASSWORD \
             --key-pass env:PES_KEYSTORE_PASSWORD \
-            --out PES2018.apk \
+            --out PES2018${{ matrix.suffix }}.apk \
             android/app/build/outputs/apk/release/app-release.apk
           rm -f "$RUNNER_TEMP/pes2018.keystore"
 
       - name: Verify the signing certificate
         run: |
-          DIGEST=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs PES2018.apk \
+          DIGEST=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs PES2018${{ matrix.suffix }}.apk \
             | grep -i "SHA-256 digest" | awk '{print $NF}')
           echo "Signer certificate SHA-256: $DIGEST"
           if [ "$DIGEST" != "8fd14c921c12f654994274a38784e41c78effd1a0d3af9cfd78a87b4fbaf821e" ]; then
@@ -124,5 +141,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: PES2018-${{ env.PES17_VERSION_NAME }}
-          path: PES2018.apk
+          path: PES2018${{ matrix.suffix }}.apk
           retention-days: 7

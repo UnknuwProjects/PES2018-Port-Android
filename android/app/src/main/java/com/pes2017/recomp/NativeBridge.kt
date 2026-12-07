@@ -28,10 +28,13 @@ object NativeBridge {
         // The library is built for ARMv8.2-A (inline LSE atomics for the guest's
         // lwarx/stwcx., fp16, dot product). On an older core the first such
         // instruction is SIGILL inside loadLibrary, which no catch below sees, so
-        // the CPU is checked first and the launcher says why.
-        missingCpuFeature()?.let {
-            loadError = context.getString(R.string.cpu_lacks_feature, it)
-            return false
+        // the CPU is checked first and the launcher says why. The compat build
+        // is compiled without those instructions, so it skips the check.
+        if (!BuildConfig.COMPAT_BUILD) {
+            missingCpuFeature()?.let {
+                loadError = context.getString(R.string.cpu_lacks_feature, it)
+                return false
+            }
         }
         return try {
             System.loadLibrary("pes17")

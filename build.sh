@@ -111,6 +111,7 @@ LAUNCH=""
 cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \
       -DPES17_DIAGNOSTICS=$DIAGNOSTICS -DPES17_USE_SDL=OFF -DCMAKE_BUILD_TYPE=Release \
+      -DPES_ARMV82=${PES_ARMV82:-ON} \
       -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" $LAUNCH >logs-cmake.txt 2>&1 \
     || { tail -15 logs-cmake.txt; echo "cmake failed (logs-cmake.txt)"; exit 1; }
 ninja -C build-android -j"$JOBS" pes17

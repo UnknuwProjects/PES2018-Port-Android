@@ -15,6 +15,22 @@ permissions:
 
 jobs:
   build:
+    name: build (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The normal build needs ARMv8.2-A. The compat build drops those
+          # instructions so ARMv8.0 phones (Snapdragon 845 and friends) can
+          # run it too, at some speed cost.
+          - variant: normal
+            armv82: "ON"
+            compat: ""
+            suffix: ""
+          - variant: compat
+            armv82: "OFF"
+            compat: "1"
+            suffix: "-compat"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -66,7 +82,7 @@ jobs:
             -pass env:XEX_PASSPHRASE
 
       - name: Build the native library
-        run: GAME="$GITHUB_WORKSPACE/pes" JOBS=4 ./build.sh
+        run: GAME="$GITHUB_WORKSPACE/pes" JOBS=4 PES_ARMV82=${{ matrix.armv82 }} ./build.sh
 
       - name: Stage the native libraries
         run: |
@@ -90,7 +106,8 @@ jobs:
             exit 1
           fi
           IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
-          echo "PES17_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+          echo "PES17_VERSION_NAME=$VERSION${{ matrix.suffix }}" >> "$GITHUB_ENV"
+          echo "PES17_COMPAT=${{ matrix.compat }}" >> "$GITHUB_ENV"
           echo "PES17_VERSION_CODE=$((100000 + MAJOR * 10000 + MINOR * 100 + PATCH))" >> "$GITHUB_ENV"
           echo "PES17_BUILD_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
 
@@ -111,13 +128,13 @@ jobs:
             --ks "$RUNNER_TEMP/pes2018.keystore" --ks-key-alias pes2018 \
             --ks-pass env:PES_KEYSTORE_PASSWORD \
             --key-pass env:PES_KEYSTORE_PASSWORD \
-            --out PES2018.apk \
+            --out PES2018${{ matrix.suffix }}.apk \
             android/app/build/outputs/apk/release/app-release.apk
           rm -f "$RUNNER_TEMP/pes2018.keystore"
 
       - name: Verify the signing certificate
         run: |
-          DIGEST=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs PES2018.apk \
+          DIGEST=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs PES2018${{ matrix.suffix }}.apk \
             | grep -i "SHA-256 digest" | awk '{print $NF}')
           echo "Signer certificate SHA-256: $DIGEST"
           if [ "$DIGEST" != "8fd14c921c12f654994274a38784e41c78effd1a0d3af9cfd78a87b4fbaf821e" ]; then
@@ -125,19 +142,42 @@ jobs:
             exit 1
           fi
 
+      - name: Hand the APK to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-apk-${{ matrix.variant }}
+          path: PES2018${{ matrix.suffix }}.apk
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect both variants
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-apk-*
+          merge-multiple: true
+
       # The in-app update checker reads the "APK versionCode:" line from the
       # release notes to decide whether an update is on offer, so it has to
-      # be there and has to match the APK. The what's-new line is a
+      # be there and has to match the APKs. The what's-new line is a
       # placeholder to fill in before announcing the release.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          CODE=$((100000 + MAJOR * 10000 + MINOR * 100 + PATCH))
           {
             echo "What's new in $GITHUB_REF_NAME: TODO describe the changes in this release before announcing it."
             echo
-            echo "APK versionCode: $PES17_VERSION_CODE"
+            echo "Most phones want PES2018.apk. PES2018-compat.apk is for older phones without ARMv8.2-A (for example Snapdragon 845); it runs slower."
+            echo
+            echo "APK versionCode: $CODE"
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" PES2018.apk \
+          gh release create "$GITHUB_REF_NAME" PES2018.apk PES2018-compat.apk \
+            --repo "$GITHUB_REPOSITORY" \
             --title "PES 2018 Android Port $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md"
