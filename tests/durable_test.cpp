@@ -195,6 +195,34 @@ namespace
         Check(Read(package / "data.bin") == third, "the third save reads back as itself");
     }
 
+    // The slot that would not overwrite: an old delete on shared storage
+    // trashed data.png instead of unlinking it, the package was left
+    // incomplete, and the title read it back before saving and gave up.
+    void ATrashedFileIsPutBack(const fs::path& dir)
+    {
+        const fs::path package = dir / "ML00000000";
+        const auto png = Pattern(512, 0x71);
+        WriteWhole(package / "data.bin", Pattern(4096, 0x72));
+        WriteWhole(package / ".trashed-1799236285-data.png", png);
+        Check(kernel::RestoreTrashedFiles(package) == 1,
+              "the trashed data.png is put back");
+        Check(Read(package / "data.png") == png, "and reads as itself");
+        std::error_code ec;
+        Check(!fs::exists(package / ".trashed-1799236285-data.png", ec),
+              "the trashed name is gone");
+
+        // A whole package is left alone, and a trashed copy never
+        // replaces a file that is already there.
+        const auto newer = Pattern(512, 0x73);
+        WriteWhole(package / "data.png", newer);
+        WriteWhole(package / ".trashed-1799236286-data.png", png);
+        Check(kernel::RestoreTrashedFiles(package) == 0,
+              "nothing is put back over an existing file");
+        Check(Read(package / "data.png") == newer, "the existing file stands");
+        Check(kernel::RestoreTrashedFiles(dir / "ML99999999") == 0,
+              "a missing package restores nothing");
+    }
+
     void RemovingATreeLeavesNothing(const fs::path& dir)
     {
         const fs::path package = dir / "ML00000002";
@@ -226,6 +254,7 @@ int main()
     TheDirectoryIsCreatedIfMissing(dir);
     SyncStreamReportsHonestly();
     OverwritingASlotTwice(dir);
+    ATrashedFileIsPutBack(dir);
     RemovingATreeLeavesNothing(dir);
 
     fs::remove_all(dir, ec);

@@ -35,4 +35,13 @@ namespace kernel
     // is the promise, which name the old save ended under is not. True
     // when nothing is left at `package`.
     bool RotateDirectoryAside(const std::filesystem::path& package);
+
+    // Puts back any file in a package that Android's shared storage
+    // trashed instead of deleting: ".trashed-<number>-data.png" becomes
+    // "data.png" again when that name is missing. A package missing its
+    // data.png is one the title will not overwrite -- it reads the old
+    // files back before saving and quietly gives up -- so the damage an
+    // old delete did has to be undone before the title looks. Returns
+    // how many files were put back.
+    int RestoreTrashedFiles(const std::filesystem::path& package);
 }

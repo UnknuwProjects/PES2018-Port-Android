@@ -205,6 +205,11 @@ PPC_FUNC(__imp__XamContentCreateEx)
     const fs::path package = (dlc ? DlcRoot() : SaveRoot()) / file;
     std::error_code ec;
     const bool existed = fs::is_directory(package, ec);
+    // A package an old delete left incomplete -- data.png trashed by
+    // shared storage instead of unlinked -- is one the title reads back
+    // before saving, finds wanting, and will not overwrite. Put the
+    // trashed files back before it looks.
+    if (existed && !dlc) kernel::RestoreTrashedFiles(package);
 
     // "Create always" and "truncate" both mean the package the title gets is a
     // new empty one. Keeping the old contents instead is not a smaller version
@@ -316,6 +321,7 @@ std::vector<std::array<uint8_t, 0x134>> kernel::ListContent(uint32_t device, uin
         if (!entry.is_directory(ec)) continue;
         const std::string name = entry.path().filename().string();
         if (name.size() > 41 || name.find('.') != std::string::npos) continue;     // backups
+        kernel::RestoreTrashedFiles(entry.path());
         std::array<uint8_t, 0x134> record{};
         bool have = false;
         if (std::FILE* in = std::fopen((entry.path() / ".xcontent").string().c_str(), "rb"))

@@ -256,3 +256,45 @@ bool kernel::RotateDirectoryAside(const fs::path& package)
     LOGE("save: %s could not be cleared; what is in it stays", package.string().c_str());
     return false;
 }
+
+int kernel::RestoreTrashedFiles(const fs::path& package)
+{
+    std::error_code ec;
+    if (!fs::is_directory(package, ec)) return 0;
+    int restored = 0;
+    // Collected first: renaming while iterating the same directory is
+    // not something every host's iterator survives.
+    std::vector<fs::path> trashed;
+    for (const auto& entry : fs::directory_iterator(package, ec))
+        trashed.push_back(entry.path());
+    for (const fs::path& path : trashed)
+    {
+        const std::string name = path.filename().string();
+        const std::string prefix = ".trashed-";
+        if (name.rfind(prefix, 0) != 0) continue;
+        // ".trashed-<number>-<original name>": the number is the
+        // provider's, the rest is the file the package is missing.
+        const size_t dash = name.find('-', prefix.size());
+        if (dash == std::string::npos || dash + 1 >= name.size()) continue;
+        bool digits = dash > prefix.size();
+        for (size_t i = prefix.size(); i < dash && digits; i++)
+            digits = name[i] >= '0' && name[i] <= '9';
+        if (!digits) continue;
+        const fs::path original = package / name.substr(dash + 1);
+        ec.clear();
+        if (fs::exists(original, ec)) continue;
+        ec.clear();
+        fs::rename(path, original, ec);
+        if (ec)
+        {
+            LOGW("save: cannot put %s back as %s (%s)", path.string().c_str(),
+                 original.string().c_str(), ec.message().c_str());
+            continue;
+        }
+        LOGK("content: put %s back as %s", path.filename().string().c_str(),
+             original.filename().string().c_str());
+        restored++;
+    }
+    if (restored) SyncDirectory(package);
+    return restored;
+}
