@@ -30,7 +30,14 @@ namespace platform
         Default          // OS scheduler default
     };
 
-    // Pin calling thread to the SoC core cluster appropriate for its role.
+    // Pin the calling thread to the SoC core cluster appropriate for its
+    // role, read from each core's top clock (cpu_topology.h). The pause
+    // panel's Testing tab states the switch as PES17_TESTING_CPU_AFFINITY:
+    // on unless stated off, which is the placement the port already ran
+    // with, now with a way out. Off, a uniform part, or clocks that cannot
+    // be read pins nothing. Every failure is a no-op the scheduler never
+    // hears about, and the first call logs the switch, the topology and
+    // where each role lands.
     void SetThreadAffinity(ThreadAffinityRole role);
 
     // The calling thread's host stack to stderr. The recompiled functions are

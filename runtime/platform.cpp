@@ -1,10 +1,32 @@
 #include "platform.h"
 
+#include "cpu_topology.h"
+#include "env.h"
+#include "log.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <utility>
 #include <vector>
+
+namespace
+{
+    // The Testing tab's CPU affinity switch, always stated by the app as
+    // PES17_TESTING_CPU_AFFINITY=0|1. Unset is on: a desktop run states
+    // nothing, and on is the placement the port already ran with before
+    // the switch existed. Only an explicit "0" turns it off.
+    bool CpuAffinityWanted()
+    {
+        static const bool wanted = [] {
+            const char* value = env::Text("PES17_TESTING_CPU_AFFINITY");
+            return !(value && value[0] == '0' && value[1] == 0);
+        }();
+        return wanted;
+    }
+}
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -12,6 +34,8 @@
 #include <timeapi.h>
 #include <string>
 #else
+#include <atomic>
+#include <cerrno>
 #include <climits>
 #include <dlfcn.h>
 // bionic has no execinfo.h: Android's unwinder is reached another way, and
@@ -76,6 +100,14 @@ void platform::IdleThreadPriority() { SetThreadPriority(GetCurrentThread(), THRE
 void platform::SetThreadAffinity(ThreadAffinityRole role)
 {
     if (role == ThreadAffinityRole::Default) return;
+    static const bool logged = [] {
+        LOGI("cpu affinity: switch %s (PES17_TESTING_CPU_AFFINITY); no core clocks to read "
+             "here, so placement is by core number as before",
+             CpuAffinityWanted() ? "on" : "off, nothing is pinned");
+        return true;
+    }();
+    (void)logged;
+    if (!CpuAffinityWanted()) return;
     SYSTEM_INFO sysInfo{};
     GetSystemInfo(&sysInfo);
     DWORD numCores = sysInfo.dwNumberOfProcessors;
@@ -185,80 +217,65 @@ void platform::IdleThreadPriority()
 
 namespace
 {
-    struct CpuTopology
+    // The topology, read once. The first caller is the main thread, before
+    // it pins itself, so the allowed mask read here is the process's own
+    // and not one a pinned thread inherited. A core whose top clock cannot
+    // be read is handed to the classification as a zero, which refuses the
+    // whole reading: there is no fallback guess by core number any more,
+    // because on a part laid out the other way round that guess pinned the
+    // main thread to a little core.
+    cpu::Topology DiscoverCpuTopology()
     {
-        uint32_t primeMask = 0;
-        uint32_t perfMask = 0;
-        uint32_t workerMask = 0;
-        bool discovered = false;
-    };
-
-    CpuTopology DiscoverCpuTopology()
-    {
-        CpuTopology topo;
         const long cpus = sysconf(_SC_NPROCESSORS_CONF);
-        if (cpus <= 1) return topo;
+        if (cpus < 2) return {};
+        if (cpus > 32) return cpu::Classify(std::vector<std::pair<int, unsigned long>>(size_t(cpus)));
 
-        const int maxCpus = std::min(int(cpus), 32);
-        struct CoreFreq { int id; unsigned long freq; };
-        std::vector<CoreFreq> freqs;
-
-        for (int i = 0; i < maxCpus; ++i)
+        std::vector<std::pair<int, unsigned long>> freqs;
+        for (int i = 0; i < int(cpus); ++i)
         {
             char path[128];
-            std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
-            FILE* f = std::fopen(path, "r");
+            std::snprintf(path, sizeof(path),
+                          "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
             unsigned long freq = 0;
-            if (f)
+            if (FILE* f = std::fopen(path, "r"))
             {
-                if (std::fscanf(f, "%lu", &freq) == 1) freqs.push_back({ i, freq });
+                if (std::fscanf(f, "%lu", &freq) != 1) freq = 0;
                 std::fclose(f);
             }
+            freqs.emplace_back(i, freq);
         }
 
-        if (freqs.size() == size_t(maxCpus) && !freqs.empty())
+        uint32_t allowed = ~0u;
+        cpu_set_t set;
+        if (sched_getaffinity(0, sizeof set, &set) == 0)
         {
-            std::sort(freqs.begin(), freqs.end(), [](const CoreFreq& a, const CoreFreq& b) {
-                return a.freq > b.freq;
-            });
-
-            unsigned long maxFreq = freqs[0].freq;
-            for (const auto& c : freqs)
-            {
-                if (c.freq >= maxFreq * 95 / 100)
-                    topo.primeMask |= (1u << c.id);
-                else if (c.freq >= maxFreq * 75 / 100)
-                    topo.perfMask |= (1u << c.id);
-                else
-                    topo.workerMask |= (1u << c.id);
-            }
-            if (!topo.perfMask) topo.perfMask = topo.primeMask;
-            if (!topo.workerMask) topo.workerMask = topo.perfMask;
+            allowed = 0;
+            for (int i = 0; i < 32; ++i)
+                if (CPU_ISSET(i, &set)) allowed |= 1u << i;
         }
-        else
-        {
-            if (maxCpus >= 8)
-            {
-                topo.primeMask = (1u << 7);
-                topo.perfMask = (1u << 4) | (1u << 5) | (1u << 6);
-                topo.workerMask = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3);
-            }
-            else if (maxCpus >= 4)
-            {
-                topo.primeMask = (1u << (maxCpus - 1));
-                for (int i = maxCpus / 2; i < maxCpus; ++i) topo.perfMask |= (1u << i);
-                for (int i = 0; i < maxCpus / 2; ++i) topo.workerMask |= (1u << i);
-            }
-            else
-            {
-                topo.primeMask = 1u;
-                topo.perfMask = 1u;
-                topo.workerMask = 1u;
-            }
-        }
+        return cpu::Classify(freqs, allowed);
+    }
 
-        topo.discovered = true;
+    const cpu::Topology& Topology()
+    {
+        static const cpu::Topology topo = DiscoverCpuTopology();
         return topo;
+    }
+
+    // "0-3,6" for a mask, for the boot line.
+    std::string MaskText(uint32_t mask)
+    {
+        std::string text;
+        for (int i = 0; i < 32;)
+        {
+            if (!(mask & (1u << i))) { i++; continue; }
+            const int first = i;
+            while (i < 32 && (mask & (1u << i))) i++;
+            if (!text.empty()) text += ",";
+            text += std::to_string(first);
+            if (i - 1 > first) text += "-" + std::to_string(i - 1);
+        }
+        return text.empty() ? "none" : text;
     }
 }
 
@@ -275,8 +292,7 @@ static bool IsMaliDevice()
 void platform::SetThreadAffinity(ThreadAffinityRole role)
 {
     if (role == ThreadAffinityRole::Default) return;
-    static CpuTopology s_topo = DiscoverCpuTopology();
-    if (!s_topo.discovered) return;
+    const cpu::Topology& s_topo = Topology();
 
     // The ring consumer and the presenter are always taken off the prime core, unless
     // PES17_PINNING=shared: they are created from the main thread, which is pinned there,
@@ -294,6 +310,34 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
         const char* value = std::getenv("PES17_PINNING");
         return value ? value : "";
     }();
+    // The boot line, once, whichever thread asks first -- in practice the
+    // main thread, before anything is pinned. It states the switch and
+    // the topology even when nothing will be pinned, so a log says which
+    // of the three reasons it was.
+    static const bool s_logged = [&] {
+        const char* pinning = *s_pinning ? s_pinning : "default";
+        if (!CpuAffinityWanted())
+            LOGI("cpu affinity: switch off (PES17_TESTING_CPU_AFFINITY=0), nothing is pinned");
+        else if (std::strcmp(s_pinning, "off") == 0 || std::strcmp(s_pinning, "0") == 0)
+            LOGI("cpu affinity: switch on, but PES17_PINNING=%s pins nothing", s_pinning);
+        else if (s_topo.kind == cpu::TopologyKind::Uniform)
+            LOGI("cpu affinity: switch on, %d cores all clock alike, nothing is pinned",
+                 s_topo.cores);
+        else if (s_topo.kind == cpu::TopologyKind::Unreadable)
+            LOGI("cpu affinity: switch on, the core clocks could not be read, nothing is "
+                 "pinned");
+        else
+            LOGI("cpu affinity: switch on, %d cores, prime %s (main), performance %s (guest "
+                 "threads, recorder; ring consumer and presenter where measured), worker %s "
+                 "(shader and pipeline compiling, warmup); PES17_PINNING=%s",
+                 s_topo.cores, MaskText(s_topo.primeMask).c_str(),
+                 MaskText(s_topo.perfMask).c_str(), MaskText(s_topo.workerMask).c_str(),
+                 pinning);
+        return true;
+    }();
+    (void)s_logged;
+    if (!CpuAffinityWanted()) return;
+    if (s_topo.kind != cpu::TopologyKind::Clustered) return;
     if (std::strcmp(s_pinning, "off") == 0 || std::strcmp(s_pinning, "0") == 0) return;
     const bool shared = std::strcmp(s_pinning, "shared") == 0;
     const bool wide = std::strcmp(s_pinning, "split") == 0 || std::strcmp(s_pinning, "wide") == 0;
@@ -339,7 +383,15 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
         if (targetMask & (1u << i))
             CPU_SET(i, &cpuset);
     }
-    sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
+    if (sched_setaffinity(0, sizeof(cpu_set_t), &cpuset) != 0)
+    {
+        // Harmless -- the thread keeps the mask it had -- and said once,
+        // because sixty guest threads failing the same way is one fact.
+        static std::atomic<bool> s_warned{ false };
+        if (!s_warned.exchange(true))
+            LOGW("cpu affinity: sched_setaffinity refused mask %s (%s); threads keep the "
+                 "mask they had", MaskText(targetMask).c_str(), std::strerror(errno));
+    }
 }
 
 #if defined(__ANDROID__)

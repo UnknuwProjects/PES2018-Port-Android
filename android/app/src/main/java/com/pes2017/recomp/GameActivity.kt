@@ -760,6 +760,12 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption(
             "PES17_TESTING_GPU_DYNRES", if (prefs.testingGpuDynRes) "1" else "0",
         )
+        // CPU thread affinity (the Testing tab): always stated, so the
+        // boot log can name the switch and the core topology either way.
+        // On is the placement the port already ran with; off pins nothing.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_CPU_AFFINITY", if (prefs.testingCpuAffinity) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         // For trying other caps without a rebuild: a number in files/fps_limit

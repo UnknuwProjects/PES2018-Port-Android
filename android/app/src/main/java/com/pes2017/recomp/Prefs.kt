@@ -131,6 +131,21 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_GPU_DYNRES, true)
         set(value) = store.edit().putBoolean(KEY_TESTING_GPU_DYNRES, value).apply()
 
+    /**
+     * The pause panel's Testing tab: CPU thread affinity
+     * (PES17_TESTING_CPU_AFFINITY). On by default because on is the
+     * placement the port already ran with -- the main thread on the
+     * fastest cores, the guest threads and the recorder on the
+     * performance cluster, background compiling on the worker cores, all
+     * read from each core's top clock at boot. Off pins nothing and
+     * leaves placement to the scheduler; a phone whose cores all clock
+     * alike, or whose clocks cannot be read, pins nothing either way.
+     * Stored and staged like the other Testing switches.
+     */
+    var testingCpuAffinity: Boolean
+        get() = store.getBoolean(KEY_TESTING_CPU_AFFINITY, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_CPU_AFFINITY, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -480,6 +495,7 @@ class Prefs(context: Context) {
         private const val KEY_CROWD_MODE = "crowdMode"
         private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
         private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
+        private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

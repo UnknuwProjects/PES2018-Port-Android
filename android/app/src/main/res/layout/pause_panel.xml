@@ -986,6 +986,19 @@
                         android:layout_height="wrap_content"
                         android:text="@string/testing_gpu_dynres_hint" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_cpu_affinity"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_cpu_affinity" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_cpu_affinity_hint" />
+
                     <TextView
                         style="@style/PanelHint"
                         android:layout_width="match_parent"

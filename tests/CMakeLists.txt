@@ -153,6 +153,15 @@ add_executable(dynamic-scale-test
 target_include_directories(dynamic-scale-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME dynamic-scale COMMAND dynamic-scale-test)
 
+# ---- the CPU topology behind thread affinity ---------------------------------
+# Which cores are prime, performance and worker, from each core's top clock
+# (runtime/cpu_topology.h). Header-only arithmetic over fake clock tables:
+# 4+4, 2+6, 1+3+4, uniform, and readings that must pin nothing.
+add_executable(cpu-topology-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/cpu_topology_test.cpp")
+target_include_directories(cpu-topology-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME cpu-topology COMMAND cpu-topology-test)
+
 # ---- the presenter's fit -----------------------------------------------------
 # Where the frame lands in a window of another shape (runtime/gpu/vulkan/
 # present_fit.h): fitted at its own proportions with bars, stretched over the
