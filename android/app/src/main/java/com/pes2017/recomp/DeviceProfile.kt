@@ -29,7 +29,9 @@ import java.io.File
  * Every Mali tier starts from the saver bundle besides: the scene at 60%,
  * both adaptive scales on and every shader compiled at boot — the settings
  * that held a match steadiest on the Mali phones measured, and the same
- * bundle the pause panel's saver preset stages in one tap.
+ * bundle the pause panel's saver preset stages in one tap. Low carries
+ * that bundle on every GPU now, one step above Potato: the same helpers,
+ * the scene a notch up from the slider's floor.
  *
  * Nothing here is measured on a Low or Medium phone yet; the table is the
  * GPUs' relative throughput, not a benchmark.
@@ -75,26 +77,31 @@ object DeviceProfile {
     // acted; a Mali-G52 in Low has no such headroom, and the rule is the quickest way to keep the
     // frame time steady when it does not.
     //
-    // lowMemory is off in every preset: the runtime already turns the vertex shadow off by
-    // itself when MemTotal is 6 GB or less (perf.cpp), and forcing it from the Low tier cost
-    // CPU on 8 GB phones that have the RAM to spare.
+    // Low sits one step above Potato: the same load-reducing helpers, the
+    // scene at 60% instead of the slider's 50% floor. lowMemory stays off
+    // in Medium and High — the runtime already turns the vertex shadow off
+    // by itself when MemTotal is 6 GB or less (perf.cpp), and forcing it
+    // higher up cost CPU on 8 GB phones that have the RAM to spare — but
+    // Low and Potato take it, where the phones are weakest.
     fun preset(tier: Tier, mali: Boolean = false): Preset {
         val base = when (tier) {
             Tier.HIGH -> Preset(75, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
             Tier.MEDIUM -> Preset(75, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
-            Tier.LOW -> Preset(60, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = true, prewarmAllShaders = false)
+            Tier.LOW -> Preset(60, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
         // Mali Medium trades its 60 fps target for 30 with frame generation,
         // which is the load its GPUs held steady at on the phones measured.
-        // Every Mali tier also takes the saver bundle (see the note at the
-        // top): the scene down to 60%, the load rule on — a Mali GPU has
-        // none of the headroom that made the rule idle on the Snapdragon —
-        // and every shader compiled at boot.
+        // Mali Medium and High also take the saver bundle (see the note at
+        // the top): the scene down to 60%, the load rule on — a Mali GPU
+        // has none of the headroom that made the rule idle on the
+        // Snapdragon — and every shader compiled at boot. Low already
+        // carries all of that on every GPU, so Mali changes nothing there.
         return when (tier) {
             Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
-            else -> base.copy(multisampling = false, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
+            Tier.HIGH -> base.copy(multisampling = false, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
+            Tier.LOW -> base
         }
     }
 
@@ -104,15 +111,14 @@ object DeviceProfile {
 
     /**
      * The two ends of the preset row, beyond the detected tiers. Potato
-     * cuts everything a weak phone can spare — crowd, the vertex shadow
-     * buffer, multisampling — and leans on frame generation and both
-     * adaptive scales, but keeps the scene at 100% with FSR sharpening
-     * it, so the picture stays sharp and only drops under real load.
+     * is everything at its smallest: the scene at the slider's 50% floor
+     * with FSR sharpening it back, crowd, the vertex shadow buffer and
+     * multisampling cut, frame generation and both adaptive scales on.
      * Maxed is the other end: the highest internal resolution the
      * renderer allows, every effect on, no adaptive lowering.
      */
     fun extremePreset(name: String): Preset = when (name) {
-        PRESET_POTATO -> Preset(100, renderScale = 1, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
+        PRESET_POTATO -> Preset(50, renderScale = 1, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
         else -> Preset(100, renderScale = MAX_RENDER_SCALE, crowd = true, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false, prewarmAllShaders = true)
     }
 

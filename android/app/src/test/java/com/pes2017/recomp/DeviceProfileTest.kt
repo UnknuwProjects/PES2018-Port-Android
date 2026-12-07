@@ -36,11 +36,32 @@ class DeviceProfileTest {
 
         val low = DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true)
         assertEquals(30, low.fpsLimit)
-        assertFalse(low.frameGeneration)
+        assertTrue(low.frameGeneration)
         assertTrue(low.fsr)
     }
 
-    /** Off Mali nothing moved: the three base presets are what they always were, prewarm included. */
+    /** Low is Potato one step up, on every GPU: same helpers, scene 60% over the 50% floor. */
+    @Test
+    fun lowSitsOneStepAbovePotato() {
+        val potato = DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO)
+        assertEquals(50, potato.sceneScalePercent)
+        assertFalse(potato.crowd)
+        assertFalse(potato.multisampling)
+        assertTrue(potato.fsr)
+        assertEquals(30, potato.fpsLimit)
+        assertTrue(potato.frameGeneration)
+        assertTrue(potato.lowMemory)
+        assertTrue(potato.heatScale)
+        assertTrue(potato.loadScale)
+        assertTrue(potato.prewarmAllShaders)
+
+        for (mali in listOf(false, true)) {
+            val low = DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = mali)
+            assertEquals(potato.copy(sceneScalePercent = 60), low)
+        }
+    }
+
+    /** Off Mali, Medium and High are what they always were; Low carries the saver bundle. */
     @Test
     fun nonMaliPresetsAreUnchanged() {
         assertEquals(
@@ -52,7 +73,7 @@ class DeviceProfileTest {
             DeviceProfile.preset(DeviceProfile.Tier.MEDIUM),
         )
         assertEquals(
-            DeviceProfile.Preset(60, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = true, prewarmAllShaders = false),
+            DeviceProfile.Preset(60, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true),
             DeviceProfile.preset(DeviceProfile.Tier.LOW),
         )
     }
