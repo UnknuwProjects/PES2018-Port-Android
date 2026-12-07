@@ -1012,6 +1012,10 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         return;
     }
     into.writtenFrame = g.frames;
+    // The finished screen copied out whole, before the interface is drawn
+    // over it: what arms HUD-fit classification (hud_fit.h). The scene's
+    // float resolve and the front buffer's are excluded there.
+    detail::NoteHudResolve(destination, width, height, destX, destY, floatSource);
     into.from = sourceKey;
     into.guestFormat = destInfo.Format();
     into.writtenBack = false;
@@ -1352,6 +1356,9 @@ void vk::renderer::RequestCacheFlush() { g_cacheFlushRequested.store(true, std::
 void vk::renderer::Swap(uint32_t frontBuffer)
 {
     if (!g.device) return;
+    // HUD-fit classification is per frame: disarm, and name the front
+    // buffer so its resolve cannot arm the next frame (hud_fit.h).
+    detail::NoteHudSwap(frontBuffer);
     // A frame's write-backs are in guest memory before the next frame starts.
     detail::PublishWriteBacksNow();
     if (g_cacheFlushRequested.exchange(false, std::memory_order_acq_rel)) vk::renderer::detail::FlushShaderCache();

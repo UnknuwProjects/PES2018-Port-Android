@@ -60,6 +60,8 @@
     <string name="testing_display_pacing_hint">Activado, los fotogramas se entregan según el refresco de la pantalla, medido desde que llegan a ella, así un límite de 30 fps cae en cada segundo refresco en vez de desplazarse entre ellos. Con generación de fotogramas, el fotograma creado ocupa el otro refresco. Si el teléfono no puede informar del tiempo de pantalla, los fotogramas se muestran igual que antes. Necesita un reinicio.</string>
     <string name="testing_bindless">Descriptores bindless</string>
     <string name="testing_bindless_hint">Activado, las texturas viven en una tabla de descriptores que el shader indexa directamente, si el controlador ofrece descriptor indexing completo; si no, los conjuntos de descriptores de texturas se reutilizan en vez de crearse para cada combinación. Desactivado por defecto mientras se prueba. Necesita un reinicio.</string>
+    <string name="testing_hud_fit">HUD sin distorsión</string>
+    <string name="testing_hud_fit_hint">Activado, con la cámara según la forma de la pantalla en una pantalla más ancha o más estrecha, la interfaz del partido (radar, marcador, barras de nombres) mantiene sus proporciones originales en un área 16:9 centrada en vez de estirarse con la pantalla. Los fondos de menú y las imágenes a pantalla completa no se tocan. Desactivado por defecto mientras se prueba. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>

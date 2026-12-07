@@ -174,6 +174,19 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_BINDLESS, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_BINDLESS, value).apply()
 
+    /**
+     * The pause panel's Testing tab: undistorted HUD
+     * (PES17_TESTING_HUD_FIT). Off by default while it is tested: on, and
+     * only with the screen-shape camera giving a wider or narrower
+     * screen, the match interface is drawn at its authored 16:9
+     * proportions in a centred area instead of taking the presenter's
+     * stretch; full-screen draws are untouched. Stored and
+     * staged like the other Testing switches.
+     */
+    var testingHudFit: Boolean
+        get() = store.getBoolean(KEY_TESTING_HUD_FIT, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_HUD_FIT, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -526,6 +539,7 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
         private const val KEY_TESTING_DISPLAY_PACING = "testingDisplayPacing"
         private const val KEY_TESTING_BINDLESS = "testingBindless"
+        private const val KEY_TESTING_HUD_FIT = "testingHudFit"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

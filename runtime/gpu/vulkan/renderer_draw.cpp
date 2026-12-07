@@ -11,6 +11,7 @@
 #include "../internal.h"
 #include "../xe/memexport.h"
 #include "framegen.h"
+#include "hud_fit.h"
 #include <atomic>
 
 #include <algorithm>
@@ -104,6 +105,97 @@ namespace vk::renderer::detail
     {
         return (hash >> 40) == 0xB4BBEAull || (hash >> 40) == 0x70F64Aull ||
                (hash >> 40) == 0x4934ECull || (hash >> 32) == 0xAB28D67Aull;
+    }
+
+    // Undistorted interface (hud_fit.h): classified interface draws are
+    // pre-shrunk about the frame's centre so the presenter's relative
+    // stretch under PES17_ASPECT -- a quarter wide on a 20:9 phone, a
+    // quarter narrow on a 4:3 tablet -- lands them at their authored
+    // proportions in a centred 16:9 area. Off by default (the Testing
+    // tab's switch); off, or with no aspect pair to compensate (16:9,
+    // widescreen off, fill-screen), nothing here runs and every draw is
+    // exactly as before. Classification arms only after the title
+    // resolves the finished screen into its 1280x720 blur copy, the
+    // resolve it makes before drawing the interface, so menu backgrounds
+    // and the post chain -- drawn before it, or in frames without it --
+    // keep covering the screen whole. What classification cannot name is
+    // counted by shader hash and logged, so coverage is measured from a
+    // run rather than claimed.
+    bool HudFitOn()
+    {
+        static const bool on = env::Flag("PES17_TESTING_HUD_FIT");
+        return on;
+    }
+    const hudfit::Correction& HudFitCorrection()
+    {
+        static const hudfit::Correction correction = hudfit::CorrectionFor(
+            env::Real("PES17_ASPECT"), env::Flag("PES17_FILL_SCREEN"));
+        return correction;
+    }
+    bool HudFitActive() { return HudFitOn() && HudFitCorrection().active; }
+    static bool g_hudArmed = false;
+    static uint32_t g_hudFrontBuffer = 0;
+    static uint64_t g_hudArmedFrames = 0, g_hudSwaps = 0;
+    static uint64_t g_hudCorrected[3] = {};   // sprite, panel, line
+    static uint64_t g_hudUnarmedSprites = 0, g_hudUnclassified = 0;
+    static std::unordered_map<uint64_t, uint64_t> g_hudUnclassifiedShaders;
+    void LogHudFitMode()
+    {
+        const hudfit::Correction& correction = HudFitCorrection();
+        LOGI("renderer: HUD fit (Testing) %s (PES17_TESTING_HUD_FIT=%d); aspect %.4f, fill %s; "
+             "correction x%.3f y%.3f%s; coverage: interface sprite, stencil-panel and line draws "
+             "after the pre-interface resolve only, full-screen draws untouched",
+             HudFitOn() ? "on" : "off", HudFitOn() ? 1 : 0, env::Real("PES17_ASPECT"),
+             env::Flag("PES17_FILL_SCREEN") ? "on" : "off",
+             correction.scaleX, correction.scaleY,
+             HudFitOn() && !correction.active ? " (inactive: no aspect pair to compensate)" : "");
+    }
+    void NoteHudResolve(uint32_t destination, uint32_t width, uint32_t height,
+                        uint32_t destX, uint32_t destY, bool floatSource)
+    {
+        if (!HudFitActive() || g_hudArmed) return;
+        if (!hudfit::IsPreInterfaceResolve(width, height, destX, destY, floatSource,
+                                           destination == g_hudFrontBuffer))
+            return;
+        g_hudArmed = true;
+        g_hudArmedFrames++;
+        static bool told = false;
+        if (!told)
+        {
+            told = true;
+            LOGI("renderer: HUD fit armed by the pre-interface resolve to %08X", destination);
+        }
+    }
+    void NoteHudSwap(uint32_t frontBuffer)
+    {
+        g_hudFrontBuffer = frontBuffer & ~0xFFFu;
+        g_hudArmed = false;
+        if (!HudFitActive() || ++g_hudSwaps % 600) return;
+        // The coverage, stated: what was corrected, in how many frames the
+        // resolve armed it at all, and which shaders drew after it
+        // uncorrected -- the list a wider classification would be built
+        // from, with counts so a fade is not mistaken for the scorebug.
+        std::vector<std::pair<uint64_t, uint64_t>> shaders(
+            g_hudUnclassifiedShaders.begin(), g_hudUnclassifiedShaders.end());
+        std::sort(shaders.begin(), shaders.end(),
+                  [](const auto& a, const auto& b) { return a.second > b.second; });
+        std::string top;
+        char item[48];
+        for (size_t i = 0; i < shaders.size() && i < 6; i++)
+        {
+            std::snprintf(item, sizeof item, " %016llX:%llu",
+                          (unsigned long long)shaders[i].first,
+                          (unsigned long long)shaders[i].second);
+            top += item;
+        }
+        LOGI("renderer: HUD fit corrected %llu sprite, %llu panel, %llu line draws; armed in "
+             "%llu of %llu frames; %llu sprite draws before the resolve, %llu unclassified "
+             "draws after it%s%s",
+             (unsigned long long)g_hudCorrected[0], (unsigned long long)g_hudCorrected[1],
+             (unsigned long long)g_hudCorrected[2], (unsigned long long)g_hudArmedFrames,
+             (unsigned long long)g_hudSwaps, (unsigned long long)g_hudUnarmedSprites,
+             (unsigned long long)g_hudUnclassified, top.empty() ? "" : "; shaders:",
+             top.c_str());
     }
     uint32_t g_drawLo = 0, g_drawHi = 0xFFFFFFFFu, g_frameDraw = 0;
     bool g_noVertexReuse = false;
@@ -2182,6 +2274,63 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     scissor.extent.height = std::min(scissor.extent.height,
                                      clipHeight - uint32_t(scissor.offset.y));
     if (!scissor.extent.width || !scissor.extent.height) { Skip("empty scissor"); return; }
+
+    // Undistorted interface (hud_fit.h): a classified draw's viewport and
+    // scissor are pre-shrunk about the frame's centre, in the title's
+    // pixels before the host scale below, so the presenter's stretch
+    // restores its authored proportions. The bound-state comparisons
+    // further down see the changed rectangles and re-emit them, and the
+    // next ordinary draw re-emits its own. Anything unclassified after
+    // the resolve is counted by shader for the coverage line.
+    if (HudFitActive())
+    {
+        hudfit::Draw hud;
+        hud.armed = g_hudArmed;
+        hud.targetWidth = colourTarget->width;
+        hud.targetHeight = colourTarget->height;
+        hud.depthWrite = depthState.ZWrite();
+        hud.depthTest = depthState.ZEnable();
+        hud.depthFunc = depthState.ZFunc();
+        hud.stencilEnable = depthState.StencilEnable();
+        hud.stencilZPass = depthState.StencilZPass();
+        hud.stencilWriteMask = gpu::StencilRefMask{ r[gpu::RB_STENCILREFMASK] }.WriteMask();
+        hud.primitive = call.primitive;
+        hud.pixelShader = call.pixelHash;
+        hud.colourMask = (r[gpu::RB_COLOR_MASK] & 0xFFFF) != 0;
+        hud.viewportTransform = viewportControl.XScale() && viewportControl.YScale();
+        hud.clearRectangle = clearRectangles || stencilClearRectangle;
+        const hudfit::Kind kind = hudfit::Classify(hud);
+        if (kind != hudfit::Kind::None)
+        {
+            const hudfit::Correction& correction = HudFitCorrection();
+            const hudfit::RectF scaled = hudfit::ScaleViewport(
+                { viewport.x, viewport.y, viewport.width, viewport.height }, correction);
+            const hudfit::RectI clipped = hudfit::ScaleScissor(
+                { scissor.offset.x, scissor.offset.y, scissor.extent.width, scissor.extent.height },
+                correction, colourTarget->width, colourTarget->height);
+            if (clipped.width && clipped.height)
+            {
+                viewport.x = scaled.x;
+                viewport.y = scaled.y;
+                viewport.width = scaled.width;
+                viewport.height = scaled.height;
+                scissor.offset = { clipped.x, clipped.y };
+                scissor.extent = { clipped.width, clipped.height };
+                g_hudCorrected[kind == hudfit::Kind::Sprite ? 0 :
+                               kind == hudfit::Kind::Panel ? 1 : 2]++;
+            }
+        }
+        else if (g_hudArmed && hud.colourMask && !hud.depthWrite &&
+                 colourTarget->width >= 1152 && colourTarget->height >= 600)
+        {
+            g_hudUnclassified++;
+            if (g_hudUnclassifiedShaders.size() < 64 ||
+                g_hudUnclassifiedShaders.count(call.pixelHash))
+                g_hudUnclassifiedShaders[call.pixelHash]++;
+        }
+        else if (!g_hudArmed && call.pixelHash == hudfit::kUiSpritePixelShader)
+            g_hudUnarmedSprites++;
+    }
 
     State::Bound& bound = g.bound;
     DrawOp op;

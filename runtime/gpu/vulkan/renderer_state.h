@@ -685,6 +685,18 @@ namespace vk::renderer::detail
     bool SuppressCrowdAtlasResolve(uint32_t destination);
     void LogCrowdMode();
     void FlipCrowdEvery();
+    // Undistorted interface (hud_fit.h, renderer_draw.cpp): the Testing
+    // tab's switch (PES17_TESTING_HUD_FIT, off by default) pre-shrinks
+    // classified interface draws so the presenter's stretch under
+    // PES17_ASPECT lands them at authored proportions. The title's
+    // pre-interface resolve arms classification for the rest of the frame;
+    // the swap disarms it and names the front buffer, whose own resolve
+    // must not arm the next frame. LogHudFitMode states the switch, the
+    // correction and the coverage at boot.
+    void LogHudFitMode();
+    void NoteHudResolve(uint32_t destination, uint32_t width, uint32_t height,
+                        uint32_t destX, uint32_t destY, bool floatSource);
+    void NoteHudSwap(uint32_t frontBuffer);
     // Debug: only draws numbered lo..hi of each frame are drawn (files/draw_range holds "lo hi").
     extern uint32_t g_drawLo, g_drawHi, g_frameDraw;
     extern bool g_dumpHeaders;       // CAPTURE burst: one 'DUMP draw' line per draw, nothing else

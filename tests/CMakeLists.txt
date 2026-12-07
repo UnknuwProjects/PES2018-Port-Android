@@ -184,6 +184,16 @@ add_executable(present-fit-test
 target_include_directories(present-fit-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME present-fit COMMAND present-fit-test)
 
+# ---- the undistorted interface ----------------------------------------------
+# The HUD-fit correction under PES17_ASPECT (runtime/gpu/vulkan/hud_fit.h):
+# the pre-shrink factors for a wide phone and for tablets, the
+# classification that decides which draws take them, and the
+# viewport/scissor arithmetic. Header-only arithmetic.
+add_executable(hud-fit-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/hud_fit_test.cpp")
+target_include_directories(hud-fit-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME hud-fit COMMAND hud-fit-test)
+
 # ---- the disc table ----------------------------------------------------------
 # The root of the disc as one table from an image or an extracted folder
 # (runtime/kernel/disc_table.cpp), and the installer's source over it

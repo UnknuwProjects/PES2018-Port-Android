@@ -146,7 +146,8 @@ namespace
     // whose accepted range is this one), so the pair cancels and the 3D
     // picture keeps its proportions either way; only the 16:9-authored
     // HUD takes the presenter's relative stretch, wide on a phone, narrow
-    // on a tablet. Whether the title keeps its authored vertical FOV at
+    // on a tablet (the Testing tab's HUD-fit switch pre-compensates the
+    // classified interface draws; hud_fit.h). Whether the title keeps its authored vertical FOV at
     // the new aspect (Hor+/Vert+) or derives it from the aspect (Vert-)
     // is still open; if a VFOV-restore hook proves necessary it belongs
     // in one place for both directions, not in this patch.
