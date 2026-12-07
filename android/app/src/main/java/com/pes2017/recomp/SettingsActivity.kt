@@ -439,10 +439,33 @@ class SettingsActivity : LocalizedActivity() {
 
     private fun refreshSaves() {
         val saves = SaveBackup.savesDir(this, prefs)
-        val packages = SaveBackup.packages(saves)
+        val packages = SaveBackup.packageDetails(saves)
         savesSummary.text =
             if (packages.isEmpty()) getString(R.string.saves_none, saves.absolutePath)
-            else getString(R.string.saves_summary, packages.size, saves.absolutePath, packages.joinToString(", "))
+            else buildString {
+                append(getString(R.string.saves_summary, packages.size, saves.absolutePath))
+                // One package per row, newest first, with the real date and
+                // time it was last written -- the game's own screens show
+                // its calendar (a Master League season's date), which does
+                // not tell the player which save is the recent one.
+                for (detail in packages) {
+                    append("\n\n• ").append(detail.name)
+                    append("\n    ")
+                    append(getString(R.string.saves_package_saved, formatSaveTime(detail.lastModified)))
+                }
+            }
+    }
+
+    /**
+     * A save's real date and time in the chosen UI language and the phone's
+     * timezone. The wrapped context's locale is the language choice itself
+     * (LocalizedActivity), so this follows the same picker as the strings.
+     */
+    private fun formatSaveTime(time: Long): String {
+        val locale = resources.configuration.locales[0]
+        return java.text.DateFormat
+            .getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale)
+            .format(java.util.Date(time))
     }
 
     private fun backupTo(uri: android.net.Uri) {
@@ -463,7 +486,9 @@ class SettingsActivity : LocalizedActivity() {
     private fun chooseRestore() {
         val automatic = SaveBackup.automaticBackups(this)
         val names = listOf(getString(R.string.restore_from_file)) +
-            automatic.map { getString(R.string.restore_auto_entry, it.name.removePrefix("auto-").removeSuffix(".zip")) }
+            automatic.map {
+                getString(R.string.restore_auto_entry, formatSaveTime(SaveBackup.automaticBackupTime(it)))
+            }
         AlertDialog.Builder(this)
             .setTitle(R.string.restore_saves)
             .setItems(names.toTypedArray()) { _, which ->

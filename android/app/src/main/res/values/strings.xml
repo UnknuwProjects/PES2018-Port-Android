@@ -130,7 +130,8 @@
     <string name="back">◀  Back</string>
     <string name="saves_files">Saves</string>
     <string name="section_saves">Save data</string>
-    <string name="saves_summary">%1$d save packages in %2$s: %3$s</string>
+    <string name="saves_summary">%1$d save packages in %2$s:</string>
+    <string name="saves_package_saved">Last saved: %1$s</string>
     <string name="saves_none">No saves yet in %1$s.</string>
     <string name="backup_saves">Back up saves…</string>
     <string name="restore_saves">Restore saves…</string>

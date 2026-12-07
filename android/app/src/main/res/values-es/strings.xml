@@ -130,7 +130,8 @@
     <string name="back">◀  Atrás</string>
     <string name="saves_files">Partidas guardadas</string>
     <string name="section_saves">Datos guardados</string>
-    <string name="saves_summary">%1$d paquetes de guardado en %2$s: %3$s</string>
+    <string name="saves_summary">%1$d paquetes de guardado en %2$s:</string>
+    <string name="saves_package_saved">Última vez guardado: %1$s</string>
     <string name="saves_none">Aún no hay partidas guardadas en %1$s.</string>
     <string name="backup_saves">Copia de seguridad…</string>
     <string name="restore_saves">Restaurar partidas…</string>

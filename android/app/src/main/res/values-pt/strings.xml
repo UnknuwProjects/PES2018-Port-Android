@@ -130,7 +130,8 @@
     <string name="back">◀  Voltar</string>
     <string name="saves_files">Saves</string>
     <string name="section_saves">Dados salvos</string>
-    <string name="saves_summary">%1$d pacotes de save em %2$s: %3$s</string>
+    <string name="saves_summary">%1$d pacotes de save em %2$s:</string>
+    <string name="saves_package_saved">Última gravação: %1$s</string>
     <string name="saves_none">Nenhum save ainda em %1$s.</string>
     <string name="backup_saves">Fazer backup dos saves…</string>
     <string name="restore_saves">Restaurar saves…</string>

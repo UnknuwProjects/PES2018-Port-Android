@@ -54,6 +54,48 @@ object SaveBackup {
             ?.sorted()
             ?: emptyList()
 
+    /** One save package and when it was last written, for the Files page. */
+    data class PackageDetail(val name: String, val lastModified: Long)
+
+    /**
+     * The packages with their real last-saved times, newest first. A
+     * package is a directory, and a directory's own time only moves when
+     * entries come and go, so the time shown is the newest file inside it:
+     * the moment the game last wrote that save. (The date inside the game,
+     * like a Master League season's, is the game's own calendar and is not
+     * touched by this.)
+     */
+    fun packageDetails(saves: File): List<PackageDetail> =
+        packages(saves)
+            .map { name -> PackageDetail(name, lastModifiedOf(File(saves, name))) }
+            .sortedByDescending { it.lastModified }
+
+    private fun lastModifiedOf(packageDir: File): Long {
+        var newest = 0L
+        packageDir.walkTopDown().forEach { file ->
+            if (file.isFile && file.lastModified() > newest) newest = file.lastModified()
+        }
+        // An empty package has no file to date it by; its folder's time is
+        // the best there is.
+        return if (newest > 0) newest else packageDir.lastModified()
+    }
+
+    /**
+     * When an automatic backup was taken. The stamp in its name is the wall
+     * time it was written, which stays right even if the file is later
+     * copied about; the file's own time is the fallback for a name that
+     * does not parse.
+     */
+    fun automaticBackupTime(backup: File): Long {
+        val stamp = backup.name.removePrefix("auto-").removeSuffix(".zip")
+        return try {
+            SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).parse(stamp)?.time
+                ?: backup.lastModified()
+        } catch (_: Exception) {
+            backup.lastModified()
+        }
+    }
+
     /** Whether the game's process is up: its saves must not be replaced under it. */
     fun gameRunning(context: Context): Boolean {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false

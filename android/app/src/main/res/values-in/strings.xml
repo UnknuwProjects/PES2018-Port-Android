@@ -130,7 +130,8 @@
     <string name="back">◀  Kembali</string>
     <string name="saves_files">Save</string>
     <string name="section_saves">Data save</string>
-    <string name="saves_summary">%1$d paket save di %2$s: %3$s</string>
+    <string name="saves_summary">%1$d paket save di %2$s:</string>
+    <string name="saves_package_saved">Terakhir disimpan: %1$s</string>
     <string name="saves_none">Belum ada save di %1$s.</string>
     <string name="backup_saves">Cadangkan save…</string>
     <string name="restore_saves">Pulihkan save…</string>
