@@ -384,6 +384,34 @@ GUEST_HOOK(82A8E6D8)
              (unsigned long long)replayprobe::gWideFired.load(std::memory_order_relaxed));
 }
 
+// The demo input lock (sub_83AA0B90, main singleton vtbl+388): byte32 of
+// the pad-assignment object. While it is set, the history-ring fill
+// (sub_82A8E7A8) zeroes every slot and the match module suppresses
+// pending pad actions, so no live command is ever generated -- and the
+// DEMO_SKIP command (kind 42, remapped from dive-class actions by
+// sub_82A971B8 only in match mode 2, phase 5) can never arise. No native
+// code sets the byte; script sets it on demo entry and only the
+// pre-pause handler clears it. With the replay assist on, answer
+// "unlocked" in exactly the state where the skip remap applies (match
+// object *(0x83DCF890)+292, mode +4460 == 2, phase +5364 == 5), so the
+// ring fills from the live pad and the title's own skip path can fire.
+// Everywhere else the original answer stands.
+GUEST_HOOK(83AA0B90)
+{
+    GUEST_ORIG(83AA0B90)(ctx, base);
+    if (!replayprobe::On() || ctx.r3.u32 == 0) return;
+    const uint32_t match = replayprobe::Word(0x83DCF890u);
+    if (!EdgeReadable(match)) return;
+    const uint32_t object = replayprobe::Word(match + 292);
+    if (!EdgeReadable(object)) return;
+    const uint32_t mode = replayprobe::Word(object + 4460);
+    const uint32_t phase = replayprobe::Word(object + 5364);
+    static std::atomic<int64_t> lastLog{ 0 };
+    if (replayprobe::Sample(lastLog, 1))
+        LOGI("replayprobe: input lock set (match mode %u phase %u)", mode, phase);
+    if (mode == 2 && phase == 5) ctx.r3.u64 = 0;
+}
+
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
 // are being composed, the CPU waits for the command processor after each kick,
 // so a resolve's write-back lands before the title reuses its memory.
