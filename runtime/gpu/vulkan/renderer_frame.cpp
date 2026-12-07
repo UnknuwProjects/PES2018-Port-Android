@@ -192,6 +192,11 @@ namespace vk::renderer::detail
                                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                                      0, 1, &after, 0, nullptr, 0, nullptr);
             });
+        // The barrier just recorded covers a pass begun with nothing
+        // recorded since (lean barriers, pass_trim.h). A pass that was not
+        // open recorded nothing and covers nothing new.
+        if (g.currentColour || g.currentDepth)
+            g.barrierCovered = g.recordGeneration;
         g.currentColour = g.currentDepth = VK_NULL_HANDLE;
     }
 

@@ -245,3 +245,12 @@ add_executable(profile-agg-test
     "${CMAKE_CURRENT_SOURCE_DIR}/profile_agg_test.cpp")
 target_include_directories(profile-agg-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME profile-agg COMMAND profile-agg-test)
+
+# ---- the renderer work trims ----------------------------------------------
+# When a pass may leave its begin barrier out, when a resolve may copy
+# instead of blit, and when the stencil state needs emitting
+# (runtime/gpu/vulkan/pass_trim.h). Header-only arithmetic.
+add_executable(pass-trim-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/pass_trim_test.cpp")
+target_include_directories(pass-trim-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME pass-trim COMMAND pass-trim-test)

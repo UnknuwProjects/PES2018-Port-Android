@@ -1288,6 +1288,15 @@ void vk::renderer::Report()
          (unsigned long long)(g.compileMicroseconds / 1000),
          (unsigned long long)(g.pipelineCount ? g.compileMicroseconds / g.pipelineCount : 0));
     for (const std::string& line : g.targetSummary) LOGI("renderer: %s", line.c_str());
+    if (g.beginBarriersKept || g.beginBarriersSkipped || g.resolveCopies || g.resolveBlits)
+        LOGI("renderer: pass trims: %llu begin barriers skipped of %llu passes, "
+             "%llu resolves copied and %llu blitted, %llu stencil emits and "
+             "%llu state re-emits saved",
+             (unsigned long long)g.beginBarriersSkipped,
+             (unsigned long long)(g.beginBarriersSkipped + g.beginBarriersKept),
+             (unsigned long long)g.resolveCopies, (unsigned long long)g.resolveBlits,
+             (unsigned long long)g.stencilEmitsSkipped,
+             (unsigned long long)g.stateEmitsSkipped);
     if (g.resolveImagesMade)
         LOGI("renderer: %llu resolve destination images made (each after the first costs"
              " a device wait)", (unsigned long long)g.resolveImagesMade);

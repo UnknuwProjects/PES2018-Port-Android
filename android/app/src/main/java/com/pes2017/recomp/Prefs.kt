@@ -200,6 +200,19 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_GUEST_CPU, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_GUEST_CPU, value).apply()
 
+    /**
+     * The pause panel's Testing tab: lean pass barriers
+     * (PES17_TESTING_LEAN_BARRIERS). Off by default while it is tested: on,
+     * a render pass begun with nothing recorded since the last one ended
+     * leaves its begin barrier out, the ended pass's barrier already
+     * ordering it, which is one global barrier fewer at most pass switches
+     * of a match frame's twenty-odd passes. Stored and staged like the
+     * other Testing switches.
+     */
+    var testingLeanBarriers: Boolean
+        get() = store.getBoolean(KEY_TESTING_LEAN_BARRIERS, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_LEAN_BARRIERS, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -554,6 +567,7 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_BINDLESS = "testingBindless"
         private const val KEY_TESTING_HUD_FIT = "testingHudFit"
         private const val KEY_TESTING_GUEST_CPU = "testingGuestCpu"
+        private const val KEY_TESTING_LEAN_BARRIERS = "testingLeanBarriers"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

@@ -64,6 +64,8 @@
     <string name="testing_hud_fit_hint">Menyala, dengan kamera bentuk layar di layar yang lebih lebar atau lebih sempit, antarmuka pertandingan (radar, skor, bar nama) mempertahankan proporsi aslinya di area 16:9 di tengah, tidak ikut melar mengikuti layar. Latar menu dan gambar layar penuh tidak diubah. Mati secara bawaan selama diuji. Perlu mulai ulang.</string>
     <string name="testing_guest_cpu">Sampler CPU guest</string>
     <string name="testing_guest_cpu_hint">Menyala, thread game diambil sampelnya 250 kali per detik dan fungsi guest tersibuk ditulis ke log setiap 10 detik, jadi pertandingan yang lambat bisa dibaca sesudahnya dan perbaikan berikutnya diarahkan ke tempat yang tepat. Ini alat ukur, bukan pengaturan kecepatan: biarkan mati untuk main biasa. Mati secara bawaan. Perlu mulai ulang.</string>
+    <string name="testing_lean_barriers">Barrier pass ramping</string>
+    <string name="testing_lean_barriers_hint">Menyala, render pass yang mulai tepat setelah pass sebelumnya selesai melewatkan barrier pembukanya, yang sudah dicakup pass sebelumnya: satu barrier GPU global lebih sedikit di sebagian besar pergantian pass dalam frame pertandingan, gambar tidak berubah. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>

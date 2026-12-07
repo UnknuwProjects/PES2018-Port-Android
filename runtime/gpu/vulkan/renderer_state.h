@@ -18,6 +18,7 @@
 #include "bindings.h"
 #include "dynamic_scale.h"
 #include "texture_cache.h"
+#include "pass_trim.h"
 #include "pipeline.h"
 #include "recorder.h"
 #include "shader_translator.h"
@@ -262,6 +263,13 @@ namespace vk::renderer::detail
     // one of these is writing part of that surface, not a surface of its own.
     struct ResolveSurface { uint32_t bytes = 0, rowBytes = 0; uint64_t frame = 0; };
 
+    // The depth and stencil tests RB_DEPTHCONTROL asks for, as dynamic state.
+    struct DepthTests
+    {
+        VkBool32 depthTest = VK_FALSE, depthWrite = VK_FALSE, stencilTest = VK_FALSE;
+        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;
+        VkStencilOpState front{}, back{};
+    };
     struct State
     {
         bool ready = false;
@@ -467,10 +475,17 @@ namespace vk::renderer::detail
             bool depthBiasValid = false;
             uint32_t stencil[2]{};  // RB_STENCILREFMASK for front and back faces
             bool stencilValid = false;
-            uint32_t modeCntl = 0;       // PA_SU_SC_MODE_CNTL: culling and winding
+            // The culling/winding and the depth/stencil tests as last emitted:
+            // the derived state, so a register bit that changes neither does
+            // not re-emit them (pass_trim.h).
+            VkCullModeFlags cullMode = 0;
+            VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
             bool facesValid = false;
-            uint32_t depthControl = 0;   // RB_DEPTHCONTROL: the depth and stencil tests
+            DepthTests depthTests{};
             bool depthTestsValid = false;
+            // The raw registers as last seen, only to count the re-emits the
+            // derived comparison saved (State::stateEmitsSkipped).
+            uint32_t prevModeCntl = 0, prevDepthControl = 0;
             uint32_t push[4]{};
             bool pushValid = false;
             float ndc[4]{};          // window -> clip, for a pre-transformed vertex
@@ -500,6 +515,17 @@ namespace vk::renderer::detail
         // opens over what its first draw touches and grows if a later one reaches past.
         uint32_t passAreaWidth = 0, passAreaHeight = 0;
         bool smallPasses = false;     // files/small_passes turns it on, for comparing
+        // Lean pass barriers (PES17_TESTING_LEAN_BARRIERS, Testing tab, off
+        // by default; pass_trim.h): the record generation counts every
+        // recorded command, and EndPass leaves the generation its barrier
+        // covers, so a pass begun with nothing recorded since may leave its
+        // own barrier out.
+        bool leanBarriers = false;
+        uint64_t recordGeneration = 0;
+        uint64_t barrierCovered = vk::passtrim::kNothingCovered;
+        uint64_t beginBarriersSkipped = 0, beginBarriersKept = 0;
+        uint64_t resolveCopies = 0, resolveBlits = 0;
+        uint64_t stencilEmitsSkipped = 0, stateEmitsSkipped = 0;
 
         // So a frame is not overwritten while it is on screen.
         VkImage present[kPresentImages]{};
@@ -805,6 +831,7 @@ namespace vk::renderer::detail
     // which is the consumer's and will have moved on by the time it runs.
     template <class Call> inline void Record(Call&& call)
     {
+        g.recordGeneration++;
         vk::record::Command(std::forward<Call>(call));
     }
 
@@ -964,13 +991,6 @@ namespace vk::renderer::detail
     void StopPreparing();
     void ReportPreparing();
 
-    // The depth and stencil tests RB_DEPTHCONTROL asks for, as dynamic state.
-    struct DepthTests
-    {
-        VkBool32 depthTest = VK_FALSE, depthWrite = VK_FALSE, stencilTest = VK_FALSE;
-        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;
-        VkStencilOpState front{}, back{};
-    };
     DepthTests DepthTestsFor(uint32_t depthControl);
     // The culling and winding PA_SU_SC_MODE_CNTL asks for.
     void FacesFor(uint32_t modeCntl, VkCullModeFlags& cull, VkFrontFace& front);

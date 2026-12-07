@@ -2510,35 +2510,68 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
 
     // Culling and winding, and the depth and stencil tests: dynamic state, so
     // one pipeline serves every combination the title draws a pair of shaders
-    // with, and a shader compiled on its own fits them all.
-    if (!vk::pipeline::StaticStates() && (!bound.facesValid || bound.modeCntl != modeCntl))
+    // with, and a shader compiled on its own fits them all. Compared as the
+    // derived state, not the raw registers: PA_SU_SC_MODE_CNTL and
+    // RB_DEPTHCONTROL carry bits (polygon offset, the alpha test's neighbours)
+    // that change neither, and re-emitting the same state is driver work for
+    // nothing (pass_trim.h).
+    if (!vk::pipeline::StaticStates())
     {
-        op.set |= DrawOp::kFaces;
-        FacesFor(modeCntl, op.cullMode, op.frontFace);
-        bound.modeCntl = modeCntl;
-        bound.facesValid = true;
-    }
-    if (!vk::pipeline::StaticStates() && (!bound.depthTestsValid || bound.depthControl != depthControl))
-    {
-        op.set |= DrawOp::kDepthTests;
-        op.depthTests = DepthTestsFor(depthControl);
-        bound.depthControl = depthControl;
-        bound.depthTestsValid = true;
+        VkCullModeFlags cullMode = 0;
+        VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        FacesFor(modeCntl, cullMode, frontFace);
+        if (!bound.facesValid || bound.cullMode != cullMode || bound.frontFace != frontFace)
+        {
+            op.set |= DrawOp::kFaces;
+            op.cullMode = cullMode;
+            op.frontFace = frontFace;
+            bound.cullMode = cullMode;
+            bound.frontFace = frontFace;
+            bound.facesValid = true;
+        }
+        else if (bound.prevModeCntl != modeCntl) g.stateEmitsSkipped++;
+        bound.prevModeCntl = modeCntl;
+        const DepthTests tests = DepthTestsFor(depthControl);
+        const auto sameFace = [](const VkStencilOpState& a, const VkStencilOpState& b) {
+            return a.failOp == b.failOp && a.passOp == b.passOp &&
+                   a.depthFailOp == b.depthFailOp && a.compareOp == b.compareOp;
+        };
+        if (!bound.depthTestsValid || bound.depthTests.depthTest != tests.depthTest ||
+            bound.depthTests.depthWrite != tests.depthWrite ||
+            bound.depthTests.stencilTest != tests.stencilTest ||
+            bound.depthTests.depthCompare != tests.depthCompare ||
+            !sameFace(bound.depthTests.front, tests.front) ||
+            !sameFace(bound.depthTests.back, tests.back))
+        {
+            op.set |= DrawOp::kDepthTests;
+            op.depthTests = tests;
+            bound.depthTests = tests;
+            bound.depthTestsValid = true;
+        }
+        else if (bound.prevDepthControl != depthControl) g.stateEmitsSkipped++;
+        bound.prevDepthControl = depthControl;
     }
 
-    // The stencil reference and masks. Every pipeline declares them dynamic, so
-    // they are set whether this draw tests stencil or not.
+    // The stencil reference and masks, emitted only for a draw that tests
+    // stencil: a draw that does not cannot read them, and the last emitted
+    // values stay the comparison for the next draw that does, so nothing is
+    // left stale when the test comes back (pass_trim.h). In static-states
+    // mode the test itself is the pipeline's, read from the same register.
     {
         const uint32_t front = r[gpu::RB_STENCILREFMASK];
         const uint32_t stencil[2] = { front, depthState.BackfaceEnable()
                                                  ? r[gpu::RB_STENCILREFMASK_BF] : front };
-        if (!bound.stencilValid || std::memcmp(bound.stencil, stencil, sizeof stencil))
+        if (vk::passtrim::StencilEmitNeeded(depthState.StencilEnable(), bound.stencilValid,
+                                            bound.stencil, stencil))
         {
             op.set |= DrawOp::kStencil;
             std::memcpy(op.stencil, stencil, sizeof stencil);
             std::memcpy(bound.stencil, stencil, sizeof stencil);
             bound.stencilValid = true;
         }
+        else if (!depthState.StencilEnable() &&
+                 (!bound.stencilValid || std::memcmp(bound.stencil, stencil, sizeof stencil)))
+            g.stencilEmitsSkipped++;
     }
 
     // In binding order, which is the order the dynamic offsets are read in.

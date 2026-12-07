@@ -1089,10 +1089,38 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     copy.dstOffsets[1].x = std::min(copy.dstOffsets[1].x, int32_t(HostOf(into.width, s)));
     copy.dstOffsets[1].y = std::min(copy.dstOffsets[1].y, int32_t(HostOf(into.height, s)));
     const VkImage intoImage = into.image;
+    // The same format at the same offset and size needs no filtering: a
+    // same-size linear blit returns each texel whole, so a copy lands the
+    // same bytes without the blit's filter path (pass_trim.h). A format
+    // conversion -- the float scene resolved for the post chain -- still
+    // blits, as does any scaled or clamped rectangle.
+    const bool canCopy = vk::passtrim::ResolveCanCopy(
+        copyFormat == source->format, gridScaleX, gridScaleY,
+        { copy.srcOffsets[0].x, copy.srcOffsets[0].y,
+          copy.dstOffsets[0].x, copy.dstOffsets[0].y,
+          copy.srcOffsets[1].x - copy.srcOffsets[0].x,
+          copy.srcOffsets[1].y - copy.srcOffsets[0].y,
+          copy.dstOffsets[1].x - copy.dstOffsets[0].x,
+          copy.dstOffsets[1].y - copy.dstOffsets[0].y });
+    if (canCopy) g.resolveCopies++;
+    else g.resolveBlits++;
     Record([=](VkCommandBuffer command) {
-        vkCmdBlitImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy,
-                       VK_FILTER_LINEAR);
+        if (canCopy)
+        {
+            VkImageCopy region{};
+            region.srcSubresource = copy.srcSubresource;
+            region.srcOffset = copy.srcOffsets[0];
+            region.dstSubresource = copy.dstSubresource;
+            region.dstOffset = copy.dstOffsets[0];
+            region.extent = { uint32_t(copy.dstOffsets[1].x - copy.dstOffsets[0].x),
+                              uint32_t(copy.dstOffsets[1].y - copy.dstOffsets[0].y), 1 };
+            vkCmdCopyImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        }
+        else
+            vkCmdBlitImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy,
+                           VK_FILTER_LINEAR);
     });
 
     // The corner a smaller fetch of this surface reads (ResolveRing::exact),

@@ -366,6 +366,15 @@ bool vk::renderer::Initialise()
     if (access((android::GetPaths().external + "/small_passes").c_str(), F_OK) == 0) g.smallPasses = true;
 #endif
     LOGI("renderer: render passes are opened over %s", g.smallPasses ? "the area their draws touch" : "the whole surface");
+    // Lean pass barriers (the pause panel's Testing tab, off by default):
+    // a pass begun with nothing recorded since the last one ended leaves its
+    // begin barrier out, the ended pass's barrier already ordering it
+    // (pass_trim.h). The report counts skipped against kept.
+    g.leanBarriers = env::Flag("PES17_TESTING_LEAN_BARRIERS");
+    g.barrierCovered = vk::passtrim::kNothingCovered;
+    LOGI("renderer: lean pass barriers (Testing) %s (PES17_TESTING_LEAN_BARRIERS=%d); "
+         "resolve copies, derived-state and stencil trims always on",
+         g.leanBarriers ? "on" : "off", g.leanBarriers ? 1 : 0);
 
     // GPU timing of the render passes (files/gpu_timing).
     {

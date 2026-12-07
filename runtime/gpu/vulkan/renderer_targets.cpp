@@ -813,21 +813,31 @@ namespace vk::renderer::detail
                 colourView ? uint32_t(colour.samples) : uint32_t(depth.samples), depthView != VK_NULL_HANDLE);
         }
         g.timedPass = timed;
+        // Lean barriers (Testing tab, off by default): with nothing recorded
+        // since the last pass ended, its barrier already ordered everything
+        // this one would (pass_trim.h), so it is left out.
+        const bool skipBarrier = vk::passtrim::SkipBeginBarrier(
+            g.leanBarriers, g.barrierCovered, g.recordGeneration);
+        if (skipBarrier) g.beginBarriersSkipped++;
+        else g.beginBarriersKept++;
         Record([=](VkCommandBuffer command) {
             if (timed != ~0u)
                 vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestamps, 2 * timed);
             // What a render pass's dependency in from the outside was: a frame
             // is many passes over the same attachments, with copies and clears
             // between them, and this one waits for their writes.
-            VkMemoryBarrier before{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
-            before.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                                   VK_ACCESS_TRANSFER_WRITE_BIT;
-            before.dstAccessMask = kColourAccess | kDepthAccess;
-            vkCmdPipelineBarrier(command,
-                                 kColourStages | kDepthStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 kColourStages | kDepthStages, 0, 1, &before, 0, nullptr, 0,
-                                 nullptr);
+            if (!skipBarrier)
+            {
+                VkMemoryBarrier before{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+                before.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                                       VK_ACCESS_TRANSFER_WRITE_BIT;
+                before.dstAccessMask = kColourAccess | kDepthAccess;
+                vkCmdPipelineBarrier(command,
+                                     kColourStages | kDepthStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                     kColourStages | kDepthStages, 0, 1, &before, 0, nullptr, 0,
+                                     nullptr);
+            }
             if (legacy)
             {
                 VkRenderPassBeginInfo beginInfo{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };

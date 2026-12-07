@@ -64,6 +64,8 @@
     <string name="testing_hud_fit_hint">On, with the screen-shape camera on a wider or narrower screen, the match interface (radar, score, name bars) keeps its authored proportions in a centred 16:9 area instead of stretching with the screen. Menu backgrounds and full-screen pictures are untouched. Off by default while it is tested. Needs a restart.</string>
     <string name="testing_guest_cpu">Guest CPU sampler</string>
     <string name="testing_guest_cpu_hint">On, the game threads are sampled 250 times a second and the busiest guest functions are written to the log every 10 seconds, so a slow match can be read afterwards and the next fix aimed at the right place. It is a measuring tool, not a speed setting: leave it off for normal play. Off by default. Needs a restart.</string>
+    <string name="testing_lean_barriers">Lean pass barriers</string>
+    <string name="testing_lean_barriers_hint">On, a render pass that begins right after the last one ended skips its opening barrier, which the ended pass already covered: one global GPU barrier fewer at most pass switches in a match frame, with the picture unchanged. Off by default. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>

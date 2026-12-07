@@ -35,6 +35,7 @@ object QuickGraphics {
     private const val X_TESTING_BINDLESS = "gfx_testing_bindless"
     private const val X_TESTING_HUD_FIT = "gfx_testing_hud_fit"
     private const val X_TESTING_GUEST_CPU = "gfx_testing_guest_cpu"
+    private const val X_TESTING_LEAN_BARRIERS = "gfx_testing_lean_barriers"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -84,6 +85,8 @@ object QuickGraphics {
         var testingHudFit: Boolean,
         /** The Testing tab's guest CPU sampler switch, staged like the rest. */
         var testingGuestCpu: Boolean,
+        /** The Testing tab's lean pass barriers switch, staged like the rest. */
+        var testingLeanBarriers: Boolean,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -103,7 +106,8 @@ object QuickGraphics {
                 testingDisplayPacing == prefs.testingDisplayPacing &&
                 testingBindless == prefs.testingBindless &&
                 testingHudFit == prefs.testingHudFit &&
-                testingGuestCpu == prefs.testingGuestCpu
+                testingGuestCpu == prefs.testingGuestCpu &&
+                testingLeanBarriers == prefs.testingLeanBarriers
 
         companion object {
             fun from(prefs: Prefs) = Values(
@@ -114,7 +118,7 @@ object QuickGraphics {
                 prefs.ballScalePercent, prefs.prewarmAllShaders, prefs.appLanguage.stored,
                 prefs.testingCrowdReduced, prefs.testingGpuDynRes, prefs.testingCpuAffinity,
                 prefs.testingDisplayPacing, prefs.testingBindless, prefs.testingHudFit,
-                prefs.testingGuestCpu,
+                prefs.testingGuestCpu, prefs.testingLeanBarriers,
             )
         }
     }
@@ -140,6 +144,7 @@ object QuickGraphics {
             .putExtra(X_TESTING_BINDLESS, v.testingBindless)
             .putExtra(X_TESTING_HUD_FIT, v.testingHudFit)
             .putExtra(X_TESTING_GUEST_CPU, v.testingGuestCpu)
+            .putExtra(X_TESTING_LEAN_BARRIERS, v.testingLeanBarriers)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -202,6 +207,10 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_GUEST_CPU)) {
             prefs.testingGuestCpu =
                 intent.getBooleanExtra(X_TESTING_GUEST_CPU, prefs.testingGuestCpu)
+        }
+        if (intent.hasExtra(X_TESTING_LEAN_BARRIERS)) {
+            prefs.testingLeanBarriers =
+                intent.getBooleanExtra(X_TESTING_LEAN_BARRIERS, prefs.testingLeanBarriers)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

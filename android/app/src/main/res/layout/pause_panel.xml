@@ -1051,6 +1051,19 @@
                         android:layout_height="wrap_content"
                         android:text="@string/testing_guest_cpu_hint" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_lean_barriers"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_lean_barriers" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_lean_barriers_hint" />
+
                     <TextView
                         style="@style/PanelHint"
                         android:layout_width="match_parent"
