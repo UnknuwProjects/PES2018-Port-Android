@@ -41,16 +41,18 @@ namespace
     void FourPlusFour()
     {
         // Little cores first, the common layout: 4x2.0 GHz, 4x2.6 GHz. The
-        // little cluster clocks at 77% of the big one, so it is the
-        // performance mask and the worker mask falls back to it.
+        // little cluster clocks at 77% of the big one, under the 85% line,
+        // so it is the worker mask and the guest threads share the prime
+        // cluster -- the roles separate instead of the little cluster
+        // being both performance and worker.
         Freqs freqs;
         Add(freqs, 0, 4, 2000000);
         Add(freqs, 4, 4, 2600000);
         const auto topo = Classify(freqs);
         Check(topo.kind == TopologyKind::Clustered, "4+4 is clustered");
         Check(topo.primeMask == 0xF0, "4+4 prime is the big cluster");
-        Check(topo.perfMask == 0x0F, "4+4 performance is the little cluster");
-        Check(topo.workerMask == 0x0F, "4+4 workers share the little cluster");
+        Check(topo.perfMask == 0xF0, "4+4 performance shares the big cluster");
+        Check(topo.workerMask == 0x0F, "4+4 workers are the little cluster");
 
         // The same part with the clusters the other way round: the masks
         // follow the clocks, never the core numbers.
@@ -59,11 +61,10 @@ namespace
         Add(flipped, 4, 4, 2000000);
         const auto other = Classify(flipped);
         Check(other.primeMask == 0x0F, "flipped 4+4 prime follows the clock");
-        Check(other.perfMask == 0xF0, "flipped 4+4 performance follows the clock");
+        Check(other.perfMask == 0x0F, "flipped 4+4 performance follows the clock");
+        Check(other.workerMask == 0xF0, "flipped 4+4 workers follow the clock");
 
-        // A wider gap: 4x1.8 GHz against 4x2.8 GHz puts the little cluster
-        // under 75%, so it is the worker mask and the guest threads share
-        // the prime cores.
+        // A wider gap: 4x1.8 GHz against 4x2.8 GHz, same shape.
         Freqs wide;
         Add(wide, 0, 4, 1800000);
         Add(wide, 4, 4, 2800000);
@@ -75,13 +76,23 @@ namespace
 
     void TwoPlusSix()
     {
+        // Connor's Xiaomi shape: 6x2.0 GHz little, 2x2.6 GHz big (77%).
         Freqs freqs;
         Add(freqs, 0, 6, 2000000);
-        Add(freqs, 6, 2, 2800000);
+        Add(freqs, 6, 2, 2600000);
         const auto topo = Classify(freqs);
         Check(topo.kind == TopologyKind::Clustered, "2+6 is clustered");
         Check(topo.primeMask == 0xC0, "2+6 prime is the pair of big cores");
+        Check(topo.perfMask == 0xC0, "2+6 performance shares the big pair");
         Check(topo.workerMask == 0x3F, "2+6 workers are the six little cores");
+
+        // The device bug: the game thread pins itself to the big pair
+        // before the topology is read, so the allowed mask arrives as
+        // prime-only. That self-pin must not cut the other roles down
+        // to the prime pair (all roles logged as cores 6-7).
+        const auto pinned = Classify(freqs, 0xC0);
+        Check(pinned.primeMask == 0xC0, "self-pinned 2+6 prime is the big pair");
+        Check(pinned.workerMask == 0x3F, "self-pinned 2+6 workers stay on little cores");
     }
 
     void OneThreeFour()

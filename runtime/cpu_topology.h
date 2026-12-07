@@ -7,12 +7,14 @@
 //
 // The masks keep the placement the port already runs with. The fastest
 // cores (within 5% of the top clock) are the prime mask, the main thread's.
-// Cores at 75% of the top clock or better are the performance mask, the
+// Cores at 85% of the top clock or better are the performance mask, the
 // guest threads' and the command recorder's. The rest are the worker mask,
-// for background compiling and warming. On a two-cluster part that puts the
-// little cluster in the performance mask when it clocks within three
-// quarters of the big one, and the worker mask falls back to it; on a
-// 1+3+4 part the three masks are the three clusters.
+// for background compiling and warming. The 85% line is what separates the
+// roles on a two-cluster part: a 2+6 whose little cores clock at 77% of
+// the big pair (2.0 against 2.6 GHz) puts the little cluster in the worker
+// mask and the guest threads share the prime pair, instead of the little
+// cluster being both performance and worker. On a 1+3+4 part the three
+// masks are the three clusters.
 //
 // Nothing here guesses. A core whose clock could not be read, a core count
 // the masks cannot hold, or a part whose cores all clock alike leaves every
@@ -34,7 +36,7 @@ namespace cpu
     struct Topology {
         TopologyKind kind = TopologyKind::Unreadable;
         uint32_t primeMask = 0;    // the fastest cores
-        uint32_t perfMask = 0;     // 75% of the top clock or better, prime aside
+        uint32_t perfMask = 0;     // 85% of the top clock or better, prime aside
         uint32_t workerMask = 0;   // the rest
         int cores = 0;
     };
@@ -64,7 +66,7 @@ namespace cpu
         {
             if (freq * 100 >= top * 95)
                 topo.primeMask |= 1u << core;
-            else if (freq * 100 >= top * 75)
+            else if (freq * 100 >= top * 85)
                 topo.perfMask |= 1u << core;
             else
                 topo.workerMask |= 1u << core;
@@ -79,9 +81,24 @@ namespace cpu
             return topo;
         }
 
+        // The allowed mask is read from the calling thread, and the game
+        // thread pins itself to the big cores before the topology is first
+        // asked for -- so on device it arrived as prime-only and cut every
+        // other role down to the prime pair (all roles logged as cores
+        // 6-7 on a 2+6). A mask that keeps prime cores but erases every
+        // other core the clocks found is that self-pin, not a process
+        // restriction: ignore the cut for the other roles. If it really
+        // was a restriction, sched_setaffinity refuses and the caller
+        // logs it once, which is harmless.
+        const bool selfPinned = (topo.primeMask & allowedMask) &&
+                                !((topo.perfMask | topo.workerMask) & allowedMask) &&
+                                (topo.perfMask | topo.workerMask);
         topo.primeMask &= allowedMask;
-        topo.perfMask &= allowedMask;
-        topo.workerMask &= allowedMask;
+        if (!selfPinned)
+        {
+            topo.perfMask &= allowedMask;
+            topo.workerMask &= allowedMask;
+        }
         if (!topo.primeMask)
         {
             topo = Topology{};
