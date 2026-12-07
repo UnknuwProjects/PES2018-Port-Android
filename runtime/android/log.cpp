@@ -31,21 +31,17 @@ namespace
     constexpr size_t kKeptLines = 400;     // what the app's log screen shows
     constexpr long long kMaxLogBytes = 4LL * 1024 * 1024;   // one run's file, before it is turned over
     // PES17_LOG_ALL writes every line, which is what the hunt's log_all flag is
-    // for. Both files then have a cap of their own and stop with a notice: the
-    // run's own log is allowed to grow much further, and the copy beside it --
-    // the one adb reads, and tools/logtail.sh and tools/kits.sh with it -- gets
-    // a smaller one, so a phone's shared storage is not asked to hold two full
-    // logs. Keeping the copy is what makes the tools work while log_all is on.
+    // for. The file then has a cap of its own and stops with a notice, so a
+    // phone's storage is not asked to hold an unbounded log. There is one log
+    // file, in the shared base's logs folder: an earlier mirror copy in the
+    // app's external folder (for adb tools) only confused which copy was the
+    // run's own, and the shared folder is just as reachable over adb.
     constexpr long long kMaxLogAllBytes = 64LL * 1024 * 1024;
-    constexpr long long kMaxLogAllExternalBytes = 8LL * 1024 * 1024;
 
     std::mutex g_lock;
     std::FILE* g_file = nullptr;
-    std::FILE* g_fileExt = nullptr;
     long long g_fileBytes = 0;          // written to the run's file (log_all only)
-    long long g_fileExtBytes = 0;       // and to the external copy
-    bool g_fileCapped = false;          // each cap's one notice has been written
-    bool g_fileExtCapped = false;
+    bool g_fileCapped = false;          // the cap's one notice has been written
     std::deque<std::string> g_tail;
     std::string g_status;
 
@@ -114,9 +110,8 @@ namespace
         return model;
     }
 
-    // One line at the top of each file, saying what wrote it. Both copies get
-    // this same string, so the two files of one run carry the same instant and
-    // can be told apart from the run before.
+    // One line at the top of the file, saying what wrote it, so this run can
+    // be told apart from the run before.
     //
     // It still begins with "===== new run" because the tools grep for that to
     // find where a run starts.
@@ -188,28 +183,11 @@ void android::OpenLogFile(const char* path)
     {
         std::lock_guard lock(g_lock);
         if (g_file) { std::fclose(g_file); g_file = nullptr; }
-        if (g_fileExt) { std::fclose(g_fileExt); g_fileExt = nullptr; }
         g_tail.clear();
 
         g_file = OpenSingleLog(path, header.c_str(), warning);
         g_fileBytes = 0;
         g_fileCapped = false;
-        g_fileExtBytes = 0;
-        g_fileExtCapped = false;
-
-        // The copy beside the run's own log is written whether or not every
-        // line is: tools/logtail.sh and tools/kits.sh read it through adb, and
-        // the path they read must not disappear when log_all is on.
-        const auto& ext = android::GetPaths().external;
-        if (!ext.empty())
-        {
-            const char* slash = std::strrchr(path, '/');
-            const std::string extPath = ext + "/" + (slash ? slash + 1 : "game.log");
-            if (extPath != path)
-            {
-                g_fileExt = OpenSingleLog(extPath.c_str(), header.c_str(), warning);
-            }
-        }
     }
 
     // Outside the lock: the log writer takes it.
@@ -289,9 +267,9 @@ void android::LogLine(char level, const char* text)
 {
     if (!text) return;
 
-    // The time is put on here rather than at each caller: logcat, the file and
-    // the copy beside it then carry the same line, and the lines read back
-    // from the stderr pipe get it too.
+    // The time is put on here rather than at each caller: logcat and the file
+    // then carry the same line, and the lines read back from the stderr pipe
+    // get it too.
     thread_local std::string stamped;
     stamped.assign(pes17log::Stamp());
     stamped += text;
@@ -312,18 +290,6 @@ void android::LogLine(char level, const char* text)
         {
             std::fputs(stamped.c_str(), g_file);
             std::fputc('\n', g_file);
-        }
-    }
-    if (g_fileExt)
-    {
-        if (all)
-            WriteCapped(g_fileExt, stamped, g_fileExtBytes, g_fileExtCapped, kMaxLogAllExternalBytes,
-                        "[w] log: 8 MB written to the external copy with log_all on; it stops here"
-                        " (the run's own log continues to 64 MB)");
-        else
-        {
-            std::fputs(stamped.c_str(), g_fileExt);
-            std::fputc('\n', g_fileExt);
         }
     }
     // Warnings and errors are what a player is asked for; the rest of the

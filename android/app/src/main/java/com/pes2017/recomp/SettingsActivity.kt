@@ -310,16 +310,22 @@ class SettingsActivity : LocalizedActivity() {
      * crash-history is kept: a crash deleted here is a crash nobody can report.
      */
     private fun clearLogs() {
-        val sharedLogs = GameFolder.logDirectory(prefs)
+        val sharedLogs = SharedStorage.logsDir(this)
         for (name in listOf(
             "game.log", "game.log.1", "launcher.log", "launcher.log.1",
             "events-launcher.txt", "events-launcher.txt.1",
             "events-game.txt", "events-game.txt.1",
+            "telemetry.csv", "telemetry.csv.1",
         )) {
+            // Every place a log has lived: the shared folder, the internal
+            // fallback, and the external mirror older builds wrote.
+            try { java.io.File(sharedLogs, name).delete() } catch (_: Throwable) {}
             try { java.io.File(filesDir, name).delete() } catch (_: Throwable) {}
-            if (sharedLogs != null) try { java.io.File(sharedLogs, name).delete() } catch (_: Throwable) {}
+            try { getExternalFilesDir(null)?.let { java.io.File(it, name).delete() } } catch (_: Throwable) {}
         }
         try {
+            sharedLogs.listFiles()?.filter { it.isFile && it.name.startsWith("last-crash-") && it.name.endsWith(".txt") }
+                ?.forEach { try { it.delete() } catch (_: Throwable) {} }
             filesDir.listFiles()?.filter { it.isFile && it.name.startsWith("last-crash-") && it.name.endsWith(".txt") }
                 ?.forEach { try { it.delete() } catch (_: Throwable) {} }
         } catch (_: Throwable) {}
@@ -572,7 +578,10 @@ class SettingsActivity : LocalizedActivity() {
     private fun shaderCacheFiles(): List<java.io.File> {
         val base = gameBase()
         return listOf(
+            java.io.File(SharedStorage.cacheDir(this), "shader_cache.bin"),
+            java.io.File(SharedStorage.cacheDir(this), "skipped_pipelines.bin"),
             java.io.File(base, "shader_cache.bin"),
+            java.io.File(base, "skipped_pipelines.bin"),
             java.io.File(filesDir, "shader_cache.bin"),
             java.io.File(filesDir, "pipeline.cache"),
         )

@@ -38,9 +38,13 @@ object SaveBackup {
         return File(game?.parentFile ?: base, "saves")
     }
 
-    /** Where the automatic backups are kept: the app's own folder, so no permission is needed. */
-    fun automaticDir(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "save_backups")
+    /**
+     * Where the automatic backups are kept: beside the game, in the shared
+     * base, so they survive an uninstall -- a backup that goes with the app
+     * is no backup. The app's own folder is the fallback before a game
+     * folder is chosen, and whatever gathered there is migrated across.
+     */
+    fun automaticDir(context: Context): File = SharedStorage.dir(context, "save_backups")
 
     /** The packages in the saves folder (one directory each), for showing what a backup holds. */
     fun packages(saves: File): List<String> =

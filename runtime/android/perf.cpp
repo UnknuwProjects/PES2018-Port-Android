@@ -433,7 +433,9 @@ void android::perf::ApplyMemoryDefaults()
 
     if (!paths.external.empty())
     {
-        const std::string shaders = paths.external + "/shader_cache.bin";
+        // The app points this at the shared base's cache folder; this is
+        // only the fallback shape when it did not.
+        const std::string shaders = paths.external + "/cache/shader_cache.bin";
         setenv("PES17_SHADER_CACHE", shaders.c_str(), 0);
     }
     else if (!paths.files.empty())

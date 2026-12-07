@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <!-- Captures live beside the game; the zip is staged in the cache for
+         sharing. The external-files root stays for captures made before
+         the move, which share from where they already are. -->
+    <cache-path name="capture-share" path="capture-share/" />
     <external-files-path name="captures" path="captures/" />
 </paths>

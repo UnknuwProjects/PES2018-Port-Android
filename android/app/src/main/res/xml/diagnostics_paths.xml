@@ -11,6 +11,10 @@
   report is for.
 -->
 <paths>
+    <!-- The export lives beside the game, with the logs; it is staged in
+         the cache for sharing. The older roots stay for exports made
+         before the move. -->
+    <cache-path name="diagnostics-share" path="diagnostics-share/" />
     <external-files-path name="diagnostics" path="diagnostics/" />
     <files-path name="diagnostics-internal" path="diagnostics/" />
 </paths>

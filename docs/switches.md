@@ -151,9 +151,8 @@ reached before the run ends.
 | `PES17_TEXTURE_TIMING=1` | per-texture conversion and decode time, in the log's `tex:` lines |
 | `PES17_TELEMETRY=0` | turns off the once-a-second telemetry CSV. It is on by default in a build that has it |
 
-The telemetry file is
-`/sdcard/Android/data/com.unknuw.pes2018.unofficial/files/telemetry.csv`, beside
-`env_override`; the file it is rotated to is `telemetry.csv.1`. It is one row a
+The telemetry file is `telemetry.csv` in the shared base's `logs` folder,
+beside `game.log`; the file it is rotated to is `telemetry.csv.1`. It is one row a
 second, comma separated, after two comment lines and a row header:
 
 ```

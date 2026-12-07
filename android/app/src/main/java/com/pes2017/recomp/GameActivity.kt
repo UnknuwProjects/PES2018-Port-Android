@@ -772,26 +772,36 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             "PES17_TEXTURE_BUDGET_MB",
             if (prefs.textureBudgetMB > 0) prefs.textureBudgetMB.toString() else "",
         )
-        // Both caches live in the app's own folder and make the second start
-        // of a level far quicker than the first.
-        val extDir = getExternalFilesDir(null)
-        val shaderCacheFile = if (extDir != null) File(extDir, "shader_cache.bin") else File(filesDir, "shader_cache.bin")
-        if (!shaderCacheFile.exists()) {
-            val internalCache = File(filesDir, "shader_cache.bin")
-            val legacyShaders = File(filesDir, "shaders")
-            if (internalCache.exists() && internalCache.length() > 0) {
-                internalCache.copyTo(shaderCacheFile, overwrite = true)
-            } else if (legacyShaders.exists() && legacyShaders.length() > 0) {
-                legacyShaders.copyTo(shaderCacheFile, overwrite = true)
-            } else {
-                mergeBundledSeed(shaderCacheFile)
-            }
-        } else {
-            // The bundled seed merges into the installed cache as a union, so
-            // a recorded playthrough shipped in the APK reaches play without
-            // ever thinning a cache the player grew themselves.
-            mergeBundledSeed(shaderCacheFile)
+        // The shader cache lives beside the game, in the shared base's
+        // cache folder: it is months of recorded pipelines, and an
+        // uninstall must not take it. Caches from the app's own folders
+        // (where it lived before) merge in as a union and are removed.
+        val shaderCacheFile = File(SharedStorage.cacheDir(this), "shader_cache.bin")
+        for (old in listOfNotNull(
+            getExternalFilesDir(null)?.let { File(it, "shader_cache.bin") },
+            File(filesDir, "shader_cache.bin"),
+            File(filesDir, "shaders"),
+        )) {
+            SharedStorage.mergeShaderCache(old, shaderCacheFile)
         }
+        // The skipped-pipelines list sits beside the shader cache; the same
+        // move, unioned record by record.
+        val skippedFile = File(shaderCacheFile.parentFile, "skipped_pipelines.bin")
+        for (old in listOfNotNull(
+            getExternalFilesDir(null)?.let { File(it, "skipped_pipelines.bin") },
+            File(filesDir, "skipped_pipelines.bin"),
+        )) {
+            SharedStorage.mergeSkippedPipelines(old, skippedFile)
+        }
+        // The bundled seed merges into the player's cache as a union, so
+        // a recorded playthrough shipped in the APK reaches play without
+        // ever thinning a cache the player grew themselves.
+        mergeBundledSeed(shaderCacheFile)
+        // Telemetry is a log: it belongs with the logs beside the game.
+        NativeBridge.nativeSetOption(
+            "PES17_TELEMETRY_PATH",
+            File(SharedStorage.logsDir(this), "telemetry.csv").absolutePath,
+        )
         NativeBridge.nativeSetOption("PES17_PIPELINE_CACHE", "${filesDir.absolutePath}/pipeline.cache")
         NativeBridge.nativeSetOption("PES17_SHADER_CACHE", shaderCacheFile.absolutePath)
         // Textures converted for the GPU (BC to ASTC) in earlier sessions,

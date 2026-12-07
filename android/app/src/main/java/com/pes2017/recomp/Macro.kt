@@ -45,8 +45,8 @@ object Macro {
 
     @Volatile private var player: Thread? = null
 
-    fun directory(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "macros").apply { mkdirs() }
+    /** Beside the game, in the shared base: a macro is the player's own recording. */
+    fun directory(context: Context): File = SharedStorage.dir(context, "macros")
 
     fun names(context: Context): List<String> =
         directory(context).listFiles { f -> f.name.endsWith(".macro") }

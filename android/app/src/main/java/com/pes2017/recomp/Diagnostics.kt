@@ -149,7 +149,13 @@ object Diagnostics {
 
     /** The zip the system share sheet sends, through this app's own provider. */
     fun share(context: Context, zip: File): Boolean = try {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.diagnostics", zip)
+        // The export lives beside the game, at a path FileProvider cannot
+        // name ahead of time, so it is staged in the cache for sharing.
+        val staged = try {
+            val dir = File(context.cacheDir, "diagnostics-share").apply { mkdirs() }
+            zip.copyTo(File(dir, zip.name), overwrite = true)
+        } catch (_: Throwable) { zip }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.diagnostics", staged)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -240,11 +246,16 @@ object Diagnostics {
     }
 
     private fun directory(context: Context): File? {
-        val external = context.getExternalFilesDir(DIR)
-        if (external != null && (external.isDirectory || external.mkdirs())) return external
-        // External storage can be unmounted; the provider exposes this one too.
-        val internal = File(context.filesDir, DIR)
-        return if (internal.isDirectory || internal.mkdirs()) internal else null
+        // Beside the game, with the logs it was made from: an export the
+        // player means to send later must survive an uninstall. Exports
+        // from the app's own folders are migrated across.
+        val dir = File(SharedStorage.logsDir(context), DIR)
+        if (!dir.isDirectory && !dir.mkdirs()) return null
+        context.getExternalFilesDir(null)?.let {
+            SharedStorage.migrateDirContents(File(it, DIR), dir)
+        }
+        SharedStorage.migrateDirContents(File(context.filesDir, DIR), dir)
+        return dir
     }
 
     private fun fileName(): String {
@@ -292,11 +303,10 @@ object Diagnostics {
     private fun copyLogs(context: Context, zip: ZipOutputStream, entries: MutableList<Entry>) {
         val internal = context.filesDir
         val external = context.getExternalFilesDir(null)
-        // The runtime's logs live in the shared base's logs folder when the
-        // player has one. Before that -- and when that folder cannot be
-        // written -- they are in the app's own files, with a copy beside its
-        // external files for a developer who can reach them.
-        val shared = runCatching { GameFolder.logDirectory(Prefs(context)) }.getOrNull()
+        // The logs live in the shared base's logs folder when the player
+        // has one. Before that -- and when that folder cannot be written --
+        // they are in the app's own files, which is the fallback read here.
+        val shared = runCatching { SharedStorage.logsDir(context) }.getOrNull()
         val gameLog = firstFile(
             shared?.let { File(it, "game.log") },
             File(internal, "game.log"),
@@ -326,20 +336,34 @@ object Diagnostics {
             TAIL_BYTES,
         )
         for (name in listOf("events-launcher.txt", "events-game.txt")) {
-            copyTailEntry(context, zip, entries, "logs/$name", File(internal, name), TAIL_BYTES)
-            copyTailEntry(context, zip, entries, "logs/$name.1", File(internal, "$name.1"), TAIL_BYTES)
+            copyTailEntry(
+                context, zip, entries, "logs/$name",
+                firstFile(shared?.let { File(it, name) }, File(internal, name)), TAIL_BYTES,
+            )
+            copyTailEntry(
+                context, zip, entries, "logs/$name.1",
+                firstFile(shared?.let { File(it, "$name.1") }, File(internal, "$name.1")), TAIL_BYTES,
+            )
         }
         // The renderer's per-second counters, which the report's Performance
         // section reads too. Whole rows have to stay whole for a reader to add
         // them up, so the copy keeps the CSV's own head in front of its tail.
         copyTelemetry(
             context, zip, entries, "logs/telemetry.csv",
-            firstFile(File(internal, "telemetry.csv"), external?.let { File(it, "telemetry.csv") }),
+            firstFile(
+                shared?.let { File(it, "telemetry.csv") },
+                File(internal, "telemetry.csv"),
+                external?.let { File(it, "telemetry.csv") },
+            ),
             TELEMETRY_BYTES,
         )
         copyTelemetry(
             context, zip, entries, "logs/telemetry.csv.1",
-            firstFile(File(internal, "telemetry.csv.1"), external?.let { File(it, "telemetry.csv.1") }),
+            firstFile(
+                shared?.let { File(it, "telemetry.csv.1") },
+                File(internal, "telemetry.csv.1"),
+                external?.let { File(it, "telemetry.csv.1") },
+            ),
             TAIL_BYTES,
         )
     }
@@ -486,14 +510,14 @@ object Diagnostics {
     private fun copyCrashes(context: Context, zip: ZipOutputStream, entries: MutableList<Entry>) {
         // Every process keeps its own last crash, so the suffix is not fixed.
         val latest = runCatching {
-            context.filesDir.listFiles { file ->
+            SharedStorage.logsDir(context).listFiles { file ->
                 file.isFile && file.name.startsWith("last-crash") && file.name.endsWith(".txt")
             }
         }.getOrNull().orEmpty().sortedBy { it.name }.take(4)
         for (file in latest) {
             copyTailEntry(context, zip, entries, "crashes/${file.name}", file, TAIL_BYTES)
         }
-        val history = runCatching { File(context.filesDir, "crash-history").listFiles() }
+        val history = runCatching { File(SharedStorage.logsDir(context), "crash-history").listFiles() }
             .getOrNull().orEmpty()
             .filter { it.isFile && it.name.endsWith(".txt") }
             .sortedByDescending { it.name }
@@ -770,7 +794,11 @@ object Diagnostics {
     private fun gather(context: Context, note: String, now: Long, exits: Boolean = true): DiagnosticsReport.Facts {
         val internal = context.filesDir
         val external = context.getExternalFilesDir(null)
-        val gameLog = firstFile(File(internal, "game.log"), external?.let { File(it, "game.log") })
+        val gameLog = firstFile(
+            File(SharedStorage.logsDir(context), "game.log"),
+            File(internal, "game.log"),
+            external?.let { File(it, "game.log") },
+        )
         val events = eventLines(context)
         val configured = runCatching { Prefs(context).gameDirectory }.getOrDefault("")
         val game = configured.ifBlank { null }?.let { File(it) }
@@ -800,7 +828,7 @@ object Diagnostics {
             storage = storageLines(internal, external, game),
             dashboard = dashboard,
             dashboardNote = dashboardNote,
-            telemetry = telemetryLines(internal, external),
+            telemetry = telemetryLines(context, internal, external),
         )
     }
 
@@ -825,8 +853,12 @@ object Diagnostics {
      * columns and the settings, then the newest rows. Bounded like every other
      * tail here, and empty when this build writes no telemetry.
      */
-    private fun telemetryLines(internal: File, external: File?): List<String> {
-        val file = firstFile(File(internal, "telemetry.csv"), external?.let { File(it, "telemetry.csv") })
+    private fun telemetryLines(context: Context, internal: File, external: File?): List<String> {
+        val file = firstFile(
+            File(SharedStorage.logsDir(context), "telemetry.csv"),
+            File(internal, "telemetry.csv"),
+            external?.let { File(it, "telemetry.csv") },
+        )
             ?: return emptyList()
         val tail = LogTail.tailLines(file, TELEMETRY_REPORT_BYTES, TELEMETRY_REPORT_ROWS)
         val head = telemetryHead(file).filterNot { it in tail }
@@ -839,7 +871,7 @@ object Diagnostics {
         // story before anyone could compare the two.
         val lines = ArrayList<String>(620)
         for (name in listOf("events-launcher.txt", "events-game.txt")) {
-            lines += LogTail.tailLines(File(context.filesDir, name), TAIL_BYTES, 300)
+            lines += LogTail.tailLines(File(SharedStorage.logsDir(context), name), TAIL_BYTES, 300)
         }
         return lines
     }
@@ -852,12 +884,12 @@ object Diagnostics {
     private fun newestCrash(context: Context): File? {
         val files = ArrayList<File>(4)
         runCatching {
-            context.filesDir.listFiles { file ->
+            SharedStorage.logsDir(context).listFiles { file ->
                 file.isFile && file.name.startsWith("last-crash") && file.name.endsWith(".txt")
             }
         }.getOrNull()?.let { files.addAll(it) }
         runCatching {
-            File(context.filesDir, "crash-history").listFiles { file ->
+            File(SharedStorage.logsDir(context), "crash-history").listFiles { file ->
                 file.isFile && file.name.endsWith(".txt")
             }
         }.getOrNull()?.let { files.addAll(it) }

@@ -112,10 +112,10 @@ object Trail {
                     append(trail(context).takeLast(4_000).trim()).append("\n\n")
                     append(writer.toString())
                 }
-                File(context.filesDir, CRASH).writeText(text)
+                File(SharedStorage.logsDir(context), CRASH).writeText(text)
                 archive(context, text)
                 // A fresh crash is news again, even if the last one was read.
-                File(context.filesDir, SEEN).delete()
+                File(SharedStorage.logsDir(context), SEEN).delete()
                 EventLog.note(
                     context, "crash",
                     "thread" to thread.name,
@@ -152,9 +152,9 @@ object Trail {
 
     fun lastCrash(context: Context): String {
         return try {
-            val file = File(context.filesDir, CRASH)
+            val file = File(SharedStorage.logsDir(context), CRASH)
             // Read once, gone from the dialog, still on disk for export.
-            if (!file.exists() || File(context.filesDir, SEEN).exists()) "" else file.readText()
+            if (!file.exists() || File(SharedStorage.logsDir(context), SEEN).exists()) "" else file.readText()
         } catch (_: Throwable) {
             ""
         }
@@ -162,7 +162,7 @@ object Trail {
 
     fun forgetCrash(context: Context) {
         try {
-            File(context.filesDir, SEEN).writeText(stamp())
+            File(SharedStorage.logsDir(context), SEEN).writeText(stamp())
         } catch (_: Throwable) {
         }
     }
@@ -184,7 +184,7 @@ object Trail {
      * exportable after that dialog was closed.
      */
     private fun archive(context: Context, text: String) {
-        val directory = File(context.filesDir, "crash-history")
+        val directory = File(SharedStorage.logsDir(context), "crash-history")
         if (!directory.isDirectory && !directory.mkdirs()) return
         val name = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-$suffix.txt"
         File(directory, name).writeText(text)
