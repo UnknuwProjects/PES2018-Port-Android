@@ -19,7 +19,10 @@
 // or nobody. The console's also signs a guest in beside a player on Live,
 // which this title has no use for: its split screen is offline. Nothing is
 // remembered between runs: every controller but the first starts signed
-// out, and the first's is not chosen on this screen.
+// out, and the first's is not chosen on this screen. Android is the
+// exception: it has no screen to show, so a controller past the first
+// signs its local profile ("Player 2", ...) in by itself, or the title
+// refuses to save for a pad that lands past slot 0.
 //
 // The screen is drawn here into a picture the presenter lays over the frame,
 // and is driven by the controller that asked for it, through the title's own

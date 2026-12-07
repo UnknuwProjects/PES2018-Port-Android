@@ -252,6 +252,51 @@ namespace
         ShutLocked();
         kernel::PostNotification(XN_SYS_SIGNINCHANGED, MaskLocked());
     }
+#ifdef PES17_ANDROID
+    // Android has no sign-in screen to show: the picture is only built
+    // with the desktop fonts, and the pad reads never reach Input()
+    // here. A controller past the first therefore signs its local
+    // profile in by itself -- "Player 2" at the second, and so on,
+    // kept in the book like any profile the screen made. Without
+    // this, a pad that lands past slot 0 (an internal device took it
+    // first, the player chose Pemain 2, a second pad) is a controller
+    // nobody is signed in at, and the title refuses to save for it:
+    // "must sign in to Xbox" with a pad connected, fine without one.
+    void EnsureLocalLocked(uint32_t user)
+    {
+        Player& player = g_players[user];
+        if (player.signedIn) return;
+        const std::string name = "Player " + std::to_string(user + 1);
+        const auto inUse = [&](uint64_t id) {
+            if (id == FirstLocked().id) return true;
+            for (uint32_t other = 1; other < kUsers; other++)
+                if (other != user && g_players[other].signedIn && g_players[other].id == id)
+                    return true;
+            return false;
+        };
+        Book book = Read();
+        for (const Profile& profile : book.profiles)
+            if (profile.name == name && !inUse(profile.id))
+            {
+                player = { true, profile.id, profile.name };
+                LOGI("signin: controller %u signs in as %s", user, player.name.c_str());
+                return;
+            }
+        Profile made;
+        made.name = name;
+        made.id = NewId(book);
+        std::error_code ec;
+        std::filesystem::create_directories(kernel::SaveRoot(), ec);
+        char line[64];
+        std::snprintf(line, sizeof line, "%012llx %s\n", (unsigned long long)made.id, made.name.c_str());
+        std::ofstream out(File(), std::ios::app);
+        out << line;
+        if (!out) LOGE("signin: cannot write %s", File().string().c_str());
+        player = { true, made.id, made.name };
+        LOGI("signin: controller %u signs in as %s", user, player.name.c_str());
+    }
+#endif
+
     void OpenLocked(uint32_t user)
     {
         // The first controller's player is the online service's.
@@ -281,6 +326,9 @@ signin::Player signin::At(uint32_t user)
 {
     if (user == 0 || user >= kUsers) return {};
     std::lock_guard lock(g_lock);
+#ifdef PES17_ANDROID
+    EnsureLocalLocked(user);
+#endif
     return g_players[user];
 }
 
@@ -299,7 +347,14 @@ uint32_t signin::Mask()
 void signin::Ask()
 {
     std::lock_guard lock(g_lock);
+#ifdef PES17_ANDROID
+    // No screen to open here (EnsureLocalLocked): whoever the title
+    // is asking for is signed in already, and it is told so.
+    for (uint32_t user = 1; user < kUsers; user++) EnsureLocalLocked(user);
+    kernel::PostNotification(XN_SYS_SIGNINCHANGED, MaskLocked());
+#else
     OpenLocked(g_pressedLast);
+#endif
 }
 
 bool signin::Input(uint32_t user, uint16_t buttons)
