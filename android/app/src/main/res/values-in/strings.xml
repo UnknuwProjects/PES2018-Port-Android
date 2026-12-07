@@ -56,6 +56,8 @@
     <string name="testing_gpu_dynres_hint">Menyala, skala adegan turun bertahap menuju 50% saat waktu GPU render pass melebihi frame-nya (30 fps dengan frame generation, selain itu batas FPS) dan naik lagi ke skala adegan pilihanmu saat ada ruang; tidak pernah di atas pilihanmu, dan bila pengukuran waktu GPU gagal skalanya dibiarkan tetap. Selama menyala ia menggantikan aturan adaptif beban; aturan panas tetap berlaku. Perlu mulai ulang.</string>
     <string name="testing_cpu_affinity">Afinita CPU</string>
     <string name="testing_cpu_affinity_hint">Menyala, thread dipin ke klaster core yang dibaca dari HP saat boot: thread utama di core tercepat, thread game dan perintah di klaster performa, kompilasi latar di core worker. Mati tidak memin apa pun dan menyerahkan penempatan ke sistem. Perlu mulai ulang.</string>
+    <string name="testing_display_pacing">Pacing display</string>
+    <string name="testing_display_pacing_hint">Menyala, frame dilepas mengikuti refresh layar, diukur dari kapan frame benar-benar sampai ke layar, jadi batas 30 fps jatuh di setiap refresh kedua dan tidak bergeser melintasi refresh. Dengan frame generation, frame buatan mengambil refresh satunya. Kalau HP tidak bisa melaporkan timing display, frame ditampilkan persis seperti sebelumnya. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>

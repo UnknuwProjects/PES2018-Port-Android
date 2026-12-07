@@ -26,6 +26,7 @@ std::string vk::PresenterReport() { return "presenter: none (headless build)\n";
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
@@ -40,6 +41,7 @@ std::string vk::PresenterReport() { return "presenter: none (headless build)\n";
 
 #include "capture.h"
 #include "pipeline.h"
+#include "display_pacing.h"
 #include "present_fit.h"
 #include "renderer.h"
 
@@ -189,9 +191,41 @@ namespace
         uint64_t behindCount[4]{};           // 0, 1, 2, 3+ frames behind at each
         std::atomic<uint64_t> guestPeriodNs{ 0 };
         std::atomic<int64_t> guestPeriodAt{ 0 };
+
+        // Display pacing (display_pacing.h): the last present to reach the
+        // screen and the period measured with it, published by the waiter
+        // for the presenter's phase lock. No anchor -- no present wait, a
+        // fresh swapchain, a static picture -- and presents go out exactly
+        // as they did before the switch existed.
+        std::atomic<int64_t> shownAnchorNs{ 0 };
+        std::atomic<int64_t> shownPeriodNs{ 0 };
+        vk::displaypacing::Scheduler pacing;
+        std::atomic<uint64_t> pacingPlanned{ 0 }, pacingWaits{ 0 }, pacingWaitedNs{ 0 };
+        std::atomic<uint64_t> pacingMaxWaitNs{ 0 };
+        // Whether the device offers the display-timing extensions. Read at
+        // boot and logged, not enabled: the phase lock above needs nothing
+        // the present wait does not already measure, and a desired-present
+        // time with the wrong clock behind it holds frames instead of
+        // pacing them. The log says whether a later step could use them.
+        bool googleDisplayTiming = false;
+        bool extPresentTiming = false;
     };
 
     Presenter g;
+
+    // The Testing tab's display pacing switch, always stated by the app as
+    // PES17_TESTING_DISPLAY_PACING=0|1. Unset is on, as on a desktop run:
+    // on with no present wait, no fresh anchor or a limit that does not
+    // divide the refresh is exactly the pacing the port already had, so
+    // the switch does not wait for an opt-in to be safe.
+    bool DisplayPacingOn()
+    {
+        static const bool on = [] {
+            const char* value = env::Text("PES17_TESTING_DISPLAY_PACING");
+            return !value || env::Flag("PES17_TESTING_DISPLAY_PACING");
+        }();
+        return on;
+    }
 
     bool Check(VkResult r, const char* what)
     {
@@ -378,6 +412,10 @@ namespace
     // the way pipeline.cpp makes its own, with the swapchain beside.
     bool CreateDevice()
     {
+        g.googleDisplayTiming =
+            vk::pipeline::DeviceHasExtension(g.physical, "VK_GOOGLE_display_timing");
+        g.extPresentTiming =
+            vk::pipeline::DeviceHasExtension(g.physical, "VK_EXT_present_timing");
         std::vector<const char*> extensions{ VK_KHR_SWAPCHAIN_EXTENSION_NAME };
         // Present ids and waiting on them say when a frame reached the
         // screen, which is the display's clock.
@@ -517,6 +555,7 @@ namespace
             std::lock_guard waiting(g.waitLock);
             g.waiting.clear();
             g.lastShownNs = -1;
+            g.shownAnchorNs.store(0, std::memory_order_relaxed);
         }
         if (!ok) return false;
         g.swapchainsMade++;
@@ -615,6 +654,36 @@ namespace
         }
 #endif
         g.periodNs = 1e9 / (hz > 0 ? hz : 60.0);
+        g.shownPeriodNs.store(int64_t(g.periodNs), std::memory_order_relaxed);
+        {
+            // One line that says what the switch will do this run, so a
+            // single device test settles it: the mechanism or why there is
+            // none, the refresh it locks to, the spacing the limit makes,
+            // how frame generation rides it, and whether the timing
+            // extensions a later step could use are even offered.
+            const bool pacing = DisplayPacingOn();
+            const uint32_t limit = frame_rate::Limit();
+            const uint32_t blanks =
+                vk::displaypacing::BlanksPerFrame(limit, int64_t(g.periodNs));
+            char spacing[64] = "";
+            if (blanks)
+                std::snprintf(spacing, sizeof spacing, ", a present every %u blank%s",
+                              blanks, blanks == 1 ? "" : "s");
+            LOGI("display pacing: switch %s (PES17_TESTING_DISPLAY_PACING=%d), %s, "
+                 "display %.3f Hz (%.3f ms), fps limit %u%s, frame generation %s, "
+                 "VK_GOOGLE_display_timing %s, VK_EXT_present_timing %s",
+                 pacing ? "on" : "off", pacing ? 1 : 0,
+                 !pacing ? "presents as before"
+                 : !g.presentWait ? "unavailable without VK_KHR_present_wait, presents as before"
+                 : !blanks ? "standing by, the limit does not divide the refresh, presents as before"
+                           : "present-wait phase lock",
+                 hz > 0 ? hz : 60.0, g.periodNs / 1e6, limit, spacing,
+                 vk::framegen::Wanted(limit, g.periodNs)
+                     ? "on, the pair is planned once and the made frame takes the other blank"
+                     : "off",
+                 g.googleDisplayTiming ? "offered, not enabled" : "absent",
+                 g.extPresentTiming ? "offered, not enabled" : "absent");
+        }
         if (!g.presentWait) return;
         if (hz >= 59.0 && hz <= 61.0)
         {
@@ -671,6 +740,8 @@ namespace
         }
         g.lastShownNs = at;
         g.lastShownId = id;
+        g.shownAnchorNs.store(at, std::memory_order_relaxed);
+        g.shownPeriodNs.store(int64_t(g.periodNs), std::memory_order_relaxed);
         g.buffered += (behind - g.buffered) / 16.0;
         g.behindCount[std::min<uint64_t>(uint64_t(behind), 3)]++;
         if (!g.nominalNs) return;
@@ -709,7 +780,11 @@ namespace
             if (g.waiting.empty() || g.waiting.front() != id) continue;
             g.waiting.pop_front();
             if (r == VK_SUCCESS) SawDisplayed(id, at);
-            else g.lastShownNs = -1;
+            else
+            {
+                g.lastShownNs = -1;
+                g.shownAnchorNs.store(0, std::memory_order_relaxed);
+            }
         }
     }
 
@@ -1122,6 +1197,42 @@ namespace
         return true;
     }
 
+    // Display pacing (display_pacing.h): hold this present until its
+    // release a lead before the blank it is planned for, when the switch
+    // is on and the grid is known. Called once per real frame, before the
+    // first of the pair under frame generation -- the made frame takes the
+    // planned blank and the real one follows through FIFO, so the second
+    // present is never planned and the two cannot double-schedule. Every
+    // way this can stand down -- switch off, no present wait, no fresh
+    // anchor, a limit that does not divide the refresh -- is the present
+    // going out exactly as it did before.
+    void PacePresent()
+    {
+        if (!DisplayPacingOn() || !g.presentWait) return;
+        const int64_t period = g.shownPeriodNs.load(std::memory_order_relaxed);
+        const uint32_t blanks =
+            vk::displaypacing::BlanksPerFrame(frame_rate::Limit(), period);
+        const int64_t now = Nanoseconds();
+        const vk::displaypacing::Decision decision = vk::displaypacing::Plan(
+            g.pacing, now, g.shownAnchorNs.load(std::memory_order_relaxed), period, blanks);
+        if (!decision.engage) return;
+        g.pacingPlanned.fetch_add(1, std::memory_order_relaxed);
+        if (!decision.waitUntilNs || decision.waitUntilNs <= now) return;
+        // In slices, so stopping the presenter is never held up by a wait.
+        const auto until = std::chrono::steady_clock::time_point(
+            std::chrono::nanoseconds(decision.waitUntilNs));
+        while (g.running.load(std::memory_order_relaxed) &&
+               std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_until(
+                std::min(until, std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(8)));
+        const uint64_t waited = uint64_t(std::max<int64_t>(Nanoseconds() - now, 0));
+        g.pacingWaits.fetch_add(1, std::memory_order_relaxed);
+        g.pacingWaitedNs.fetch_add(waited, std::memory_order_relaxed);
+        if (waited > g.pacingMaxWaitNs.load(std::memory_order_relaxed))
+            g.pacingMaxWaitNs.store(waited, std::memory_order_relaxed);
+    }
+
     // Shows the oldest queued frame, or with `idle` the window's own colour
     // before the renderer has finished any. Under frame generation
     // (framegen.h) a real frame is two presents: the frame made between it
@@ -1183,6 +1294,9 @@ namespace
             VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range);
         }
+        // Planned once, here: under frame generation this present is the
+        // made frame's and the real one follows a blank later unplanned.
+        if (picture) PacePresent();
         // A made frame carries no present id: the id is the real frame's, on its own present.
         if (!SubmitAndPresent(frame, imageIndex, shown.serial, made ? 0 : shown.serial) || !made) return;
 
@@ -1290,6 +1404,7 @@ namespace
             std::lock_guard waiting(g.waitLock);
             g.waiting.clear();
             g.lastShownNs = -1;
+            g.shownAnchorNs.store(0, std::memory_order_relaxed);
         }
         if (g.surface)
         {
@@ -1641,6 +1756,13 @@ std::string vk::PresenterReport()
     add("upscaler: %s now\n", vk::upscale::Enabled() ? "on" : "off");
     add("framegen: %s now, %llu frames made\n", vk::framegen::Wanted(frame_rate::Limit(), g.periodNs) ? "on" : "off",
         (unsigned long long)vk::framegen::MadeFrames());
+    add("display pacing: switch %s, %llu presents planned, %llu held (mean %.2f ms, longest %.2f ms), "
+        "%llu resyncs, VK_GOOGLE_display_timing %s, VK_EXT_present_timing %s\n",
+        DisplayPacingOn() ? "on" : "off",
+        (unsigned long long)g.pacingPlanned.load(), (unsigned long long)g.pacingWaits.load(),
+        g.pacingWaits.load() ? double(g.pacingWaitedNs.load()) / double(g.pacingWaits.load()) / 1e6 : 0.0,
+        double(g.pacingMaxWaitNs.load()) / 1e6, (unsigned long long)g.pacing.resyncs,
+        g.googleDisplayTiming ? "offered" : "absent", g.extPresentTiming ? "offered" : "absent");
 
     if (g.physical)
     {

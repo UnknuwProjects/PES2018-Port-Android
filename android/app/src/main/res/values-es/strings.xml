@@ -56,6 +56,8 @@
     <string name="testing_gpu_dynres_hint">Activado, la escala de la escena baja por pasos hacia el 50% mientras el tiempo de GPU de las pasadas de renderizado supera el fotograma (30 fps con generación de fotogramas, si no el límite de FPS) y vuelve a tu escala de escena cuando hay margen; nunca supera tu ajuste, y si la medición de la GPU falla deja la escala fija. Mientras está activado sustituye la regla adaptativa por carga; la regla del calor sigue aplicando. Necesita un reinicio.</string>
     <string name="testing_cpu_affinity">Afinidad de CPU</string>
     <string name="testing_cpu_affinity_hint">Activado, los hilos se fijan a los grupos de núcleos leídos del teléfono al arrancar: el hilo principal en los núcleos más rápidos, los hilos del juego y de comandos en el grupo de rendimiento y la compilación en segundo plano en los núcleos de trabajo. Desactivado no fija nada y deja la colocación al sistema. Necesita un reinicio.</string>
+    <string name="testing_display_pacing">Ritmo de pantalla</string>
+    <string name="testing_display_pacing_hint">Activado, los fotogramas se entregan según el refresco de la pantalla, medido desde que llegan a ella, así un límite de 30 fps cae en cada segundo refresco en vez de desplazarse entre ellos. Con generación de fotogramas, el fotograma creado ocupa el otro refresco. Si el teléfono no puede informar del tiempo de pantalla, los fotogramas se muestran igual que antes. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>

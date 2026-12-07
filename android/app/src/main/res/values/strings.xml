@@ -56,6 +56,8 @@
     <string name="testing_gpu_dynres_hint">On, the scene scale steps down toward 50% while the render passes' GPU time runs over the frame (30 fps with frame generation, else the FPS limit) and back up to your scene scale when there is room; it never goes above your setting, and if the GPU timing fails it leaves the scale fixed. It replaces the load-adaptive rule while on; the heat rule still applies. Needs a restart.</string>
     <string name="testing_cpu_affinity">CPU affinity</string>
     <string name="testing_cpu_affinity_hint">On, threads are pinned to core clusters read from the phone at boot: the main thread on the fastest cores, the game and command threads on the performance cluster, background compiling on the worker cores. Off pins nothing and leaves placement to the system. Needs a restart.</string>
+    <string name="testing_display_pacing">Display pacing</string>
+    <string name="testing_display_pacing_hint">On, frames are released against the screen's refresh, measured from when frames actually reach it, so a 30 fps limit lands on every second refresh instead of drifting across them. With frame generation the made frame takes the other refresh. If the phone cannot report display timing, frames are shown exactly as before. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>

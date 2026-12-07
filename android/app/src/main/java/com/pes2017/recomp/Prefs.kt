@@ -146,6 +146,22 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_CPU_AFFINITY, true)
         set(value) = store.edit().putBoolean(KEY_TESTING_CPU_AFFINITY, value).apply()
 
+    /**
+     * The pause panel's Testing tab: display pacing
+     * (PES17_TESTING_DISPLAY_PACING). On by default: presents are released
+     * against the display's refresh grid, measured from when presents
+     * actually reach the screen, so a 30 fps limit lands on every second
+     * blank instead of drifting across them. Every way it can stand down
+     * -- the phone cannot say when a present reached the screen, the
+     * picture was static, the FPS limit does not divide the refresh --
+     * presents exactly as before, so on is safe without an opt-in. With
+     * frame generation the pair is planned once and the made frame takes
+     * the other blank. Stored and staged like the other Testing switches.
+     */
+    var testingDisplayPacing: Boolean
+        get() = store.getBoolean(KEY_TESTING_DISPLAY_PACING, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_DISPLAY_PACING, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -496,6 +512,7 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
         private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
         private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
+        private const val KEY_TESTING_DISPLAY_PACING = "testingDisplayPacing"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

@@ -766,6 +766,13 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption(
             "PES17_TESTING_CPU_AFFINITY", if (prefs.testingCpuAffinity) "1" else "0",
         )
+        // Display pacing (the Testing tab): always stated, so the boot log
+        // can name the switch, the mechanism and the refresh either way.
+        // On releases presents against the display's refresh grid; every
+        // fallback is the pacing the port already had.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_DISPLAY_PACING", if (prefs.testingDisplayPacing) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         // For trying other caps without a rebuild: a number in files/fps_limit

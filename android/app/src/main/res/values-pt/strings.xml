@@ -56,6 +56,8 @@
     <string name="testing_gpu_dynres_hint">Ligado, a escala da cena desce por passos rumo a 50% enquanto o tempo de GPU dos passes de renderização passa do quadro (30 fps com geração de quadros, senão o limite de FPS) e volta à sua escala de cena quando há folga; nunca passa do seu ajuste, e se a medição da GPU falhar deixa a escala fixa. Enquanto ligado, substitui a regra adaptativa por carga; a regra do calor continua valendo. Precisa reiniciar.</string>
     <string name="testing_cpu_affinity">Afinidade de CPU</string>
     <string name="testing_cpu_affinity_hint">Ligado, as threads são fixadas nos grupos de núcleos lidos do telefone na abertura: a thread principal nos núcleos mais rápidos, as threads do jogo e de comandos no grupo de desempenho e a compilação em segundo plano nos núcleos de trabalho. Desligado não fixa nada e deixa a colocação para o sistema. Precisa reiniciar.</string>
+    <string name="testing_display_pacing">Ritmo da tela</string>
+    <string name="testing_display_pacing_hint">Ligado, os quadros são entregues conforme a atualização da tela, medida a partir de quando chegam a ela, então um limite de 30 fps cai em cada segunda atualização em vez de deslizar entre elas. Com geração de quadros, o quadro criado ocupa a outra atualização. Se o telefone não puder informar o tempo da tela, os quadros aparecem exatamente como antes. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>

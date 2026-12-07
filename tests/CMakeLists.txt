@@ -162,6 +162,17 @@ add_executable(cpu-topology-test
 target_include_directories(cpu-topology-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME cpu-topology COMMAND cpu-topology-test)
 
+# ---- the display pacing scheduler --------------------------------------------
+# Presents released against the refresh grid the present wait measures
+# (runtime/gpu/vulkan/display_pacing.h). Header-only arithmetic over fake
+# timestamps: 60 on 60 Hz, 30 on 60 and 120 Hz, frame generation's pair on
+# alternate blanks, a missed blank, a stall, a refresh change, and the
+# cadences that must plan nothing.
+add_executable(display-pacing-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/display_pacing_test.cpp")
+target_include_directories(display-pacing-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME display-pacing COMMAND display-pacing-test)
+
 # ---- the presenter's fit -----------------------------------------------------
 # Where the frame lands in a window of another shape (runtime/gpu/vulkan/
 # present_fit.h): fitted at its own proportions with bars, stretched over the
