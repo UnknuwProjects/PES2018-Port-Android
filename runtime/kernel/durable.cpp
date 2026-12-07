@@ -22,9 +22,11 @@
 #include "durable.h"
 #include "../log.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #include <io.h>
@@ -140,4 +142,117 @@ bool kernel::WriteFileAtomically(const fs::path& path, const void* bytes, size_t
 
     SyncDirectory(directory);
     return true;
+}
+
+bool kernel::RemoveDirectoryTree(const fs::path& path)
+{
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return true;
+    if (!fs::is_directory(path, ec))
+    {
+        fs::remove(path, ec);
+        ec.clear();
+        return !fs::exists(path, ec);
+    }
+    // Deepest first, and every entry gets its own attempt: remove_all stops
+    // at the first refusal, which on Android's shared storage can be the
+    // package's data.png -- a media file the provider trashes or refuses
+    // rather than unlinks -- leaving the rest of the tree standing.
+    std::vector<fs::path> entries;
+    for (const auto& entry : fs::recursive_directory_iterator(path, ec))
+        entries.push_back(entry.path());
+    std::sort(entries.begin(), entries.end(),
+              [](const fs::path& a, const fs::path& b) {
+                  return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+              });
+    for (const auto& entry : entries)
+    {
+        fs::remove(entry, ec);
+        ec.clear();
+    }
+    fs::remove(path, ec);
+    ec.clear();
+    return !fs::exists(path, ec);
+}
+
+namespace
+{
+    // A name beside `path` that nothing is using yet: "<path>.bak", then
+    // "<path>.bak.1" and so on. Numbered backups are still backups -- the
+    // content layer's listing skips any name with a dot in it -- they just
+    // are not the name recovery instructions point at.
+    fs::path FreeBackupName(const fs::path& path)
+    {
+        std::error_code ec;
+        fs::path candidate = path;
+        candidate += ".bak";
+        if (!fs::exists(candidate, ec)) return candidate;
+        for (int i = 1; i < 100; i++)
+        {
+            candidate = path;
+            candidate += ".bak." + std::to_string(i);
+            ec.clear();
+            if (!fs::exists(candidate, ec)) return candidate;
+        }
+        return candidate;
+    }
+}
+
+bool kernel::RotateDirectoryAside(const fs::path& package)
+{
+    std::error_code ec;
+    if (!fs::exists(package, ec)) return true;
+
+    fs::path backup = package;
+    backup += ".bak";
+    if (fs::exists(backup, ec) && !RemoveDirectoryTree(backup))
+    {
+        // The old backup will not go. Renaming it out of the way still
+        // frees the name the new backup wants, and a numbered leftover is
+        // cleaned up by a later rotation that can remove it.
+        const fs::path aside = FreeBackupName(package);
+        ec.clear();
+        fs::rename(backup, aside, ec);
+        if (ec)
+            LOGW("save: cannot clear the old backup of %s (%s)",
+                 package.string().c_str(), ec.message().c_str());
+        ec.clear();
+    }
+
+    fs::rename(package, backup, ec);
+    if (!ec)
+    {
+        LOGK("content: kept the previous %s as %s", package.filename().string().c_str(),
+             backup.filename().string().c_str());
+        SyncDirectory(package.parent_path());
+        return true;
+    }
+    LOGW("save: cannot keep %s as %s (%s); trying a numbered name",
+         package.string().c_str(), backup.string().c_str(), ec.message().c_str());
+    ec.clear();
+
+    const fs::path aside = FreeBackupName(package);
+    fs::rename(package, aside, ec);
+    if (!ec)
+    {
+        LOGK("content: kept the previous %s as %s", package.filename().string().c_str(),
+             aside.filename().string().c_str());
+        SyncDirectory(package.parent_path());
+        return true;
+    }
+    LOGW("save: cannot move %s aside (%s); emptying it in place",
+         package.string().c_str(), ec.message().c_str());
+    ec.clear();
+
+    // Last resort, and the old behaviour: empty it where it stands. The
+    // caller is told honestly whether the name is actually clear, because
+    // mounting a package with the old save still in it is how the title's
+    // create-new files collide and the save is refused.
+    if (RemoveDirectoryTree(package))
+    {
+        SyncDirectory(package.parent_path());
+        return true;
+    }
+    LOGE("save: %s could not be cleared; what is in it stays", package.string().c_str());
+    return false;
 }

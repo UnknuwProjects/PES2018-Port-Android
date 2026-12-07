@@ -20,4 +20,19 @@ namespace kernel
     // there before: a temporary beside it, synced, then renamed over it, with
     // the previous contents kept as "<path>.bak".
     bool WriteFileAtomically(const std::filesystem::path& path, const void* bytes, size_t size);
+
+    // Removes a directory tree file by file, so one entry the host refuses
+    // to unlink (a media file Android's shared storage trashes instead of
+    // deleting, say) does not stop the rest going. True when nothing is
+    // left at `path`.
+    bool RemoveDirectoryTree(const std::filesystem::path& path);
+
+    // Moves a save package aside to "<package>.bak", one generation deep,
+    // so its name is free for the title to write a fresh package into.
+    // The previous backup goes first; if the host will not let it go, it
+    // is renamed out of the way instead, and if the package itself cannot
+    // take the ".bak" name it takes a numbered one -- the name being free
+    // is the promise, which name the old save ended under is not. True
+    // when nothing is left at `package`.
+    bool RotateDirectoryAside(const std::filesystem::path& package);
 }

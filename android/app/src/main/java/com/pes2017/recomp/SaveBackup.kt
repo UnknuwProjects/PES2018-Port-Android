@@ -51,7 +51,7 @@ object SaveBackup {
         saves.listFiles()
             ?.filter {
                 it.isDirectory &&
-                    !it.name.endsWith(".bak", ignoreCase = true) &&
+                    !it.name.contains(".bak", ignoreCase = true) &&
                     it.name !in NOT_SAVES
             }
             ?.map { it.name }

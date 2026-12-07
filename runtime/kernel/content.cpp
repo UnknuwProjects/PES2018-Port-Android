@@ -98,28 +98,11 @@ namespace
     // Nothing reads the backup automatically: the save is the title's own
     // format and there is no way from here to tell a truncated one from a
     // short one. Recovery is renaming "<name>.bak" back over "<name>".
-    void RotatePackage(const fs::path& package)
-    {
-        std::error_code ec;
-        fs::path backup = package;
-        backup += ".bak";
-
-        fs::remove_all(backup, ec);
-        ec.clear();
-        fs::rename(package, backup, ec);
-        if (!ec)
-        {
-            LOGK("content: kept the previous %s as %s", package.filename().string().c_str(),
-                 backup.filename().string().c_str());
-            return;
-        }
-
-        // Could not move it aside, and the title still needs the name empty.
-        LOGW("content: cannot keep a backup of %s (%s); emptying it in place",
-             package.string().c_str(), ec.message().c_str());
-        ec.clear();
-        fs::remove_all(package, ec);
-    }
+    // The moving itself is kernel::RotateDirectoryAside (durable.cpp): on
+    // Android's shared storage a package's data.png can refuse to unlink,
+    // and a rotation that stops there leaves the old save under the name
+    // the title is about to write into, so its create-new files collide
+    // and the overwrite is refused.
 }
 
 const fs::path& kernel::SaveRoot()
@@ -240,7 +223,8 @@ PPC_FUNC(__imp__XamContentCreateEx)
     case kOpenAlways:
     default:            break;
     }
-    if (!result && clear && existed) RotatePackage(package);
+    if (!result && clear && existed && !kernel::RotateDirectoryAside(package))
+        result = X_ERROR_PATH_NOT_FOUND;
     if (!result && !fs::create_directories(package, ec) && !fs::is_directory(package, ec))
         result = X_ERROR_PATH_NOT_FOUND;
 
@@ -297,19 +281,23 @@ PPC_FUNC(__imp__XamContentDelete)
         const fs::path package = SaveRoot() / file;
         if (fs::is_directory(package, ec))
         {
-            fs::remove_all(package, ec);
-            result = ec ? X_ERROR_PATH_NOT_FOUND : X_ERROR_SUCCESS;
-            // The player asked for this save to be gone, so the copy
-            // RotatePackage kept goes with it -- leaving it would be a save
+            // File by file, not remove_all: one entry the host refuses to
+            // unlink must not keep the whole package -- and with it the
+            // slot -- alive after the player deleted it.
+            result = kernel::RemoveDirectoryTree(package) ? X_ERROR_SUCCESS
+                                                           : X_ERROR_PATH_NOT_FOUND;
+            // The player asked for this save to be gone, so the copy the
+            // rotation kept goes with it -- leaving it would be a save
             // that is still on disk after being deleted.
             if (!result)
             {
-                std::error_code also;
                 fs::path backup = package;
                 backup += ".bak";
-                fs::remove_all(backup, also);
+                kernel::RemoveDirectoryTree(backup);
                 LOGK("content: deleted %s", package.string().c_str());
             }
+            else
+                LOGW("content: could not delete %s", package.string().c_str());
         }
     }
     CompleteOverlapped(ctx.r5.u32, result);

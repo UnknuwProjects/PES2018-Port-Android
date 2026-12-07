@@ -81,6 +81,13 @@ namespace
         uint64_t size = 0;
         bool isDirectory = false;
         bool writable = false;
+        // The device this file lives on may be written to, whether or not
+        // this handle was opened for writing. Delete-on-close is asked for
+        // on a handle opened with DELETE access alone, which is not write
+        // access; gating the deletion on `writable` silently dropped it,
+        // and the rename meant to replace the file then collided with the
+        // save that was supposed to be gone.
+        bool mountWritable = false;
         bool deleteOnClose = false;
         size_t directoryIndex = 0;   // next entry NtQueryDirectoryFile returns
         std::mutex lock;
@@ -296,6 +303,7 @@ namespace
 
         auto f = std::make_shared<FileObject>();
         f->path = resolved;
+        f->mountWritable = writable;
         std::error_code ec;
         if ((options & FILE_DIRECTORY_FILE) || (existed && fs::is_directory(resolved, ec)) ||
             (disc && relative.empty()))
@@ -817,11 +825,18 @@ PPC_FUNC(__imp__NtSetInformationFile)
         const fs::path root = DeviceRoot(device, writable);
         uint32_t status = X_STATUS_SUCCESS;
         // A disc object is never renamed: its path names the image, not a
-        // file of its own on disk.
+        // file of its own on disk. A bare name with no device is relative
+        // to the file being renamed, which is how a save's data.tmp is
+        // finished over its data.bin.
+        if (device.empty() && file->mountWritable && !relative.empty())
+        {
+            writable = true;
+        }
         if (!writable || relative.empty() || file->disc || file->discRoot) status = 0xC0000022u;
         else
         {
-            const fs::path target = HostPath(root, relative);
+            const fs::path target = device.empty() ? file->path.parent_path() / relative
+                                                   : HostPath(root, relative);
             std::error_code ec;
             std::lock_guard g(file->lock);
             if (fs::exists(target, ec) && !replace) status = X_STATUS_OBJECT_NAME_COLLISION;
@@ -829,7 +844,26 @@ PPC_FUNC(__imp__NtSetInformationFile)
             {
                 if (file->handle) std::fflush(file->handle);
                 fs::rename(file->path, target, ec);
-                if (ec) status = 0xC0000022u;
+                if (ec && replace)
+                {
+                    // Some hosts will not rename over an existing file even
+                    // when asked to replace it. The title has already
+                    // written the replacement whole, so removing the old
+                    // file and renaming again is the same promise.
+                    LOGW("file: rename %s over %s refused (%s); removing the old file first",
+                         file->path.string().c_str(), target.string().c_str(),
+                         ec.message().c_str());
+                    ec.clear();
+                    fs::remove(target, ec);
+                    ec.clear();
+                    fs::rename(file->path, target, ec);
+                }
+                if (ec)
+                {
+                    LOGW("file: cannot rename %s to %s (%s)", file->path.string().c_str(),
+                         target.string().c_str(), ec.message().c_str());
+                    status = 0xC0000022u;
+                }
                 else { LOGK("file: renamed %s to %s", file->path.string().c_str(), target.string().c_str()); file->path = target; }
             }
         }
@@ -856,7 +890,10 @@ PPC_FUNC(__imp__NtSetInformationFile)
         else if (infoClass == FileDispositionInformation)
         {
             // A single byte: non-zero means delete when the last handle closes.
-            file->deleteOnClose = file->writable && *GuestPtr<uint8_t>(buffer) != 0;
+            file->deleteOnClose = file->mountWritable && *GuestPtr<uint8_t>(buffer) != 0;
+            if (file->deleteOnClose)
+                LOGK("file: %s will be deleted when its handle closes",
+                     file->path.string().c_str());
         }
     }
 
