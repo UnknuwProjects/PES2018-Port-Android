@@ -52,6 +52,8 @@
     <string name="panel_testing_hint">Experimentos de fluidez, un interruptor por función. Se leen al empezar un partido, así que un cambio aquí necesita Aplicar y reiniciar y se guarda para el próximo arranque.</string>
     <string name="testing_crowd_reduced">Público a mitad de ritmo</string>
     <string name="testing_crowd_reduced_hint">Interruptor principal del público reducido (Gráficos &gt; Público &gt; Reducido): activado, el público se dibuja cada dos fotogramas; desactivado, Reducido lo dibuja completo. Necesita un reinicio.</string>
+    <string name="testing_gpu_dynres">Resolución dinámica por GPU</string>
+    <string name="testing_gpu_dynres_hint">Activado, la escala de la escena baja por pasos hacia el 50% mientras el tiempo de GPU de las pasadas de renderizado supera el fotograma (30 fps con generación de fotogramas, si no el límite de FPS) y vuelve a tu escala de escena cuando hay margen; nunca supera tu ajuste, y si la medición de la GPU falla deja la escala fija. Mientras está activado sustituye la regla adaptativa por carga; la regla del calor sigue aplicando. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>

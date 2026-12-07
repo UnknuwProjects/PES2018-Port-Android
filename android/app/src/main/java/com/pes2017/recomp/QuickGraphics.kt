@@ -29,6 +29,7 @@ object QuickGraphics {
     private const val X_LOADSCALE = "gfx_loadscale"
     private const val X_CROWD = "gfx_crowd"
     private const val X_TESTING_CROWD_REDUCED = "gfx_testing_crowd_reduced"
+    private const val X_TESTING_GPU_DYNRES = "gfx_testing_gpu_dynres"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -66,6 +67,8 @@ object QuickGraphics {
         var language: String,
         /** The Testing tab's reduced-crowd master switch, staged like the rest. */
         var testingCrowdReduced: Boolean,
+        /** The Testing tab's GPU dynamic resolution switch, staged like the rest. */
+        var testingGpuDynRes: Boolean,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -79,7 +82,8 @@ object QuickGraphics {
                 perfHint == prefs.perfHint && textureBudgetMB == prefs.textureBudgetMB &&
                 ballScale == prefs.ballScalePercent && prewarm == prefs.prewarmAllShaders &&
                 language == prefs.appLanguage.stored &&
-                testingCrowdReduced == prefs.testingCrowdReduced
+                testingCrowdReduced == prefs.testingCrowdReduced &&
+                testingGpuDynRes == prefs.testingGpuDynRes
 
         companion object {
             fun from(prefs: Prefs) = Values(
@@ -88,7 +92,7 @@ object QuickGraphics {
                 prefs.crowd, prefs.lowMemory, prefs.preset, prefs.frameGeneration,
                 prefs.widescreen, prefs.fillScreen, prefs.perfHint, prefs.textureBudgetMB,
                 prefs.ballScalePercent, prefs.prewarmAllShaders, prefs.appLanguage.stored,
-                prefs.testingCrowdReduced,
+                prefs.testingCrowdReduced, prefs.testingGpuDynRes,
             )
         }
     }
@@ -108,6 +112,7 @@ object QuickGraphics {
             .putExtra(X_BALL, v.ballScale).putExtra(X_PREWARM, v.prewarm)
             .putExtra(X_LANGUAGE, v.language)
             .putExtra(X_TESTING_CROWD_REDUCED, v.testingCrowdReduced)
+            .putExtra(X_TESTING_GPU_DYNRES, v.testingGpuDynRes)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -146,6 +151,10 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_CROWD_REDUCED)) {
             prefs.testingCrowdReduced =
                 intent.getBooleanExtra(X_TESTING_CROWD_REDUCED, prefs.testingCrowdReduced)
+        }
+        if (intent.hasExtra(X_TESTING_GPU_DYNRES)) {
+            prefs.testingGpuDynRes =
+                intent.getBooleanExtra(X_TESTING_GPU_DYNRES, prefs.testingGpuDynRes)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

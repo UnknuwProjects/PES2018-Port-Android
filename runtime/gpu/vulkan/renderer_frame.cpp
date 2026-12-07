@@ -212,10 +212,13 @@ namespace vk::renderer::detail
         {
             uint64_t ticks[2 * State::kTimedPasses];
             const uint32_t n = std::min(timing.count, State::kTimedPasses);
-            if (vkGetQueryPoolResults(g.device, timing.pool, 0, 2 * n, sizeof(uint64_t) * 2 * n, ticks,
-                                      sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+            const bool read = vkGetQueryPoolResults(g.device, timing.pool, 0, 2 * n,
+                                                    sizeof(uint64_t) * 2 * n, ticks,
+                                                    sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;
+            double sum = 0;
+            uint32_t stamped = 0;
+            if (read)
             {
-                double sum = 0;
                 for (uint32_t i = 0; i < n; i++)
                 {
                     if (ticks[2 * i + 1] < ticks[2 * i]) continue;
@@ -223,11 +226,25 @@ namespace vk::renderer::detail
                     auto& entry = totals[timing.key[i]];
                     entry.first += ns; entry.second++;
                     sum += ns;
+                    stamped++;
                 }
                 frameNs += sum; passes += n; frames++;
-                // A world frame is twenty-odd passes; a menu or a cutscene is a handful and says
-                // nothing about what the match costs.
-                if (g.loadScale && n >= 10) g.dynScale.Note(sum / 1e6);
+            }
+            // A world frame is twenty-odd passes; a menu or a cutscene is a handful and says
+            // nothing about what the match costs. The GPU-ms rule is handed the failures
+            // too (-1, or a zero total): a run of them turns it off for the session and
+            // puts the scale back (dynamic_scale.h), rather than steering by a dead clock.
+            if (g.dynamicScale && (g.loadScale || g.gpuDynRes) && n >= 10 &&
+                (g.gpuDynRes || (read && stamped)))
+            {
+                g.dynScale.Note(read && stamped ? sum / 1e6 : -1.0);
+                if (g.gpuDynRes && g.dynScale.Failed() && !g.gpuDynResFailedLogged)
+                {
+                    g.gpuDynResFailedLogged = true;
+                    LOGW("renderer: GPU dynamic resolution: the pass timing stopped making sense, "
+                         "so it is off for this run and the scene scale is back at %u/16",
+                         unsigned(g.dynScale.Current()));
+                }
             }
         }
         if (!g.timingReport)

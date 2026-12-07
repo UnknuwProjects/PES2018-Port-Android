@@ -290,6 +290,13 @@ namespace vk::renderer::detail
         // Where this frame drew the ball, in the frame's pixels, for frame generation (framegen.h).
         struct { bool seen = false; float x = 0, y = 0, radius = 0; } frameBall;
         bool heatScale = false, loadScale = false; // the rules (dynamic_scale.h SetRules)
+        // PES17_TESTING_GPU_DYNRES (the pause panel's Testing tab): the GPU-ms
+        // rule in dynamic_scale.h, fed by the same per-pass timestamps as the
+        // load rule and replacing it while on. `wanted` is the switch as stated,
+        // `gpuDynRes` whether it is actually steering (internal scale 1 and a
+        // device that can timestamp); the rest is what the boot line reports.
+        bool gpuDynResWanted = false, gpuDynRes = false, gpuDynResFailedLogged = false;
+        uint32_t gpuDynResTargetFps = 60, gpuDynResFloor = 8, gpuDynResCeiling = 16;
         vk::dynscale::Controller dynScale;
         std::atomic<int> thermalStatus{ 0 };
         // Whether the passes' timing is written to the log (files/gpu_timing); with the

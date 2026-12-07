@@ -538,7 +538,28 @@ namespace vk::renderer::detail
     {
         if (!g.dynamicScale) return;
         const float wanted = float(g.dynScale.Current()) / 16.0f;
-        if (wanted == g.sceneScale) return;
+        // The GPU-ms rule's steps are logged with the numbers that caused them,
+        // at most one line every few seconds: a step inside that window is
+        // applied at once and reported by the next line, so the log's last word
+        // is always where the scale stands.
+        static std::chrono::steady_clock::time_point loggedAt{};
+        static bool logPending = false;
+        const auto now = std::chrono::steady_clock::now();
+        const bool logDue = now - loggedAt >= std::chrono::seconds(3);
+        if (wanted == g.sceneScale)
+        {
+            if (logPending && logDue)
+            {
+                logPending = false;
+                loggedAt = now;
+                LOGI("renderer: GPU dynamic resolution: scene scale %.4g of 1280x720 (%ux%u); "
+                     "GPU EMA %.1f ms of a %.1f ms budget, learned floor %u/16, heat status %d",
+                     wanted, HostOf(1280, wanted), HostOf(720, wanted), g.dynScale.EmaMs(),
+                     g.dynScale.Budget(), unsigned(g.dynScale.LearnedFloor()),
+                     g.thermalStatus.load(std::memory_order_relaxed));
+            }
+            return;
+        }
         const float was = g.sceneScale;
 
         // The full-frame surfaces carry their scale (Target::scale) and the resolves out of
@@ -555,6 +576,22 @@ namespace vk::renderer::detail
             else ++found;
         }
         g.sceneScale = wanted;
+        if (g.gpuDynRes && !logDue)
+        {
+            logPending = true;
+            return;
+        }
+        if (g.gpuDynRes)
+        {
+            logPending = false;
+            loggedAt = now;
+            LOGI("renderer: GPU dynamic resolution: scene scale now %.4g of 1280x720 (%ux%u), was %.4g; "
+                 "GPU EMA %.1f ms of a %.1f ms budget, learned floor %u/16, heat status %d",
+                 wanted, HostOf(1280, wanted), HostOf(720, wanted), was, g.dynScale.EmaMs(),
+                 g.dynScale.Budget(), unsigned(g.dynScale.LearnedFloor()),
+                 g.thermalStatus.load(std::memory_order_relaxed));
+            return;
+        }
         LOGI("renderer: the scene scale is now %.4g of 1280x720 (%ux%u), was %.4g (heat status %d)", wanted,
              HostOf(1280, wanted), HostOf(720, wanted), was, g.thermalStatus.load(std::memory_order_relaxed));
     }

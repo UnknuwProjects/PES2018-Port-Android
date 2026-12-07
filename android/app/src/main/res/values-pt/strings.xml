@@ -52,6 +52,8 @@
     <string name="panel_testing_hint">Experimentos de fluidez, um interruptor por recurso. Eles são lidos quando uma partida começa, então uma mudança aqui precisa de Aplicar e reiniciar e fica guardada para a próxima abertura.</string>
     <string name="testing_crowd_reduced">Torcida em ritmo reduzido</string>
     <string name="testing_crowd_reduced_hint">Interruptor principal da torcida reduzida (Gráficos &gt; Torcida &gt; Reduzida): ligado, a torcida é desenhada a cada dois quadros; desligado, Reduzida a desenha completa. Precisa reiniciar.</string>
+    <string name="testing_gpu_dynres">Resolução dinâmica pela GPU</string>
+    <string name="testing_gpu_dynres_hint">Ligado, a escala da cena desce por passos rumo a 50% enquanto o tempo de GPU dos passes de renderização passa do quadro (30 fps com geração de quadros, senão o limite de FPS) e volta à sua escala de cena quando há folga; nunca passa do seu ajuste, e se a medição da GPU falhar deixa a escala fixa. Enquanto ligado, substitui a regra adaptativa por carga; a regra do calor continua valendo. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>

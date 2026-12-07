@@ -52,6 +52,8 @@
     <string name="panel_testing_hint">Smoothness experiments, one switch per feature. They are read as a match starts, so a change here needs Apply &amp; restart and is kept for the next start.</string>
     <string name="testing_crowd_reduced">Reduced-rate crowd</string>
     <string name="testing_crowd_reduced_hint">Master switch for the reduced crowd (Graphics &gt; Crowd &gt; Reduced): on, the crowd is drawn every other frame; off, Reduced draws it in full. Needs a restart.</string>
+    <string name="testing_gpu_dynres">GPU dynamic resolution</string>
+    <string name="testing_gpu_dynres_hint">On, the scene scale steps down toward 50% while the render passes' GPU time runs over the frame (30 fps with frame generation, else the FPS limit) and back up to your scene scale when there is room; it never goes above your setting, and if the GPU timing fails it leaves the scale fixed. It replaces the load-adaptive rule while on; the heat rule still applies. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>

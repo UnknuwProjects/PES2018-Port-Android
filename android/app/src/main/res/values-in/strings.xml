@@ -52,6 +52,8 @@
     <string name="panel_testing_hint">Eksperimen kelancaran, satu switch untuk tiap fitur. Switch dibaca saat pertandingan dimulai, jadi perubahan di sini perlu Terapkan &amp; mulai ulang dan tersimpan untuk start berikutnya.</string>
     <string name="testing_crowd_reduced">Penonton setengah laju</string>
     <string name="testing_crowd_reduced_hint">Switch utama penonton dikurangi (Grafis &gt; Penonton &gt; Dikurangi): menyala, penonton digambar tiap dua frame; mati, Dikurangi menggambarnya penuh. Perlu mulai ulang.</string>
+    <string name="testing_gpu_dynres">Resolusi dinamis GPU</string>
+    <string name="testing_gpu_dynres_hint">Menyala, skala adegan turun bertahap menuju 50% saat waktu GPU render pass melebihi frame-nya (30 fps dengan frame generation, selain itu batas FPS) dan naik lagi ke skala adegan pilihanmu saat ada ruang; tidak pernah di atas pilihanmu, dan bila pengukuran waktu GPU gagal skalanya dibiarkan tetap. Selama menyala ia menggantikan aturan adaptif beban; aturan panas tetap berlaku. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>

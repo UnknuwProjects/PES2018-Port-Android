@@ -12,6 +12,19 @@
 // The renderer feeds it the GPU time of each world frame and, at a frame boundary,
 // asks whether the scale moved (renderer_frame.cpp).
 //
+// Two load rules share the bounds and the heat ceiling. The older one
+// (PES17_LOAD_SCALE) decides from 90-frame window averages. The GPU-ms rule
+// (PES17_TESTING_GPU_DYNRES, the pause panel's Testing tab) decides from an
+// exponential average of the same per-pass timestamp total, with a wide
+// hysteresis band, a cooldown after every step, and a floor learned for the
+// session: the lowest scale that was seen to fit under load, above which it
+// only probes again after a long calm. When the GPU-ms rule is on it replaces
+// the load rule outright -- the two never move the scale in the same run --
+// while the heat rule keeps its ceiling either way. Timing that stops making
+// sense (no result, a zero or absurd total, again and again) turns the GPU-ms
+// rule off for the session and puts the scale back at the player's, under the
+// heat ceiling: a broken clock must not hold the picture down.
+//
 // The scale is counted in sixteenths of 1280x720, as the renderer rounds it:
 // 16 is 1280x720, 12 is 960x540, 8 is 640x360.
 #include <algorithm>
@@ -33,6 +46,19 @@ namespace vk::dynscale
         static constexpr int kFastFrames = 8;        // frames the sudden rule averages
         static constexpr double kFastOver = 1.5;     // of the budget, to count as sudden
         static constexpr int kFastHold = 24;         // frames before it may act again
+        // The GPU-ms rule. The average is exponential (about a 12-frame memory), a
+        // step down needs it over the budget for a run of frames rather than one
+        // spike, and a step up needs it far under the budget for much longer, with
+        // the next step's predicted cost still inside it: the band between the two
+        // is where nothing moves, which is what keeps it from hunting.
+        static constexpr double kEmaAlpha = 0.08;
+        static constexpr int kOverFrames = 12;       // EMA over budget, in a row, to step down
+        static constexpr int kDownCooldown = 60;     // frames ignored after any step
+        static constexpr int kUpFrames = 240;        // calm frames before a step up
+        static constexpr int kProbeFrames = 900;     // calm frames before probing above the learned floor
+        static constexpr int kLearnFrames = 60;      // fitting frames that teach the learned floor
+        static constexpr int kBadLimit = 90;         // nonsense timings in a row before it gives up
+        static constexpr double kMaxSampleMs = 250.0; // a pass total past this is a broken clock, not a frame
 
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,
         // `budgetMs` the passes' share of a frame (a frame period, less what is not
@@ -48,6 +74,9 @@ namespace vk::dynscale
             cooldown_ = 0;
             recover_ = 0;
             fastSum_ = 0; fastFrames_ = 0; fastHold_ = 0; urgent_ = false;
+            ema_ = -1.0; over_ = 0; calmFrames_ = 0; cooldownFrames_ = 0;
+            fitFrames_ = 0; bad_ = 0; failed_ = false;
+            learned_ = ceiling_; gpuDroveDown_ = false;
         }
 
         // The two rules are separate choices: `heat` takes the picture down as the phone's thermal
@@ -56,6 +85,16 @@ namespace vk::dynscale
         void SetRules(bool heat, bool load) { heat_ = heat; load_ = load; }
         bool Heat() const { return heat_; }
         bool Load() const { return load_; }
+
+        // The GPU-ms rule (above). On, it is the load rule: Note() follows it and
+        // the window rule never runs, whatever SetRules said about `load`.
+        void SetGpuMs(bool on) { gpuMs_ = on; }
+        bool GpuMs() const { return gpuMs_; }
+        // The timing gave up (kBadLimit nonsense samples): the scale is back at
+        // the player's and Note() moves nothing for the rest of the session.
+        bool Failed() const { return failed_; }
+        double EmaMs() const { return ema_; }
+        int LearnedFloor() const { return learned_; }
 
         // android.os.PowerManager.THERMAL_STATUS_*: 0 none, 1 light, 2 moderate,
         // 3 severe, 4 critical, 5 emergency, 6 shutdown.
@@ -88,10 +127,13 @@ namespace vk::dynscale
             if (current_ > hot)
             {
                 Move(hot);
+                gpuDroveDown_ = false;   // heat put it here, so it teaches the floor nothing
                 recover_ = 0;
                 return true;
             }
-            if (!heat_ || load_ || current_ >= hot) { recover_ = 0; return false; }
+            // A load rule brings it back itself; heat alone walks it up here. A
+            // GPU-ms rule whose timing failed is no load rule any more.
+            if (!heat_ || load_ || (gpuMs_ && !failed_) || current_ >= hot) { recover_ = 0; return false; }
             if (++recover_ < 2 * kWindow) return false;
             recover_ = 0;
             Move(current_ + 1);
@@ -99,9 +141,13 @@ namespace vk::dynscale
         }
 
         // One frame's pass time in milliseconds, from a frame that drew the world: the load rule.
-        // Returns true when the scale changed; read it with Current().
+        // Returns true when the scale changed; read it with Current(). A sample that
+        // is not a time at all (the renderer passes -1 when the timestamps could not
+        // be read) is only the GPU-ms rule's business; the window rule ignores it
+        // the way it always has, by never being handed one.
         bool Note(double ms)
         {
+            if (gpuMs_) return NoteGpuMs(ms);
             if (!load_) return false;
             bool changed = false;
             // Heat first, and at once: waiting a window for a phone that has gone
@@ -176,6 +222,88 @@ namespace vk::dynscale
         }
 
     private:
+        // The GPU-ms rule: one world frame's pass total, as an exponential average.
+        bool NoteGpuMs(double ms)
+        {
+            if (failed_) return false;
+            bool changed = false;
+            const int hot = ThermalCeiling();
+            if (current_ > hot)
+            {
+                Move(hot);
+                gpuDroveDown_ = false;
+                changed = true;
+            }
+            if (!(ms > 0.0) || ms > kMaxSampleMs)
+            {
+                // Not a time: a query that would not read, a zero total, a clock
+                // gone wrong. A run of them is the timing failing, and the rule
+                // gives the picture back rather than steering by nonsense.
+                if (++bad_ < kBadLimit) return changed;
+                failed_ = true;
+                const int back = std::min(ceiling_, ThermalCeiling());
+                if (current_ != back) { Move(back); changed = true; }
+                return changed;
+            }
+            bad_ = 0;
+            ema_ = ema_ < 0.0 ? ms : ema_ + kEmaAlpha * (ms - ema_);
+
+            // What this scale has taught the session: a scale the GPU rule stepped
+            // down to and then fitted at for a while is the learned floor, and a
+            // scale above it that keeps fitting earns the floor back up. Heat's
+            // steps teach nothing (gpuDroveDown_ is clear for those).
+            if (ema_ <= budget_)
+            {
+                if (++fitFrames_ >= kLearnFrames)
+                {
+                    if (gpuDroveDown_ && current_ < learned_) learned_ = current_;
+                    else if (current_ > learned_) learned_ = current_;
+                }
+            }
+            else fitFrames_ = 0;
+
+            // The frames right after a step are the new images' first ones; the
+            // average keeps learning from them, but no decision is read off them.
+            if (cooldownFrames_ > 0) { cooldownFrames_--; over_ = 0; calmFrames_ = 0; return changed; }
+
+            if (ema_ > budget_)
+            {
+                calmFrames_ = 0;
+                // The frames themselves must be over too: after a spike the
+                // average's tail stays over the budget for a while on frames
+                // that already fit, and that tail is not an overrun.
+                if (ms <= budget_) { over_ = 0; return changed; }
+                if (++over_ < kOverFrames || current_ <= floor_) return changed;
+                over_ = 0;
+                int target = current_;
+                while (target > floor_ && Cost(ema_, target, current_) > budget_ * 0.92) target--;
+                target = std::clamp(target, std::max(floor_, current_ - 3), current_ - 1);
+                Move(target);
+                gpuDroveDown_ = true;
+                return true;
+            }
+            over_ = 0;
+
+            const int cap = std::min(ceiling_, ThermalCeiling());
+            if (current_ < cap && ema_ < budget_ * 0.62 &&
+                Cost(ema_, current_ + 1, current_) < budget_ * 0.85)
+            {
+                // Back up one step at a time, and slowly; probing above a floor
+                // the session already learned is slower still, so a scale that
+                // was needed once is not re-tried every few seconds.
+                const int needed = (learned_ < ceiling_ && current_ >= learned_)
+                                       ? kProbeFrames : kUpFrames;
+                if (++calmFrames_ >= needed)
+                {
+                    Move(current_ + 1);
+                    gpuDroveDown_ = false;
+                    return true;
+                }
+            }
+            else calmFrames_ = 0;
+            return changed;
+        }
+
         // What `ms` at scale `from` becomes at scale `to`.
         static double Cost(double ms, int to, int from)
         {
@@ -187,7 +315,9 @@ namespace vk::dynscale
         {
             current_ = std::clamp(to, floor_, ceiling_);
             cooldown_ = kCooldownWindows;
+            cooldownFrames_ = kDownCooldown;
             calm_ = 0;
+            over_ = 0; calmFrames_ = 0; fitFrames_ = 0;
             ResetWindow();
         }
 
@@ -203,5 +333,9 @@ namespace vk::dynscale
         double fastSum_ = 0;
         int fastFrames_ = 0, fastHold_ = 0;
         bool urgent_ = false;
+        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false;
+        double ema_ = -1.0;
+        int over_ = 0, calmFrames_ = 0, cooldownFrames_ = 0, fitFrames_ = 0, bad_ = 0;
+        int learned_ = 12;
     };
 }

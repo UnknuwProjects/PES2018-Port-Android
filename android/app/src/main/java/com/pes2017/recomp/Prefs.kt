@@ -117,6 +117,20 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_CROWD_REDUCED, true)
         set(value) = store.edit().putBoolean(KEY_TESTING_CROWD_REDUCED, value).apply()
 
+    /**
+     * The pause panel's Testing tab: GPU dynamic resolution
+     * (PES17_TESTING_GPU_DYNRES). On by default: the scene scale steps down
+     * toward 50% while the render passes' GPU time runs over the frame and
+     * back up to the player's own scale when there is room, never above it,
+     * and a timing failure leaves the scale fixed -- bounded either way, so
+     * it does not wait for an opt-in. While on it replaces the load-adaptive
+     * rule above; the heat rule still applies. Stored and staged like the
+     * reduced-crowd switch.
+     */
+    var testingGpuDynRes: Boolean
+        get() = store.getBoolean(KEY_TESTING_GPU_DYNRES, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_GPU_DYNRES, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -465,6 +479,7 @@ class Prefs(context: Context) {
         private const val KEY_CROWD = "crowd"   // the old on/off switch; see crowd above
         private const val KEY_CROWD_MODE = "crowdMode"
         private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
+        private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

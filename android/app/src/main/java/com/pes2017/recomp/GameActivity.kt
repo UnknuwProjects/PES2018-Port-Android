@@ -754,6 +754,12 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption(
             "PES17_TESTING_CROWD_REDUCED", if (prefs.testingCrowdReduced) "1" else "0",
         )
+        // GPU dynamic resolution (the Testing tab): always stated, so the boot
+        // log can name the switch either way. On, it replaces the load-adaptive
+        // rule in the renderer; the heat rule above still applies.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_GPU_DYNRES", if (prefs.testingGpuDynRes) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         // For trying other caps without a rebuild: a number in files/fps_limit

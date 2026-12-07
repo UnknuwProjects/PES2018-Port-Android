@@ -261,23 +261,54 @@ bool vk::renderer::Initialise()
             // PES17_HEAT_SCALE and PES17_LOAD_SCALE (PES17_DYNAMIC_SCALE is both): the scale the
             // player chose is the most it will be, and half of 1280x720 the least. The GPU time the
             // load rule keeps the passes under is a share of one frame at the rate the title is
-            // held to.
+            // held to. PES17_TESTING_GPU_DYNRES is the Testing tab's GPU-ms rule on the same
+            // timestamps and the same bounds; on, it replaces the load rule (dynamic_scale.h),
+            // and the heat rule keeps its ceiling either way. The rate held to is frame
+            // generation's 30 when that is on, else the FPS limit, else the console's 60.
             const bool both = env::Flag("PES17_DYNAMIC_SCALE");
             g.heatScale = both || env::Flag("PES17_HEAT_SCALE");
             g.loadScale = both || env::Flag("PES17_LOAD_SCALE");
-            g.dynamicScale = g.heatScale || g.loadScale;
-            if (g.dynamicScale)
+            g.gpuDynResWanted = env::Flag("PES17_TESTING_GPU_DYNRES");
+            g.gpuDynRes = g.gpuDynResWanted;
+            g.gpuDynResFailedLogged = false;
+            g.dynamicScale = g.heatScale || g.loadScale || g.gpuDynRes;
             {
                 const uint32_t limit = frame_rate::Limit();
-                const double period = 1000.0 / double(limit ? std::min(limit, 240u) : 60u);
-                g.dynScale.Configure(int(std::lround(g.sceneScale * 16.0f)), 8, period * 0.78);
+                uint32_t target = limit ? std::min(limit, 240u) : 60u;
+                if (env::Flag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+                g.gpuDynResTargetFps = target;
+                g.gpuDynResFloor = 8;
+                g.gpuDynResCeiling = uint32_t(std::lround(g.sceneScale * 16.0f));
+            }
+            if (g.dynamicScale)
+            {
+                const double period = 1000.0 / double(g.gpuDynResTargetFps);
+                g.dynScale.Configure(int(g.gpuDynResCeiling), int(g.gpuDynResFloor), period * 0.78);
                 g.dynScale.SetRules(g.heatScale, g.loadScale);
+                g.dynScale.SetGpuMs(g.gpuDynRes);
                 g.dynScale.SetThermal(g.thermalStatus.load());
                 LOGI("renderer: the scene scale moves with %s%s%s: %u/16 to %u/16, passes under %.1f ms",
-                     g.heatScale ? "the phone's heat" : "", g.heatScale && g.loadScale ? " and " : "",
-                     g.loadScale ? "the GPU time" : "", unsigned(g.dynScale.Floor()),
-                     unsigned(g.dynScale.Ceiling()), g.dynScale.Budget());
+                     g.heatScale ? "the phone's heat" : "",
+                     g.heatScale && (g.loadScale || g.gpuDynRes) ? " and " : "",
+                     g.gpuDynRes ? "the GPU time (GPU dynamic resolution)"
+                                 : g.loadScale ? "the GPU time" : "",
+                     unsigned(g.dynScale.Floor()), unsigned(g.dynScale.Ceiling()),
+                     g.dynScale.Budget());
             }
+        }
+        else
+        {
+            // The scene scale is only read at internal scale 1, so every rule
+            // that moves it is inert here; the switch is still stated for the
+            // boot line below.
+            g.gpuDynResWanted = env::Flag("PES17_TESTING_GPU_DYNRES");
+            g.gpuDynRes = false;
+            const uint32_t limit = frame_rate::Limit();
+            uint32_t target = limit ? std::min(limit, 240u) : 60u;
+            if (env::Flag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+            g.gpuDynResTargetFps = target;
+            g.gpuDynResFloor = 8;
+            g.gpuDynResCeiling = 16;
         }
     }
 
@@ -346,8 +377,8 @@ bool vk::renderer::Initialise()
         if (!wanted) wanted = access((android::GetPaths().external + "/gpu_timing").c_str(), F_OK) == 0;
 #endif
         g.timingReport = wanted;
-        // The load rule reads the passes' times, so it needs them taken.
-        if (g.loadScale) wanted = true;
+        // The load rule and the GPU-ms rule read the passes' times, so they need them taken.
+        if (g.loadScale || g.gpuDynRes) wanted = true;
         if (wanted && props.limits.timestampComputeAndGraphics)
         {
             VkQueryPoolCreateInfo timestamps{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
@@ -359,13 +390,29 @@ bool vk::renderer::Initialise()
                     { timing.pool = VK_NULL_HANDLE; g.timingOn = false; }
             if (g.timingReport) LOGW("renderer: GPU timing of the render passes is on (%.2f ns a tick)", g.timestampPeriod);
         }
-        if (g.loadScale && !g.timingOn)
+        if ((g.loadScale || g.gpuDynRes) && !g.timingOn)
         {
+            // No timestamps, no steering: the scale stays where the player put
+            // it, apart from the heat rule, which needs no clock.
             LOGW("renderer: the device cannot timestamp render passes, so the scene scale cannot follow the GPU time");
             g.loadScale = false;
+            g.gpuDynRes = false;
             g.dynScale.SetRules(g.heatScale, false);
+            g.dynScale.SetGpuMs(false);
             g.dynamicScale = g.heatScale;
         }
+        // The Testing switch, stated either way, with what it steers by and the
+        // bounds it steers inside: one line a device run can be judged from.
+        LOGI("renderer: GPU dynamic resolution (Testing) %s: timing %s, scene scale %u/16 to %u/16, "
+             "target %u fps, passes under %.1f ms%s%s",
+             g.gpuDynResWanted ? "on" : "off",
+             g.timingOn ? "per-pass GPU timestamps"
+                        : g.gpuDynResWanted && g.scale == 1 ? "unavailable" : "not taken",
+             g.gpuDynResFloor, g.gpuDynResCeiling, g.gpuDynResTargetFps,
+             1000.0 / double(g.gpuDynResTargetFps) * 0.78,
+             g.gpuDynResWanted && g.scale > 1 ? " (inert above internal scale 1)" : "",
+             g.gpuDynResWanted && g.scale == 1 && !g.gpuDynRes
+                 ? " (off for this run: no GPU timing, scale left fixed)" : "");
     }
 
     VkFenceCreateInfo fence{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };

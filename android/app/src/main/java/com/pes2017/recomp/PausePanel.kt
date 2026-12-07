@@ -118,6 +118,7 @@ class PausePanel(
     private lateinit var languageGroup: RadioGroup
     private lateinit var crowdGroup: RadioGroup
     private lateinit var testingCrowdReducedSwitch: SwitchCompat
+    private lateinit var testingGpuDynResSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
@@ -294,6 +295,13 @@ class PausePanel(
                 refreshFooter()
             }
         }
+        testingGpuDynResSwitch = panel.findViewById(R.id.panel_testing_gpu_dynres)
+        testingGpuDynResSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingGpuDynRes = on
+                refreshFooter()
+            }
+        }
 
         // The language is staged like the picture settings, not live like
         // the rest of its page -- and staging it is not a picture change,
@@ -378,6 +386,7 @@ class PausePanel(
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
         crowdGroup.check(crowdIds[values.crowd.ordinal])
         testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
+        testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()
