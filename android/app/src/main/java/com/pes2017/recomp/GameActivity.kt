@@ -782,12 +782,13 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             } else if (legacyShaders.exists() && legacyShaders.length() > 0) {
                 legacyShaders.copyTo(shaderCacheFile, overwrite = true)
             } else {
-                adoptRicherSeed(shaderCacheFile)
+                mergeBundledSeed(shaderCacheFile)
             }
         } else {
-            // A fuller bundled seed replaces a thinner installed cache, so a
-            // recorded playthrough shipped in the APK actually reaches play.
-            adoptRicherSeed(shaderCacheFile)
+            // The bundled seed merges into the installed cache as a union, so
+            // a recorded playthrough shipped in the APK reaches play without
+            // ever thinning a cache the player grew themselves.
+            mergeBundledSeed(shaderCacheFile)
         }
         NativeBridge.nativeSetOption("PES17_PIPELINE_CACHE", "${filesDir.absolutePath}/pipeline.cache")
         NativeBridge.nativeSetOption("PES17_SHADER_CACHE", shaderCacheFile.absolutePath)
@@ -804,51 +805,31 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativePadEnabled(prefs.gamepadEnabled)
     }
 
-    private data class SeedCounts(val magic: Int, val version: Int, val shaders: Int, val pipelines: Int)
-
-    private fun readSeedCounts(stream: java.io.InputStream): SeedCounts? = try {
-        stream.use {
-            val head = ByteArray(16)
-            var read = 0
-            while (read < 16) {
-                val n = it.read(head, read, 16 - read)
-                if (n <= 0) break
-                read += n
-            }
-            if (read < 16) null
-            else {
-                val words = java.nio.ByteBuffer.wrap(head).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
-                SeedCounts(words[0], words[1], words[2], words[3])
-            }
-        }
-    } catch (_: Exception) {
-        null
-    }
-
-    // The APK ships a recorded seed; a fuller one wins over a thinner
-    // installed cache, whichever side it came from. Headers compared, never
-    // trusted blindly; a foreign or corrupt file is left alone.
-    private fun adoptRicherSeed(target: File) {
-        val seed = try {
-            readSeedCounts(assets.open("shader_cache.bin"))
-        } catch (_: Exception) {
-            null
-        } ?: return
-        val have = if (target.exists() && target.length() >= 16) {
-            try {
-                readSeedCounts(target.inputStream())
-            } catch (_: Exception) {
-                null
-            }
-        } else null
-        val take = have == null ||
-            (seed.magic == have.magic && seed.version == have.version && seed.pipelines > have.pipelines)
-        if (!take) return
+    // The APK ships a recorded shader seed; merging it into the player's
+    // cache (ShaderSeed) means a fresh install prewarms from the recording
+    // instead of compiling through its first matches, and an update never
+    // replaces what the player already recorded.
+    private fun mergeBundledSeed(target: File) {
         try {
-            assets.open("shader_cache.bin").use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            val seed = assets.open("shader_cache.bin").use { it.readBytes() }
+            val user = if (target.exists()) target.readBytes() else null
+            when (val decision = ShaderSeed.decide(seed, user)) {
+                is ShaderSeed.Decision.Keep -> Unit
+                is ShaderSeed.Decision.Write -> {
+                    val tmp = File(target.parentFile, target.name + ".seed.tmp")
+                    tmp.writeBytes(decision.bytes)
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                        tmp.delete()
+                    }
+                    android.util.Log.i(
+                        "PES17",
+                        "Shader seed: cache now ${decision.shaders} shaders / " +
+                            "${decision.pipelines} pipelines " +
+                            "(+${decision.addedShaders} / +${decision.addedPipelines} from the seed)",
+                    )
+                }
             }
-            android.util.Log.i("PES17", "Shader seed: bundled ${seed.pipelines} pipelines replaces ${have?.pipelines ?: 0}")
         } catch (_: Exception) {
         }
     }
