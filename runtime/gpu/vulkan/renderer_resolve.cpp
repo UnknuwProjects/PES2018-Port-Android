@@ -1528,7 +1528,7 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 const double cpu = double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) +
                                    double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
                 LOGI("perf: cpu %.2f ms a frame (%.0f%% of a core), crowd %s", (cpu - lastCpu) * 1000.0 / 600.0,
-                     (cpu - lastCpu) / took * 100.0, CrowdOff() ? "off" : "on");
+                     (cpu - lastCpu) / took * 100.0, CrowdOff() ? "off" : CrowdReduced() ? "reduced" : "on");
                 lastCpu = cpu;
             }
             {

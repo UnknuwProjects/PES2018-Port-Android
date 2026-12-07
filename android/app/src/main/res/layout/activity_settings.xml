@@ -494,12 +494,43 @@
                         android:layout_height="wrap_content"
                         android:text="@string/perf_hint_hint" />
 
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/crowd"
-                        style="@style/SettingSwitch"
+                    <TextView
+                        style="@style/SettingLabel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/crowd" />
+
+                    <RadioGroup
+                        android:id="@+id/crowd"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingStart="6dp">
+
+                        <RadioButton
+                            android:id="@+id/crowd_full"
+                            style="@style/SettingRadio"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/crowd_full" />
+
+                        <RadioButton
+                            android:id="@+id/crowd_reduced"
+                            style="@style/SettingRadio"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/crowd_reduced" />
+
+                        <RadioButton
+                            android:id="@+id/crowd_off"
+                            style="@style/SettingRadio"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/crowd_off" />
+                    </RadioGroup>
 
                     <TextView
                         style="@style/SettingHint"

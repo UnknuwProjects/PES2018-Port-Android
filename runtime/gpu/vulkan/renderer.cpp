@@ -553,6 +553,7 @@ bool vk::renderer::Initialise()
         g.presentMemory[i] = image.memory;
     }
 
+    LogCrowdMode();
     LOGI("renderer: ready on %s, depth %s, %u MB frame arena%s", vk::pipeline::DeviceName(),
          g.depthFormat == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", g.arenaBytes >> 20,
          g.shadowBase ? " and a shadow of guest memory behind it" : ", no shadow of guest memory");

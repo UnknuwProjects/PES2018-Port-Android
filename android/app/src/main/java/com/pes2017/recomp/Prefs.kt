@@ -3,6 +3,9 @@ package com.pes2017.recomp
 import android.content.Context
 import android.content.SharedPreferences
 
+/** How much of the stadium crowd is drawn (Settings > Graphics). */
+enum class CrowdMode { FULL, REDUCED, OFF }
+
 /**
  * Everything the player can change, in one place, with the defaults a weak
  * phone wants. Most of these end up as one of the runtime's PES17_* switches
@@ -88,12 +91,31 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_PERF_HINT, value).apply()
 
     /**
-     * The stadium crowd (off: PES17_NO_CROWD=1). Off drops its draws, which saves the
-     * renderer and the GPU their work and leaves the stands empty. On by default.
+     * The stadium crowd, in three levels: full, reduced (drawn every other
+     * frame, PES17_CROWD_REDUCED=1) or off (its draws dropped,
+     * PES17_NO_CROWD=1, the stands empty). Full by default. Before the three
+     * levels this was a switch stored as the "crowd" boolean; a phone that
+     * had it on reads full, one that had it off reads off, and writing keeps
+     * the boolean in step so an older build still reads a sane value.
      */
-    var crowd: Boolean
-        get() = store.getBoolean(KEY_CROWD, true)
-        set(value) = store.edit().putBoolean(KEY_CROWD, value).apply()
+    var crowd: CrowdMode
+        get() = store.getString(KEY_CROWD_MODE, null)
+            ?.let { name -> CrowdMode.values().firstOrNull { it.name == name } }
+            ?: if (store.getBoolean(KEY_CROWD, true)) CrowdMode.FULL else CrowdMode.OFF
+        set(value) = store.edit()
+            .putString(KEY_CROWD_MODE, value.name)
+            .putBoolean(KEY_CROWD, value != CrowdMode.OFF)
+            .apply()
+
+    /**
+     * The pause panel's Testing tab: the master switch for the reduced crowd
+     * above. On by default; off, a reduced crowd is drawn in full
+     * (PES17_CROWD_REDUCED is simply not sent). Stored like every other
+     * setting and staged behind Apply & restart in the panel.
+     */
+    var testingCrowdReduced: Boolean
+        get() = store.getBoolean(KEY_TESTING_CROWD_REDUCED, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_CROWD_REDUCED, value).apply()
 
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
@@ -440,7 +462,9 @@ class Prefs(context: Context) {
         private const val KEY_HEAT_SCALE = "heatScale"
         private const val KEY_LOAD_SCALE = "loadScale"
         private const val KEY_PERF_HINT = "perfHint"
-        private const val KEY_CROWD = "crowd"
+        private const val KEY_CROWD = "crowd"   // the old on/off switch; see crowd above
+        private const val KEY_CROWD_MODE = "crowdMode"
+        private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

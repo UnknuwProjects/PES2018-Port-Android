@@ -21,6 +21,9 @@
     <string name="qg_fsr">Escalador FSR</string>
     <string name="qg_heat">Bajar la imagen cuando el teléfono se calienta</string>
     <string name="qg_crowd">Público</string>
+    <string name="crowd_full">Completo</string>
+    <string name="crowd_reduced">Reducido</string>
+    <string name="crowd_off">Desactivado</string>
     <string name="qg_lowmem">Modo de memoria baja (sin búfer de sombras)</string>
     <string name="qg_apply">Aplicar y reiniciar</string>
     <string name="qg_note">Los ajustes de imagen se leen al empezar un partido, así que aplicarlos reinicia el juego (tarda más o menos lo mismo que arrancarlo). Tus partidas guardadas se conservan.</string>
@@ -31,6 +34,7 @@
     <string name="panel_tab_controls">Controles</string>
     <string name="panel_tab_driver">Controlador</string>
     <string name="panel_tab_cheats">Trucos</string>
+    <string name="panel_tab_testing">Pruebas</string>
     <string name="panel_saver">Ahorro de rendimiento</string>
     <string name="panel_saver_hint">La escena al 60%, las dos escalas adaptativas activadas, la generación de fotogramas a 30 fps y todos los shaders compilados al arrancar: una imagen más baja a cambio de una velocidad de fotogramas más estable.</string>
     <string name="panel_restart_pending">Hay cambios de imagen y rendimiento esperando a aplicarse.</string>
@@ -45,6 +49,9 @@
     <string name="panel_cheat_ml_funds">Fondos de Master League</string>
     <string name="panel_cheat_bal_points">Puntos de crecimiento de Become a Legend</string>
     <string name="panel_cheat_soon">Próximamente</string>
+    <string name="panel_testing_hint">Experimentos de fluidez, un interruptor por función. Se leen al empezar un partido, así que un cambio aquí necesita Aplicar y reiniciar y se guarda para el próximo arranque.</string>
+    <string name="testing_crowd_reduced">Público a mitad de ritmo</string>
+    <string name="testing_crowd_reduced_hint">Interruptor principal del público reducido (Gráficos &gt; Público &gt; Reducido): activado, el público se dibuja cada dos fotogramas; desactivado, Reducido lo dibuja completo. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>
@@ -333,7 +340,7 @@
     <string name="perf_hint">Sugerencia de rendimiento del sistema</string>
     <string name="perf_hint_hint">Dice a Android cuánto tardó cada fotograma para que pueda subir o bajar el reloj de la CPU y la GPU. No hace nada en un teléfono que lo rechaza, como el Snapdragon 865 con Android 13; desactívalo si un teléfono se calienta más con ello.</string>
     <string name="crowd">Público del estadio</string>
-    <string name="crowd_hint">Desactivado deja las gradas vacías y ahorra al renderizador y a la GPU el dibujo del público, lo que mantiene el teléfono un poco más fresco en un partido. El juego sigue animándolo. Surte efecto la próxima vez que el juego arranque.</string>
+    <string name="crowd_hint">Completo dibuja el público en cada fotograma. Reducido lo dibuja cada dos fotogramas, lo que ahorra al renderizador y a la GPU cerca de la mitad de su trabajo y mantiene el teléfono un poco más fresco en un partido. Desactivado deja las gradas vacías. El juego sigue animándolo en cualquier caso. Surte efecto la próxima vez que el juego arranque.</string>
     <string name="fsr">Escalado más nítido (FSR)</string>
     <string name="black_guard">Guardia de fotogramas negros (experimental)</string>
     <string name="black_guard_hint">Para teléfonos donde la imagen parpadea a negro cada tres fotogramas: un fotograma negro solitario se reemplaza por el anterior. Lee cada fotograma de vuelta, así que cuesta velocidad. Surte efecto en el próximo arranque del juego.</string>

@@ -56,7 +56,7 @@ object DeviceProfile {
     data class Preset(
         val sceneScalePercent: Int,
         val renderScale: Int = 1,
-        val crowd: Boolean = true,
+        val crowd: CrowdMode = CrowdMode.FULL,
         val multisampling: Boolean,
         val fsr: Boolean,
         val fpsLimit: Int,
@@ -78,6 +78,8 @@ object DeviceProfile {
     // acted; a Mali-G52 in Low has no such headroom, and the rule is the quickest way to keep the
     // frame time steady when it does not.
     //
+    // The crowd steps with the scene: off in Potato and Low, reduced (drawn
+    // every other frame) in Medium, full in High and Maxed.
     // The scene ladder runs 50 (Potato), 60, 75, 85, 100 (Maxed), so each
     // preset is a clear step from its neighbours. Low sits one step above
     // Potato: the same load-reducing helpers, the scene at 60% instead of
@@ -89,8 +91,8 @@ object DeviceProfile {
     fun preset(tier: Tier, mali: Boolean = false): Preset {
         val base = when (tier) {
             Tier.HIGH -> Preset(85, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
-            Tier.MEDIUM -> Preset(75, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
-            Tier.LOW -> Preset(60, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
+            Tier.MEDIUM -> Preset(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
+            Tier.LOW -> Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -121,8 +123,8 @@ object DeviceProfile {
      * renderer allows, every effect on, no adaptive lowering.
      */
     fun extremePreset(name: String): Preset = when (name) {
-        PRESET_POTATO -> Preset(50, renderScale = 1, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
-        else -> Preset(100, renderScale = MAX_RENDER_SCALE, crowd = true, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false, prewarmAllShaders = true)
+        PRESET_POTATO -> Preset(50, renderScale = 1, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
+        else -> Preset(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false, prewarmAllShaders = true)
     }
 
     fun applyExtreme(prefs: Prefs, name: String) = write(prefs, extremePreset(name), name)

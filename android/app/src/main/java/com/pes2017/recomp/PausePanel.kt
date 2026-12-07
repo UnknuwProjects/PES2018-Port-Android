@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  *
  * Two kinds of setting live here, and the panel keeps them apart. Controls
  * and the HUD level act at once, through the host. Everything on the
- * Graphics, Performance and Cheats pages is staged in a
+ * Graphics, Performance, Cheats and Testing pages is staged in a
  * [QuickGraphics.Values] and only leaves the panel through the footer's
  * "Apply & restart", because the renderer reads those settings once as a
  * run starts — the footer appears only while something staged differs.
@@ -81,6 +81,7 @@ class PausePanel(
         const val TAB_CONTROLS = 2
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
+        const val TAB_TESTING = 5
 
         // The saver preset's bundle: the settings DeviceProfile starts
         // every Mali phone from, with the 30 fps / frame generation
@@ -115,7 +116,14 @@ class PausePanel(
     private lateinit var ballLabel: TextView
     private lateinit var ballBar: SeekBar
     private lateinit var languageGroup: RadioGroup
+    private lateinit var crowdGroup: RadioGroup
+    private lateinit var testingCrowdReducedSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
+
+    /** The crowd levels on the Graphics page, in CrowdMode's order. */
+    private val crowdIds = listOf(
+        R.id.panel_crowd_full, R.id.panel_crowd_reduced, R.id.panel_crowd_off,
+    )
 
     /** The language choices on the Controls page, in AppLanguage's order. */
     private val languageIds = listOf(
@@ -157,11 +165,11 @@ class PausePanel(
 
         listOf(
             R.id.panel_tab_btn_graphics, R.id.panel_tab_btn_performance, R.id.panel_tab_btn_controls,
-            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats,
+            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats, R.id.panel_tab_btn_testing,
         ).forEach { tabButtons.add(panel.findViewById(it)) }
         listOf(
             R.id.panel_page_graphics, R.id.panel_page_performance, R.id.panel_page_controls,
-            R.id.panel_page_driver, R.id.panel_page_cheats,
+            R.id.panel_page_driver, R.id.panel_page_cheats, R.id.panel_page_testing,
         ).forEach { tabPages.add(panel.findViewById(it)) }
         tabButtons.forEachIndexed { index, button -> button.setOnClickListener { selectTab(index) } }
 
@@ -257,11 +265,34 @@ class PausePanel(
             panel.findViewById<SwitchCompat>(R.id.panel_load) to { v: QuickGraphics.Values, on: Boolean -> v.loadScale = on },
             panel.findViewById<SwitchCompat>(R.id.panel_hint) to { v: QuickGraphics.Values, on: Boolean -> v.perfHint = on },
             panel.findViewById<SwitchCompat>(R.id.panel_lowmem) to { v: QuickGraphics.Values, on: Boolean -> v.lowMemory = on },
-            panel.findViewById<SwitchCompat>(R.id.panel_crowd) to { v: QuickGraphics.Values, on: Boolean -> v.crowd = on },
             panel.findViewById<SwitchCompat>(R.id.panel_prewarm) to { v: QuickGraphics.Values, on: Boolean -> v.prewarm = on },
         )
         stagedSwitches.forEach { (switch, set) ->
             switch.setOnCheckedChangeListener { _, on -> if (!quiet) { set(values, on); touched() } }
+        }
+
+        // The crowd's three levels, on the Graphics page. A preset sets it,
+        // so moving it by hand touches the preset like any picture setting.
+        crowdGroup = panel.findViewById(R.id.panel_crowd)
+        crowdGroup.setOnCheckedChangeListener { _, id ->
+            if (quiet) return@setOnCheckedChangeListener
+            val index = crowdIds.indexOf(id)
+            if (index >= 0) {
+                values.crowd = CrowdMode.values()[index]
+                touched()
+            }
+        }
+
+        // The Testing tab: one master switch per smoothness feature, staged
+        // behind Apply & restart like the picture settings but no preset's
+        // business, so flipping one only refreshes the footer. Later
+        // features add their switch beside this one the same way.
+        testingCrowdReducedSwitch = panel.findViewById(R.id.panel_testing_crowd_reduced)
+        testingCrowdReducedSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingCrowdReduced = on
+                refreshFooter()
+            }
         }
 
         // The language is staged like the picture settings, not live like
@@ -341,10 +372,12 @@ class PausePanel(
         ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale)
         val byField = listOf(
             values.msaa, values.fsr, values.frameGeneration, values.widescreen, values.fillScreen,
-            values.heat, values.loadScale, values.perfHint, values.lowMemory, values.crowd,
+            values.heat, values.loadScale, values.perfHint, values.lowMemory,
             values.prewarm,
         )
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
+        crowdGroup.check(crowdIds[values.crowd.ordinal])
+        testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()

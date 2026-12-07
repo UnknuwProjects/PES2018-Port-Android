@@ -21,6 +21,9 @@
     <string name="qg_fsr">Upscaler FSR</string>
     <string name="qg_heat">Turunkan kualitas gambar saat HP panas</string>
     <string name="qg_crowd">Penonton</string>
+    <string name="crowd_full">Penuh</string>
+    <string name="crowd_reduced">Dikurangi</string>
+    <string name="crowd_off">Tanpa</string>
     <string name="qg_lowmem">Mode memori rendah (tanpa shadow buffer)</string>
     <string name="qg_apply">Terapkan &amp; mulai ulang</string>
     <string name="qg_note">Pengaturan gambar dibaca saat pertandingan dimulai, jadi menerapkannya akan memulai ulang game (kira-kira selama waktu memulainya). Save kamu tetap aman.</string>
@@ -31,6 +34,7 @@
     <string name="panel_tab_controls">Kontrol</string>
     <string name="panel_tab_driver">Driver</string>
     <string name="panel_tab_cheats">Cheat</string>
+    <string name="panel_tab_testing">Pengujian</string>
     <string name="panel_saver">Hemat performa</string>
     <string name="panel_saver_hint">Adegan di 60%, kedua skala adaptif menyala, frame generation di 30 fps dan semua shader dikompilasi saat boot: gambar lebih rendah, ditukar dengan frame rate yang lebih stabil.</string>
     <string name="panel_restart_pending">Perubahan gambar dan performa menunggu diterapkan.</string>
@@ -45,6 +49,9 @@
     <string name="panel_cheat_ml_funds">Dana Master League</string>
     <string name="panel_cheat_bal_points">Poin pertumbuhan Become a Legend</string>
     <string name="panel_cheat_soon">Menyusul</string>
+    <string name="panel_testing_hint">Eksperimen kelancaran, satu switch untuk tiap fitur. Switch dibaca saat pertandingan dimulai, jadi perubahan di sini perlu Terapkan &amp; mulai ulang dan tersimpan untuk start berikutnya.</string>
+    <string name="testing_crowd_reduced">Penonton setengah laju</string>
+    <string name="testing_crowd_reduced_hint">Switch utama penonton dikurangi (Grafis &gt; Penonton &gt; Dikurangi): menyala, penonton digambar tiap dua frame; mati, Dikurangi menggambarnya penuh. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>
@@ -333,7 +340,7 @@
     <string name="perf_hint">Petunjuk performa sistem</string>
     <string name="perf_hint_hint">Memberi tahu Android berapa lama tiap frame supaya bisa menaikkan atau menurunkan clock CPU dan GPU. Tidak berpengaruh di HP yang menolaknya, seperti Snapdragon 865 di Android 13; matikan kalau HP terasa lebih panas saat menyala.</string>
     <string name="crowd">Penonton stadion</string>
-    <string name="crowd_hint">Mati membuat tribun kosong dan menghemat kerja renderer dan GPU untuk menggambar penonton, jadi HP sedikit lebih adem saat pertandingan. Game tetap menganimasikannya. Berlaku saat game berikutnya dimulai.</string>
+    <string name="crowd_hint">Penuh menggambar penonton tiap frame. Dikurangi menggambarnya tiap dua frame, menghemat kira-kira separuh kerja renderer dan GPU untuk penonton dan membuat HP sedikit lebih adem saat pertandingan. Tanpa membuat tribun kosong. Game tetap menganimasikannya. Berlaku saat game berikutnya dimulai.</string>
     <string name="fsr">Upscaling lebih tajam (FSR)</string>
     <string name="black_guard">Penjaga frame hitam (eksperimental)</string>
     <string name="black_guard_hint">Untuk HP yang gambarnya berkedip hitam setiap frame ketiga: satu frame hitam sendirian diganti frame sebelumnya. Membaca balik setiap frame, jadi memakan kecepatan. Berlaku saat game berikutnya dimulai.</string>

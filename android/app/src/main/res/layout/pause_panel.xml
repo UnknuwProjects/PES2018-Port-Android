@@ -2,7 +2,7 @@
 <!-- The pause panel: a card in the game's own colours (deep navy, white
      rows, cyan selection bars) over a dimmed match. Inflated onto the game
      screen's root by PausePanel; the pages are switched by its tab bar.
-     Everything on the Graphics and Performance pages is staged and applies
+     Everything on the Graphics, Performance, Cheats and Testing pages is staged and applies
      on a restart; the Controls page and the HUD level act at once. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/pause_root"
@@ -92,6 +92,11 @@
                 android:id="@+id/panel_tab_btn_cheats"
                 style="@style/PanelTab"
                 android:text="@string/panel_tab_cheats" />
+
+            <Button
+                android:id="@+id/panel_tab_btn_testing"
+                style="@style/PanelTab"
+                android:text="@string/panel_tab_testing" />
         </LinearLayout>
 
         <FrameLayout
@@ -314,6 +319,72 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/fill_screen" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pause_row"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-condensed"
+                            android:text="@string/qg_crowd"
+                            android:textColor="@color/pes_on_dark"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <RadioGroup
+                            android:id="@+id/panel_crowd"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <RadioButton
+                                android:id="@+id/panel_crowd_full"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/crowd_full"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <RadioButton
+                                android:id="@+id/panel_crowd_reduced"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/crowd_reduced"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <RadioButton
+                                android:id="@+id/panel_crowd_off"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/crowd_off"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </RadioGroup>
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/crowd_hint" />
 
                     <TextView
                         style="@style/PanelHint"
@@ -787,13 +858,6 @@
                         android:layout_height="wrap_content"
                         android:text="@string/ball_scale_hint" />
 
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/panel_crowd"
-                        style="@style/PanelSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/qg_crowd" />
-
                     <TextView
                         style="@style/PanelSection"
                         android:layout_width="match_parent"
@@ -867,6 +931,53 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/panel_cheats_note" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- ================= Testing (staged) ================= -->
+            <ScrollView
+                android:id="@+id/panel_page_testing"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp">
+
+                    <TextView
+                        style="@style/PanelSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_tab_testing" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_testing_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_crowd_reduced"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_crowd_reduced" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_crowd_reduced_hint" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_restart_note" />
                 </LinearLayout>
             </ScrollView>
         </FrameLayout>

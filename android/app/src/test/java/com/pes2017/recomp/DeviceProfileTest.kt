@@ -51,7 +51,7 @@ class DeviceProfileTest {
     fun lowSitsOneStepAbovePotato() {
         val potato = DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO)
         assertEquals(50, potato.sceneScalePercent)
-        assertFalse(potato.crowd)
+        assertEquals(CrowdMode.OFF, potato.crowd)
         assertFalse(potato.multisampling)
         assertTrue(potato.fsr)
         assertEquals(30, potato.fpsLimit)
@@ -77,6 +77,18 @@ class DeviceProfileTest {
         assertEquals(100, DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED).sceneScalePercent)
     }
 
+    /** The crowd ladder: off at the bottom, reduced in Medium, full at the top, on every GPU. */
+    @Test
+    fun crowdStepsWithThePreset() {
+        assertEquals(CrowdMode.OFF, DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO).crowd)
+        assertEquals(CrowdMode.FULL, DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED).crowd)
+        for (mali in listOf(false, true)) {
+            assertEquals(CrowdMode.OFF, DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = mali).crowd)
+            assertEquals(CrowdMode.REDUCED, DeviceProfile.preset(DeviceProfile.Tier.MEDIUM, mali = mali).crowd)
+            assertEquals(CrowdMode.FULL, DeviceProfile.preset(DeviceProfile.Tier.HIGH, mali = mali).crowd)
+        }
+    }
+
     /** Off Mali, the tiers keep their own settings; Low carries the saver bundle. */
     @Test
     fun nonMaliPresetsAreUnchanged() {
@@ -85,11 +97,11 @@ class DeviceProfileTest {
             DeviceProfile.preset(DeviceProfile.Tier.HIGH),
         )
         assertEquals(
-            DeviceProfile.Preset(75, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false),
+            DeviceProfile.Preset(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false),
             DeviceProfile.preset(DeviceProfile.Tier.MEDIUM),
         )
         assertEquals(
-            DeviceProfile.Preset(60, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true),
+            DeviceProfile.Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true),
             DeviceProfile.preset(DeviceProfile.Tier.LOW),
         )
     }

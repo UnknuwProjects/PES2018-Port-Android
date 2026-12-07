@@ -136,7 +136,14 @@ class SettingsActivity : LocalizedActivity() {
         hudLevel.setOnCheckedChangeListener { _, id -> prefs.hudLevel = hudChoices.indexOf(id).coerceAtLeast(0) }
         switch(R.id.heat_scale, prefs.heatScale) { prefs.heatScale = it; presetTouched() }
         switch(R.id.perf_hint, prefs.perfHint) { prefs.perfHint = it }
-        switch(R.id.crowd, prefs.crowd) { prefs.crowd = it; presetTouched() }
+        // Full / Reduced / Off, in CrowdMode's order.
+        val crowdChoices = intArrayOf(R.id.crowd_full, R.id.crowd_reduced, R.id.crowd_off)
+        val crowd: android.widget.RadioGroup = findViewById(R.id.crowd)
+        crowd.check(crowdChoices[prefs.crowd.ordinal])
+        crowd.setOnCheckedChangeListener { _, id ->
+            prefs.crowd = CrowdMode.values()[crowdChoices.indexOf(id).coerceAtLeast(0)]
+            presetTouched()
+        }
 
         // ---- controls and sound ----
         switch(R.id.touch, prefs.touchControls) { prefs.touchControls = it }

@@ -662,7 +662,11 @@ namespace vk::renderer::detail
     // The crowd (renderer_draw.cpp): whether its draws are dropped now. PES17_NO_CROWD sets it
     // for the run; PES17_CROWD_ALTERNATE=<frames> flips it every that many frames, to measure
     // the crowd's cost on one match (the flip is made where the frame is counted).
+    // PES17_CROWD_REDUCED draws the crowd on even frames only. LogCrowdMode states the mode
+    // and the Testing tab's master switch (PES17_TESTING_CROWD_REDUCED) at boot.
     bool CrowdOff();
+    bool CrowdReduced();
+    void LogCrowdMode();
     void FlipCrowdEvery();
     // Debug: only draws numbered lo..hi of each frame are drawn (files/draw_range holds "lo hi").
     extern uint32_t g_drawLo, g_drawHi, g_frameDraw;

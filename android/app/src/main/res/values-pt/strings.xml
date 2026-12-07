@@ -21,6 +21,9 @@
     <string name="qg_fsr">Upscaler FSR</string>
     <string name="qg_heat">Reduzir a imagem quando o celular esquentar</string>
     <string name="qg_crowd">Torcida</string>
+    <string name="crowd_full">Completa</string>
+    <string name="crowd_reduced">Reduzida</string>
+    <string name="crowd_off">Desligada</string>
     <string name="qg_lowmem">Modo de pouca memória (sem buffer de sombras)</string>
     <string name="qg_apply">Aplicar e reiniciar</string>
     <string name="qg_note">As configurações de imagem são lidas quando uma partida começa, então aplicá-las reinicia o jogo (leva mais ou menos o mesmo tempo que abri-lo). Seus saves são mantidos.</string>
@@ -31,6 +34,7 @@
     <string name="panel_tab_controls">Controles</string>
     <string name="panel_tab_driver">Driver</string>
     <string name="panel_tab_cheats">Trapaças</string>
+    <string name="panel_tab_testing">Testes</string>
     <string name="panel_saver">Economia de desempenho</string>
     <string name="panel_saver_hint">A cena a 60%, as duas escalas adaptativas ligadas, a geração de quadros a 30 fps e todos os shaders compilados na inicialização: uma imagem mais baixa em troca de uma taxa de quadros mais estável.</string>
     <string name="panel_restart_pending">Mudanças de imagem e desempenho estão aguardando para serem aplicadas.</string>
@@ -45,6 +49,9 @@
     <string name="panel_cheat_ml_funds">Fundos da Master League</string>
     <string name="panel_cheat_bal_points">Pontos de crescimento do Become a Legend</string>
     <string name="panel_cheat_soon">Em breve</string>
+    <string name="panel_testing_hint">Experimentos de fluidez, um interruptor por recurso. Eles são lidos quando uma partida começa, então uma mudança aqui precisa de Aplicar e reiniciar e fica guardada para a próxima abertura.</string>
+    <string name="testing_crowd_reduced">Torcida em ritmo reduzido</string>
+    <string name="testing_crowd_reduced_hint">Interruptor principal da torcida reduzida (Gráficos &gt; Torcida &gt; Reduzida): ligado, a torcida é desenhada a cada dois quadros; desligado, Reduzida a desenha completa. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>
@@ -333,7 +340,7 @@
     <string name="perf_hint">Dica de desempenho do sistema</string>
     <string name="perf_hint_hint">Diz ao Android quanto tempo cada quadro levou, para que ele possa subir ou baixar o clock da CPU e da GPU. Não faz nada num celular que o recusa, como o Snapdragon 865 no Android 13; desligue se um celular esquentar mais com ele.</string>
     <string name="crowd">Torcida do estádio</string>
-    <string name="crowd_hint">Desligado deixa as arquibancadas vazias e poupa o renderizador e a GPU do desenho da torcida, o que mantém o celular um pouco mais frio numa partida. O jogo continua a animá-la. Vale na próxima vez que o jogo abrir.</string>
+    <string name="crowd_hint">Completa desenha a torcida em cada quadro. Reduzida a desenha a cada dois quadros, poupando ao renderizador e à GPU cerca de metade do trabalho e mantendo o celular um pouco mais frio numa partida. Desligada deixa as arquibancadas vazias. O jogo continua a animá-la de qualquer forma. Vale na próxima vez que o jogo abrir.</string>
     <string name="fsr">Upscaling mais nítido (FSR)</string>
     <string name="black_guard">Guarda de quadros pretos (experimental)</string>
     <string name="black_guard_hint">Para celulares em que a imagem pisca em preto a cada três quadros: um quadro preto solitário é substituído pelo quadro anterior. Lê cada quadro de volta, então custa velocidade. Vale no próximo início do jogo.</string>

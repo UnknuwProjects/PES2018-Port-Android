@@ -50,6 +50,23 @@ namespace vk::renderer::detail
         static const bool base = env::Flag("PES17_NO_CROWD");
         return base != g_crowdFlipped;
     }
+    // Reduced crowd (PES17_CROWD_REDUCED, Settings > Graphics > Stadium crowd,
+    // master switch on the pause panel's Testing tab): the crowd's passes are
+    // drawn on even frames and dropped on odd ones, so the crowd updates at
+    // half the frame rate for about half the drawing cost. The title still
+    // animates it every frame; only the drawing is halved.
+    bool CrowdReduced()
+    {
+        static const bool reduced = env::Flag("PES17_CROWD_REDUCED");
+        return reduced;
+    }
+    void LogCrowdMode()
+    {
+        const char* testing = env::Text("PES17_TESTING_CROWD_REDUCED");
+        LOGI("renderer: crowd %s; testing reduced-crowd switch %s",
+             CrowdOff() ? "off" : CrowdReduced() ? "reduced (drawn every other frame)" : "full",
+             testing ? (env::Flag("PES17_TESTING_CROWD_REDUCED") ? "on" : "off") : "unset");
+    }
     void FlipCrowdEvery()
     {
         static const uint64_t every = env::Number("PES17_CROWD_ALTERNATE", 0);
@@ -1424,9 +1441,11 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
         xe_memexport::TraceVertices(job, [](const char* text) { LOGW("DUMP   cpu-vs %s", text); });
     }
-    // No crowd (PES17_NO_CROWD, Settings > Performance): its draws are dropped before they cost
-    // the recorder or the GPU anything. The title still animates it.
-    if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
+    // No crowd (PES17_NO_CROWD), or reduced crowd on an odd frame
+    // (PES17_CROWD_REDUCED): its draws are dropped before they cost the
+    // recorder or the GPU anything. The title still animates it.
+    if (CrowdOff() || (CrowdReduced() && (g.frames & 1)))
+        if (IsCrowdShader(call.pixelHash)) { Skip(CrowdOff() ? "crowd off" : "crowd reduced"); return; }
     // Bisecting a frame (files/skip_ps: pixel shader hashes, one a line).
     for (uint64_t hash : g_skipPixelShaders)
         if (hash == call.pixelHash) { Skip("skip_ps"); return; }

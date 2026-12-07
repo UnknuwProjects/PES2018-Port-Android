@@ -28,6 +28,7 @@ object QuickGraphics {
     private const val X_HEAT = "gfx_heat"
     private const val X_LOADSCALE = "gfx_loadscale"
     private const val X_CROWD = "gfx_crowd"
+    private const val X_TESTING_CROWD_REDUCED = "gfx_testing_crowd_reduced"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -50,7 +51,7 @@ object QuickGraphics {
         var fps: Int,
         var heat: Boolean,
         var loadScale: Boolean,
-        var crowd: Boolean,
+        var crowd: CrowdMode,
         var lowMemory: Boolean,
         var preset: String,
         var frameGeneration: Boolean,
@@ -63,6 +64,8 @@ object QuickGraphics {
         var prewarm: Boolean,
         /** AppLanguage's stored value: the panel stages the one language choice here too. */
         var language: String,
+        /** The Testing tab's reduced-crowd master switch, staged like the rest. */
+        var testingCrowdReduced: Boolean,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -75,7 +78,8 @@ object QuickGraphics {
                 widescreen == prefs.widescreen && fillScreen == prefs.fillScreen &&
                 perfHint == prefs.perfHint && textureBudgetMB == prefs.textureBudgetMB &&
                 ballScale == prefs.ballScalePercent && prewarm == prefs.prewarmAllShaders &&
-                language == prefs.appLanguage.stored
+                language == prefs.appLanguage.stored &&
+                testingCrowdReduced == prefs.testingCrowdReduced
 
         companion object {
             fun from(prefs: Prefs) = Values(
@@ -84,6 +88,7 @@ object QuickGraphics {
                 prefs.crowd, prefs.lowMemory, prefs.preset, prefs.frameGeneration,
                 prefs.widescreen, prefs.fillScreen, prefs.perfHint, prefs.textureBudgetMB,
                 prefs.ballScalePercent, prefs.prewarmAllShaders, prefs.appLanguage.stored,
+                prefs.testingCrowdReduced,
             )
         }
     }
@@ -95,13 +100,14 @@ object QuickGraphics {
             .putExtra(EXTRA_RELAUNCH, true)
             .putExtra(X_SCENE, v.scene).putExtra(X_SCALE, v.scale).putExtra(X_MSAA, v.msaa)
             .putExtra(X_FSR, v.fsr).putExtra(X_FPS, v.fps).putExtra(X_HEAT, v.heat)
-            .putExtra(X_LOADSCALE, v.loadScale).putExtra(X_CROWD, v.crowd)
+            .putExtra(X_LOADSCALE, v.loadScale).putExtra(X_CROWD, v.crowd.name)
             .putExtra(X_LOWMEM, v.lowMemory).putExtra(X_PRESET, v.preset)
             .putExtra(X_SHARP, v.fsrSharpness).putExtra(X_FRAMEGEN, v.frameGeneration)
             .putExtra(X_WIDESCREEN, v.widescreen).putExtra(X_FILL, v.fillScreen)
             .putExtra(X_PERFHINT, v.perfHint).putExtra(X_TEXTURE, v.textureBudgetMB)
             .putExtra(X_BALL, v.ballScale).putExtra(X_PREWARM, v.prewarm)
             .putExtra(X_LANGUAGE, v.language)
+            .putExtra(X_TESTING_CROWD_REDUCED, v.testingCrowdReduced)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -115,7 +121,8 @@ object QuickGraphics {
             prefs.fpsLimit = intent.getIntExtra(X_FPS, prefs.fpsLimit)
             prefs.heatScale = intent.getBooleanExtra(X_HEAT, prefs.heatScale)
             prefs.loadScale = intent.getBooleanExtra(X_LOADSCALE, prefs.loadScale)
-            prefs.crowd = intent.getBooleanExtra(X_CROWD, prefs.crowd)
+            prefs.crowd = CrowdMode.values()
+                .firstOrNull { it.name == intent.getStringExtra(X_CROWD) } ?: prefs.crowd
             prefs.lowMemory = intent.getBooleanExtra(X_LOWMEM, prefs.lowMemory)
             prefs.preset = intent.getStringExtra(X_PRESET) ?: prefs.preset
         }
@@ -133,6 +140,12 @@ object QuickGraphics {
         // one of the picture blocks above having been sent.
         if (intent.hasExtra(X_PREWARM)) {
             prefs.prewarmAllShaders = intent.getBooleanExtra(X_PREWARM, prefs.prewarmAllShaders)
+        }
+        // The Testing switches stand on their own too: they are no preset's
+        // business, and storing them must not wait on a picture block.
+        if (intent.hasExtra(X_TESTING_CROWD_REDUCED)) {
+            prefs.testingCrowdReduced =
+                intent.getBooleanExtra(X_TESTING_CROWD_REDUCED, prefs.testingCrowdReduced)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

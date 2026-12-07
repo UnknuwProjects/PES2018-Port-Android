@@ -742,7 +742,18 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_HEAT_SCALE", if (prefs.heatScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_LOAD_SCALE", if (prefs.loadScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_HINT", if (prefs.perfHint) "" else "0")
-        NativeBridge.nativeSetOption("PES17_NO_CROWD", if (prefs.crowd) "" else "1")
+        NativeBridge.nativeSetOption("PES17_NO_CROWD", if (prefs.crowd == CrowdMode.OFF) "1" else "")
+        // Reduced crowd is drawn every other frame. Its master switch lives on
+        // the pause panel's Testing tab: off, the reduced level draws in full
+        // because PES17_CROWD_REDUCED is simply not sent. The switch itself is
+        // always stated, so the boot log can name it either way.
+        NativeBridge.nativeSetOption(
+            "PES17_CROWD_REDUCED",
+            if (prefs.crowd == CrowdMode.REDUCED && prefs.testingCrowdReduced) "1" else "",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_CROWD_REDUCED", if (prefs.testingCrowdReduced) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         // For trying other caps without a rebuild: a number in files/fps_limit
