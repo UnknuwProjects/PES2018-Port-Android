@@ -604,4 +604,35 @@
     <string name="about_third_party">Marca do GitHub: Octicons, licença MIT.</string>
     <string name="about_octicons_license">GitHub mark (Octicons) — MIT License.\n\nCopyright (c) GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
     <string name="about_row">Sobre o PES 2018 recomp</string>
+
+    <!-- Botões combo de toque, mapeamento de controles, ajuda para pular replays -->
+    <string name="combo_add">Adicionar combo</string>
+    <string name="combo_edit">Editar combo</string>
+    <string name="combo_delete">Excluir</string>
+    <string name="combo_delete_explained">Remover o botão combo %1$s do controle na tela?</string>
+    <string name="combo_full">O controle já tem %1$d botões combo. Exclua um primeiro.</string>
+    <string name="combo_pick_title">Botões do combo</string>
+    <string name="combo_pick_hint">Escolha de dois a quatro botões. O novo botão mantém todos pressionados juntos.</string>
+    <string name="combo_quick">Rápido: %1$s</string>
+    <string name="combo_save">Salvar</string>
+    <string name="combo_pick_count">Escolha de dois a quatro botões.</string>
+    <string name="gamepad_mapping_title">Mapeamento Stik 1 / Stik 2</string>
+    <string name="gamepad_mapping_hint">Toque em uma linha e pressione o botão no controle. Duas linhas em um botão formam um combo: ele mantém os dois.</string>
+    <string name="gamepad_mapping_settings_hint">Remapeie cada controle físico separadamente, escolha o jogador e crie combos.</string>
+    <string name="gamepad_mapping_none">Nenhum controle conectado. Conecte um por Bluetooth ou USB e ele aparece aqui.</string>
+    <string name="gamepad_mapping_unknown">Controle desconhecido</string>
+    <string name="gamepad_stik">Stik %1$d</string>
+    <string name="gamepad_player">Jogador</string>
+    <string name="gamepad_player_auto">Automático</string>
+    <string name="gamepad_player_1">Jogador 1</string>
+    <string name="gamepad_player_2">Jogador 2</string>
+    <string name="gamepad_combo_hint">Combo: dê a duas linhas o mesmo botão, por exemplo R1 e X no mesmo pressionamento.</string>
+    <string name="gamepad_unassigned">—</string>
+    <string name="gamepad_unassign">Desatribuir</string>
+    <string name="gamepad_press_to_bind">Pressione o botão no controle agora, ou escolha da lista.</string>
+    <string name="gamepad_pick_list">Escolher da lista</string>
+    <string name="gamepad_analog">analógico</string>
+    <string name="gamepad_revert">Voltar ao padrão</string>
+    <string name="replay_edge_wide">Ajuda para pular replay</string>
+    <string name="replay_edge_wide_hint">Permite que um toque lido um frame atrasado ainda pule um replay. Experimente se os replays não pulam a 30 fps com geração de frames. Vale na próxima inicialização.</string>
 </resources>

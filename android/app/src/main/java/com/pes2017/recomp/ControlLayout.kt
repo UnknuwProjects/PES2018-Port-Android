@@ -37,9 +37,14 @@ enum class ControlKind {
 data class ControlElement(
     val id: String,
     val kind: ControlKind,
-    /** The pad bit (BUTTON), which trigger (TRIGGER: 0 left, 1 right), or the four direction bits (DPAD). */
-    val value: Int,
-    val label: String,
+    /**
+     * The pad bit (BUTTON), which trigger (TRIGGER: 0 left, 1 right), or the
+     * four direction bits (DPAD). A combo button (id "combo_*", kind BUTTON)
+     * carries the OR of its buttons instead, trigger flags included
+     * (PadButtons); it is the one value the editor rewrites.
+     */
+    var value: Int,
+    var label: String,
     var xFrac: Float,
     var yFrac: Float,
     var sizeDp: Float,
@@ -67,6 +72,42 @@ class ControlLayout private constructor(
 ) {
 
     fun find(id: String): ControlElement? = elements.firstOrNull { it.id == id }
+
+    /** The player's own combo buttons, in the order they were added. */
+    fun combos(): List<ControlElement> = elements.filter { isCombo(it) }
+
+    /**
+     * A new combo button holding [value]'s buttons, placed clear of the
+     * rest near the middle of the screen for the player to drag home, or
+     * null when the value is not a combo or the layout already holds
+     * [MAX_COMBOS] of them.
+     */
+    fun addCombo(value: Int): ControlElement? {
+        if (!PadButtons.isComboValue(value)) return null
+        if (combos().size >= MAX_COMBOS) return null
+        var n = 1
+        while (find("$COMBO_PREFIX$n") != null) n++
+        val element = ControlElement(
+            "$COMBO_PREFIX$n", ControlKind.BUTTON, value,
+            PadButtons.labelFor(value, playStationNames = false),
+            0.5f, 0.5f, 64f,
+        )
+        elements.add(element)
+        separateFromOthers(element.id)
+        return element
+    }
+
+    /** Rewrites a combo button's buttons; false when the value is not a combo. */
+    fun updateCombo(element: ControlElement, value: Int): Boolean {
+        if (!isCombo(element) || !PadButtons.isComboValue(value)) return false
+        element.value = value
+        element.label = PadButtons.labelFor(value, playStationNames = false)
+        return true
+    }
+
+    /** Takes a combo button off the pad. The built-in controls cannot go. */
+    fun removeCombo(element: ControlElement): Boolean =
+        isCombo(element) && elements.remove(element)
 
     fun resetAll() {
         val fresh = defaults(widthDp, heightDp)
@@ -127,6 +168,13 @@ class ControlLayout private constructor(
             item.put("alpha", element.alpha.toDouble())
             item.put("visible", element.visible)
             item.put("toggle", element.toggle)
+            // A combo is the player's own control, so its buttons travel
+            // with it; the built-ins are known by id alone. An older build
+            // reading this file ignores the unknown id and keeps its pad.
+            if (isCombo(element)) {
+                item.put("kind", "combo")
+                item.put("value", element.value)
+            }
             array.put(item)
         }
         val root = JSONObject()
@@ -159,6 +207,14 @@ class ControlLayout private constructor(
     companion object {
         private const val FILE_NAME = "controls.json"
         private const val FORMAT_VERSION = 6
+
+        /** Combo buttons are the player's own: ids carry this prefix. */
+        const val COMBO_PREFIX = "combo_"
+
+        /** How many combo buttons a layout may hold. */
+        const val MAX_COMBOS = 6
+
+        fun isCombo(element: ControlElement): Boolean = element.id.startsWith(COMBO_PREFIX)
 
         fun load(context: Context): ControlLayout {
             // The whole screen (the match is full screen, into the cutout), in
@@ -210,6 +266,30 @@ class ControlLayout private constructor(
                 var hasDpad = false
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
+                    // The player's combo buttons are not in the defaults:
+                    // each is rebuilt from its saved buttons and place, up
+                    // to the same cap the editor keeps. A value that is no
+                    // longer a combo is dropped, never half-applied.
+                    if (item.optString("kind") == "combo") {
+                        val value = item.optInt("value", 0)
+                        if (!PadButtons.isComboValue(value)) continue
+                        if (layout.combos().size >= MAX_COMBOS) continue
+                        val id = item.optString("id")
+                        if (!id.startsWith(COMBO_PREFIX) || layout.find(id) != null) continue
+                        layout.elements.add(
+                            ControlElement(
+                                id, ControlKind.BUTTON, value,
+                                PadButtons.labelFor(value, playStationNames = false),
+                                item.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f),
+                                item.optDouble("y", 0.5).toFloat().coerceIn(0.02f, 0.98f),
+                                item.optDouble("size", 64.0).toFloat().coerceIn(32f, 200f),
+                                item.optDouble("alpha", 0.45).toFloat().coerceIn(0.05f, 1f),
+                                item.optBoolean("visible", true),
+                                item.optBoolean("toggle", false),
+                            ),
+                        )
+                        continue
+                    }
                     // Only what the app still knows about: an element dropped
                     // in a later version is ignored rather than resurrected,
                     // and a new one keeps its default.
@@ -545,6 +625,8 @@ class ControlLayout private constructor(
 
         /** The name printed on a control: its Xbox name, or the PlayStation one. */
         fun labelFor(element: ControlElement, playStation: Boolean): String {
+            // A combo's name is its buttons, in whichever model is showing.
+            if (isCombo(element)) return PadButtons.labelFor(element.value, playStation)
             if (!playStation) return element.label
             return when (element.id) {
                 "a" -> "CROSS"

@@ -11,8 +11,10 @@
 #include <cstring>
 #include <string>
 #include "gpu/gpu.h"
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 
 // D3D's fence poll (sub_82417C38; r3 -> { device, ?, last-seen retired, time }).
@@ -104,6 +106,113 @@ GUEST_HOOK(82F9CCE8)
     GUEST_ORIG(82F9CCE8)(ctx, base);
 }
 
+
+// The press-edge test over the per-player input-history ring
+// (sub_82A92210: holder in r3, button bit in r4, depth in r5; the edge is
+// the bit set in slot depth and clear in slot depth+1, vetoed when the
+// older slot still carries the fresh-push marker 0x80000000). A flow
+// script sampling a frame late -- the replay skip check under the port's
+// 30 fps + frame generation pacing is the case this exists for -- sees
+// the edge already rotated to depth+1 and misses the tap entirely, while
+// level reads (menus, gameplay) never notice.
+//
+// PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls, off by default) also
+// accepts the edge one slot deeper. An edge that already fired at its own
+// depth is remembered by record, bit and slot, so the widened test cannot
+// fire it a second time on the next sample; an edge first seen a slot
+// late fires once and is remembered the same way. Unset, the hook is the
+// original and nothing else.
+namespace
+{
+    bool EdgeReadable(uint32_t address)
+    {
+        return address >= 0x10000u && address < 0xC0000000u && (address & 3) == 0;
+    }
+
+    struct FiredEdge
+    {
+        uint32_t record = 0;
+        uint32_t bit = 0;
+        int32_t slot = -1;
+        int32_t head = 0;
+    };
+    std::mutex gEdgeMutex;
+    std::array<FiredEdge, 64> gFiredEdges{};
+    unsigned gFiredNext = 0;
+
+    int32_t EdgeSlot(int32_t head, uint32_t depth)
+    {
+        int32_t slot = (head - int32_t(depth)) % 100;
+        return slot < 0 ? slot + 100 : slot;
+    }
+
+    // True when this exact edge (record, bit, newer slot) already fired
+    // within the last half-turn of the ring.
+    bool EdgeAlreadyFired(uint32_t record, uint32_t bit, int32_t slot, int32_t head)
+    {
+        std::lock_guard<std::mutex> lock(gEdgeMutex);
+        for (const FiredEdge& fired : gFiredEdges)
+        {
+            if (fired.record != record || fired.bit != bit || fired.slot != slot) continue;
+            int32_t advanced = (head - fired.head) % 100;
+            if (advanced < 0) advanced += 100;
+            if (advanced < 50) return true;
+        }
+        return false;
+    }
+
+    void EdgeNoteFired(uint32_t record, uint32_t bit, int32_t slot, int32_t head)
+    {
+        std::lock_guard<std::mutex> lock(gEdgeMutex);
+        gFiredEdges[gFiredNext++ % gFiredEdges.size()] = FiredEdge{ record, bit, slot, head };
+    }
+}
+
+GUEST_HOOK(82A92210)
+{
+    static const bool wide = env::Flag("PES17_REPLAY_EDGE_WIDE");
+    if (!wide)
+    {
+        GUEST_ORIG(82A92210)(ctx, base);
+        return;
+    }
+    const uint32_t holder = ctx.r3.u32;
+    const uint32_t bit = ctx.r4.u32;
+    const uint32_t depth = ctx.r5.u32;
+    // The record and its head, read before the test so the fired-edge
+    // bookkeeping names the slots the test itself saw. Anything that does
+    // not look like a record leaves the original answer alone.
+    uint32_t record = 0;
+    int32_t head = -1;
+    if (depth <= 97 && bit <= 31 && EdgeReadable(holder))
+    {
+        record = uint32_t(*GuestPtr<be32>(holder));
+        if (EdgeReadable(record) && EdgeReadable(record + 2000))
+            head = int32_t(uint32_t(*GuestPtr<be32>(record + 2000)));
+        if (head < 0 || head >= 100) record = 0;
+    }
+    GUEST_ORIG(82A92210)(ctx, base);
+    if (!record) return;
+    if (ctx.r3.u32 != 0)
+    {
+        EdgeNoteFired(record, bit, EdgeSlot(head, depth), head);
+        return;
+    }
+    // One slot deeper: the same test, asked about the previous frame.
+    ctx.r3.u64 = holder;
+    ctx.r4.u64 = bit;
+    ctx.r5.u64 = depth + 1;
+    GUEST_ORIG(82A92210)(ctx, base);
+    if (ctx.r3.u32 == 0) return;
+    const int32_t slot = EdgeSlot(head, depth + 1);
+    if (EdgeAlreadyFired(record, bit, slot, head))
+    {
+        ctx.r3.u64 = 0;
+        return;
+    }
+    EdgeNoteFired(record, bit, slot, head);
+    ctx.r3.u64 = 1;
+}
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
 // are being composed, the CPU waits for the command processor after each kick,

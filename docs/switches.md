@@ -112,6 +112,7 @@ reached before the run ends.
 | `PES17_MSAA=<n>` | R | draws every surface the title multisamples at n samples, rounded down to what the device offers |
 | `PES17_NO_MSAA=1` | R | draws the title's 2x and 4x surfaces at one sample |
 | `PES17_FRAMEGEN=1` | R | frame generation ([frame-generation.md](frame-generation.md)): with the title at half the display's rate (`PES17_FPS_LIMIT=30` on 60 Hz) the window shows a frame made from each two real ones between them. `files/framegen_off` turns it off live. Settings > Graphics > Frame generation sets it and the 30 limit |
+| `PES17_REPLAY_EDGE_WIDE=1` | | the title's press-edge test over its input-history ring also accepts an edge one slot deeper, so a tap sampled a frame late still counts (the replay-skip assist; an edge that already fired is not fired twice). Off by default. Settings > Controls sets it |
 | `PES17_MAX_ANISO=<n>` | R | caps the title's anisotropic filtering at n:1 (1 is none; 16 by default, 4 on Android) |
 | `PES17_YIELD_SLEEP_US=<n>` | R | the most a guest spin wait sleeps per yield (`runtime/kernel/yield_backoff.h`); 0 is plain yields. Unset: 100 under an FPS limit below 60 or while Android reports thermal status MODERATE or worse, plain yields otherwise |
 | `PES17_ARENA_MB=<n>` | R | the upload arena for constants, vertices and indices, shared by the frame slots (512) |

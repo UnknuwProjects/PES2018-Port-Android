@@ -610,4 +610,35 @@
     <string name="about_third_party">GitHub mark: Octicons, MIT license.</string>
     <string name="about_octicons_license">GitHub mark (Octicons) — MIT License.\n\nCopyright (c) GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
     <string name="about_row">About PES 2018 recomp</string>
+
+    <!-- Combo touch buttons, gamepad mapping, replay-skip assist -->
+    <string name="combo_add">Add combo</string>
+    <string name="combo_edit">Edit combo</string>
+    <string name="combo_delete">Delete</string>
+    <string name="combo_delete_explained">Remove the %1$s combo button from the pad?</string>
+    <string name="combo_full">The pad already holds %1$d combo buttons. Delete one first.</string>
+    <string name="combo_pick_title">Combo buttons</string>
+    <string name="combo_pick_hint">Pick two to four buttons. The new button holds them all down together.</string>
+    <string name="combo_quick">Quick: %1$s</string>
+    <string name="combo_save">Save</string>
+    <string name="combo_pick_count">Pick two to four buttons.</string>
+    <string name="gamepad_mapping_title">Stik 1 / Stik 2 mapping</string>
+    <string name="gamepad_mapping_hint">Tap a row, then press the button on the pad. Two rows on one button make a combo: it holds both.</string>
+    <string name="gamepad_mapping_settings_hint">Remap each physical pad on its own, choose its player, and bind combos.</string>
+    <string name="gamepad_mapping_none">No pad is connected. Connect one by Bluetooth or USB and it appears here.</string>
+    <string name="gamepad_mapping_unknown">Unknown pad</string>
+    <string name="gamepad_stik">Stik %1$d</string>
+    <string name="gamepad_player">Player</string>
+    <string name="gamepad_player_auto">Auto</string>
+    <string name="gamepad_player_1">Player 1</string>
+    <string name="gamepad_player_2">Player 2</string>
+    <string name="gamepad_combo_hint">Combo: give two rows the same button, for example R1 and X on the same press.</string>
+    <string name="gamepad_unassigned">—</string>
+    <string name="gamepad_unassign">Unassign</string>
+    <string name="gamepad_press_to_bind">Press the button on the pad now, or pick from the list.</string>
+    <string name="gamepad_pick_list">Pick from list</string>
+    <string name="gamepad_analog">analog</string>
+    <string name="gamepad_revert">Revert to default</string>
+    <string name="replay_edge_wide">Replay skip assist</string>
+    <string name="replay_edge_wide_hint">Lets a tap sampled a frame late still skip a replay. Try it if replays will not skip at 30 fps with frame generation. Applies at the next start.</string>
 </resources>

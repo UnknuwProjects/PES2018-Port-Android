@@ -42,7 +42,7 @@ class GamepadInput(private val context: Context) {
             // Every pad is let go and numbered again from the new base.
             for (slot in 0 until 4) {
                 if (slots.containsValue(slot)) NativeBridge.nativePadConnected(slot, false)
-                buttons[slot] = 0; axes[slot].fill(0f); triggers[slot].fill(0)
+                clearSlot(slot)
                 push(slot)
             }
             slots.clear()
@@ -55,6 +55,65 @@ class GamepadInput(private val context: Context) {
     private val axes = Array(4) { FloatArray(4) }       // lx, ly, rx, ry
     private val triggers = Array(4) { IntArray(2) }
 
+    // Each pad's own mapping (GamepadMapping), read from the profiles file
+    // the mapping screen writes -- in the other process, so the file's
+    // modification time is what says it changed (reloadProfilesIfChanged).
+    private var profiles: Map<String, GamepadMapping.Profile> = emptyMap()
+    private var profilesMtime = -1L
+
+    /** The assignments in force per slot, resolved when the slot was taken. */
+    private val slotAssignments = Array<Map<String, String>>(4) { GamepadMapping.defaultAssignments() }
+
+    /** Physical sources held per slot: keys, the hat, and trigger axes past halfway. */
+    private val heldSources = Array(4) { HashSet<String>() }
+    private val hatSources = Array(4) { HashSet<String>() }
+    private val rawAnalog = Array(4) { IntArray(2) }
+
+    private fun clearSlot(slot: Int) {
+        buttons[slot] = 0
+        axes[slot].fill(0f)
+        triggers[slot].fill(0)
+        heldSources[slot].clear()
+        hatSources[slot].clear()
+        rawAnalog[slot].fill(0)
+    }
+
+    init {
+        profiles = GamepadMapping.loadAll(context)
+        profilesMtime = try {
+            GamepadMapping.profilesFile(context).lastModified()
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private fun profileFor(device: InputDevice): GamepadMapping.Profile? =
+        profiles[GamepadMapping.deviceKey(device.descriptor, device.name ?: "", device.vendorId, device.productId)]
+
+    /**
+     * The mapping screen may have rewritten the profiles while the match
+     * was paused behind it: when the file moved, every pad is let go and
+     * numbered again under its new mapping and player choice.
+     */
+    fun reloadProfilesIfChanged() {
+        val mtime = try {
+            GamepadMapping.profilesFile(context).lastModified()
+        } catch (_: Throwable) {
+            0L
+        }
+        if (mtime == profilesMtime) return
+        profilesMtime = mtime
+        profiles = GamepadMapping.loadAll(context)
+        for ((id, slot) in slots.toList()) {
+            NativeBridge.nativePadConnected(slot, false)
+            clearSlot(slot)
+            push(slot)
+            notePad(id, slot, "mapping changed")
+        }
+        slots.clear()
+        if (enabled) refreshDevices()
+    }
+
     fun setEnabled(value: Boolean) {
         if (enabled == value) return
         enabled = value
@@ -62,10 +121,7 @@ class GamepadInput(private val context: Context) {
         if (!value) {
             // Everything let go, or whatever was held stays held forever.
             for (slot in 0 until 4) {
-                buttons[slot] = 0
-                axes[slot].fill(0f)
-                triggers[slot][0] = 0
-                triggers[slot][1] = 0
+                clearSlot(slot)
                 push(slot)
             }
         } else {
@@ -102,14 +158,35 @@ class GamepadInput(private val context: Context) {
         // Then number only the devices that have no slot yet.
         for (device in keep) {
             if (slots.containsKey(device.id)) continue
-            val slot = (firstSlot until 4).firstOrNull { free -> !slots.containsValue(free) } ?: continue
-            slots[device.id] = slot
+            val slot = allocateSlot(device) ?: continue
             if (enabled) NativeBridge.nativePadConnected(slot, true)
             notePad(device.id, slot, null)
         }
     }
 
     fun hasAnyPad(): Boolean = slots.isNotEmpty()
+
+    /**
+     * Hands [device] a slot: its profile's chosen player when that slot is
+     * free (and not the touch pad's), else the first free slot. The slot's
+     * assignments are resolved here, from the device's own profile.
+     */
+    private fun allocateSlot(device: InputDevice): Int? {
+        val profile = profileFor(device)
+        val preferred = when (profile?.preferredPlayer ?: 0) {
+            1 -> maxOf(firstSlot, 0)
+            2 -> maxOf(firstSlot, 1)
+            else -> -1
+        }
+        val slot = when {
+            preferred in firstSlot until 4 && !slots.containsValue(preferred) -> preferred
+            else -> (firstSlot until 4).firstOrNull { free -> !slots.containsValue(free) } ?: return null
+        }
+        slots[device.id] = slot
+        slotAssignments[slot] = GamepadMapping.resolveAssignments(profile)
+        clearSlot(slot)
+        return slot
+    }
 
     private fun isPad(device: InputDevice): Boolean {
         if (device.isVirtual) return false
@@ -137,10 +214,7 @@ class GamepadInput(private val context: Context) {
     /** Lets go of one device's slot, along with whatever it was holding. */
     private fun releaseSlot(id: Int, why: String) {
         val slot = slots.remove(id) ?: return
-        buttons[slot] = 0
-        axes[slot].fill(0f)
-        triggers[slot][0] = 0
-        triggers[slot][1] = 0
+        clearSlot(slot)
         NativeBridge.nativePadConnected(slot, false)
         notePad(id, slot, why)
     }
@@ -177,8 +251,8 @@ class GamepadInput(private val context: Context) {
             if (isCandidate(held, external)) continue
             releaseSlot(id, if (held == null) "gone" else "internal, external pad present")
         }
-        val slot = (firstSlot until 4).firstOrNull { free -> !slots.containsValue(free) } ?: return -1
-        slots[deviceId] = slot
+        val device = InputDevice.getDevice(deviceId) ?: return -1
+        val slot = allocateSlot(device) ?: return -1
         NativeBridge.nativePadConnected(slot, true)
         notePad(deviceId, slot, null)
         return slot
@@ -193,17 +267,17 @@ class GamepadInput(private val context: Context) {
         val fromPad = source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
             source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         if (!fromPad) return false
-        val bit = bitFor(event.keyCode)
-        if (bit == 0) return false
+        val boundSource = GamepadMapping.sourceForKey(event.keyCode) ?: return false
         val slot = slotFor(event.deviceId)
         // A device with no slot has no buttons to index; it is consumed all the
         // same, so nothing else treats it as a key press.
         if (slot < 0) return true
         when (event.action) {
-            KeyEvent.ACTION_DOWN -> buttons[slot] = buttons[slot] or bit
-            KeyEvent.ACTION_UP -> buttons[slot] = buttons[slot] and bit.inv()
+            KeyEvent.ACTION_DOWN -> heldSources[slot].add(boundSource)
+            KeyEvent.ACTION_UP -> heldSources[slot].remove(boundSource)
             else -> return false
         }
+        recompute(slot)
         push(slot)
         return true
     }
@@ -235,20 +309,21 @@ class GamepadInput(private val context: Context) {
             ?: event.getAxisValue(MotionEvent.AXIS_BRAKE)
         val rt = event.getAxisValue(MotionEvent.AXIS_RTRIGGER).takeIf { it > 0f }
             ?: event.getAxisValue(MotionEvent.AXIS_GAS)
-        triggers[slot][0] = (lt.coerceIn(0f, 1f) * 255f).toInt()
-        triggers[slot][1] = (rt.coerceIn(0f, 1f) * 255f).toInt()
+        rawAnalog[slot][0] = (lt.coerceIn(0f, 1f) * 255f).toInt()
+        rawAnalog[slot][1] = (rt.coerceIn(0f, 1f) * 255f).toInt()
 
-        // Some pads report the d-pad as a hat rather than as keys.
+        // Some pads report the d-pad as a hat rather than as keys. The hat
+        // drives the same sources the d-pad keys do, so a remapped
+        // direction follows whichever way the pad reports it.
         val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        var bits = buttons[slot] and
-            (NativeBridge.UP or NativeBridge.DOWN or NativeBridge.LEFT or NativeBridge.RIGHT).inv()
-        if (hatX < -0.5f) bits = bits or NativeBridge.LEFT
-        if (hatX > 0.5f) bits = bits or NativeBridge.RIGHT
-        if (hatY < -0.5f) bits = bits or NativeBridge.UP
-        if (hatY > 0.5f) bits = bits or NativeBridge.DOWN
-        buttons[slot] = bits
+        hatSources[slot].clear()
+        if (hatX < -0.5f) hatSources[slot].add("left")
+        if (hatX > 0.5f) hatSources[slot].add("right")
+        if (hatY < -0.5f) hatSources[slot].add("up")
+        if (hatY > 0.5f) hatSources[slot].add("down")
 
+        recompute(slot)
         push(slot)
         return true
     }
@@ -282,21 +357,23 @@ class GamepadInput(private val context: Context) {
         )
     }
 
-    private fun bitFor(keyCode: Int): Int = when (keyCode) {
-        KeyEvent.KEYCODE_BUTTON_A -> NativeBridge.A
-        KeyEvent.KEYCODE_BUTTON_B -> NativeBridge.B
-        KeyEvent.KEYCODE_BUTTON_X -> NativeBridge.X
-        KeyEvent.KEYCODE_BUTTON_Y -> NativeBridge.Y
-        KeyEvent.KEYCODE_BUTTON_L1 -> NativeBridge.LB
-        KeyEvent.KEYCODE_BUTTON_R1 -> NativeBridge.RB
-        KeyEvent.KEYCODE_BUTTON_THUMBL -> NativeBridge.L3
-        KeyEvent.KEYCODE_BUTTON_THUMBR -> NativeBridge.R3
-        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> NativeBridge.START
-        KeyEvent.KEYCODE_BUTTON_SELECT -> NativeBridge.BACK
-        KeyEvent.KEYCODE_DPAD_UP -> NativeBridge.UP
-        KeyEvent.KEYCODE_DPAD_DOWN -> NativeBridge.DOWN
-        KeyEvent.KEYCODE_DPAD_LEFT -> NativeBridge.LEFT
-        KeyEvent.KEYCODE_DPAD_RIGHT -> NativeBridge.RIGHT
-        else -> 0
+    /**
+     * The guest state from what is physically held, through this slot's
+     * mapping. Recomputed whole on every change, so a combo (two guest
+     * rows on one source) and overlapping holds need no bookkeeping.
+     * A trigger axis past halfway also counts as held, for rows bound to
+     * it that are not the trigger itself.
+     */
+    private fun recompute(slot: Int) {
+        val held = HashSet(heldSources[slot])
+        held.addAll(hatSources[slot])
+        if (rawAnalog[slot][0] > 127) held.add("lt_axis")
+        if (rawAnalog[slot][1] > 127) held.add("rt_axis")
+        val state = GamepadMapping.stateFor(
+            slotAssignments[slot], held, rawAnalog[slot][0], rawAnalog[slot][1],
+        )
+        buttons[slot] = state.buttons
+        triggers[slot][0] = state.leftTrigger
+        triggers[slot][1] = state.rightTrigger
     }
 }

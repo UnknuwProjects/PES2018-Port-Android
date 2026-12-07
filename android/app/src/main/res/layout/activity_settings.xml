@@ -598,6 +598,32 @@
                         android:layout_height="wrap_content"
                         android:text="@string/arrange_controls_hint" />
 
+                    <Button
+                        android:id="@+id/gamepad_mapping"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/gamepad_mapping_title" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/gamepad_mapping_settings_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/replay_edge_wide"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/replay_edge_wide" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/replay_edge_wide_hint" />
+
                 </LinearLayout>
 
                 <TextView

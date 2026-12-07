@@ -762,6 +762,8 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             if (prefs.widescreen) String.format(Locale.US, "%.4f", screenAspect()) else "",
         )
         NativeBridge.nativeSetOption("PES17_FILL_SCREEN", if (prefs.fillScreen) "1" else "")
+        // The replay-skip assist (Settings > Controls), off unless asked for.
+        NativeBridge.nativeSetOption("PES17_REPLAY_EDGE_WIDE", if (prefs.replayEdgeWide) "1" else "")
         NativeBridge.nativeSetOption("PES17_NO_SHADOW", if (prefs.lowMemory) "1" else "")
         // Full synchronous precompile at boot when the player asked for it in
         // Settings; otherwise the tiered instant-boot budget + background warmup.
@@ -906,6 +908,12 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         startActivity(Intent(this, DriverActivity::class.java))
     }
 
+    override fun panelOpenGamepadMapping() {
+        // The panel stays open behind the mapping screen; onResume reads
+        // the profiles back and renumbers the pads under them.
+        startActivity(Intent(this, GamepadMappingActivity::class.java))
+    }
+
     /** A physical pad took over: the touch pad is out of the way until the screen is touched. */
     private var touchHiddenByPad = false
 
@@ -1039,6 +1047,9 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeRestoreMemory()
         pads.firstSlot = if (prefs.padAsPlayer2 && prefs.developerTools) 1 else 0
         pads.setEnabled(prefs.gamepadEnabled)
+        // The mapping screen (another process) may have rewritten the pad
+        // profiles meanwhile; a changed file renumbers under the new mapping.
+        pads.reloadProfilesIfChanged()
         pads.refreshDevices()
         // The pad may have been arranged in Settings meanwhile (ControlsEditorActivity,
         // another process): this run saved its own copy on the way out, so read it back.

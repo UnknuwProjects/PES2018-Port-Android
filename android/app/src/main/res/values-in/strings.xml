@@ -604,4 +604,35 @@
     <string name="about_third_party">Marka GitHub: Octicons, lisensi MIT.</string>
     <string name="about_octicons_license">GitHub mark (Octicons) — MIT License.\n\nCopyright (c) GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
     <string name="about_row">Tentang PES 2018 recomp</string>
+
+    <!-- Tombol combo sentuh, mapping stik, bantuan skip replay -->
+    <string name="combo_add">Tambah kombinasi</string>
+    <string name="combo_edit">Ubah kombinasi</string>
+    <string name="combo_delete">Hapus</string>
+    <string name="combo_delete_explained">Hapus tombol kombinasi %1$s dari pad?</string>
+    <string name="combo_full">Pad sudah punya %1$d tombol kombinasi. Hapus satu dulu.</string>
+    <string name="combo_pick_title">Tombol kombinasi</string>
+    <string name="combo_pick_hint">Pilih dua sampai empat tombol. Tombol baru menekan semuanya bersamaan.</string>
+    <string name="combo_quick">Cepat: %1$s</string>
+    <string name="combo_save">Simpan</string>
+    <string name="combo_pick_count">Pilih dua sampai empat tombol.</string>
+    <string name="gamepad_mapping_title">Mapping Stik 1 / Stik 2</string>
+    <string name="gamepad_mapping_hint">Ketuk baris, lalu tekan tombol di stik. Dua baris pada satu tombol menjadi kombinasi: keduanya ditekan bersamaan.</string>
+    <string name="gamepad_mapping_settings_hint">Atur tiap stik fisik sendiri-sendiri, pilih pemainnya, dan buat kombinasi.</string>
+    <string name="gamepad_mapping_none">Tidak ada stik terhubung. Hubungkan lewat Bluetooth atau USB dan stik akan muncul di sini.</string>
+    <string name="gamepad_mapping_unknown">Stik tidak dikenal</string>
+    <string name="gamepad_stik">Stik %1$d</string>
+    <string name="gamepad_player">Pemain</string>
+    <string name="gamepad_player_auto">Otomatis</string>
+    <string name="gamepad_player_1">Pemain 1</string>
+    <string name="gamepad_player_2">Pemain 2</string>
+    <string name="gamepad_combo_hint">Kombinasi: beri dua baris tombol yang sama, misalnya R1 dan X pada tekanan yang sama.</string>
+    <string name="gamepad_unassigned">—</string>
+    <string name="gamepad_unassign">Lepaskan</string>
+    <string name="gamepad_press_to_bind">Tekan tombol di stik sekarang, atau pilih dari daftar.</string>
+    <string name="gamepad_pick_list">Pilih dari daftar</string>
+    <string name="gamepad_analog">analog</string>
+    <string name="gamepad_revert">Kembali ke bawaan</string>
+    <string name="replay_edge_wide">Bantuan skip replay</string>
+    <string name="replay_edge_wide_hint">Membuat ketukan yang terbaca terlambat satu frame tetap bisa melewati replay. Coba ini jika replay tidak bisa di-skip pada 30 fps dengan frame generation. Berlaku pada start berikutnya.</string>
 </resources>

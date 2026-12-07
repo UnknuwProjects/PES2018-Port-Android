@@ -70,6 +70,9 @@ class PausePanel(
 
         /** Open the launcher's driver screen; the panel stays open and paused behind it. */
         fun panelOpenDriver()
+
+        /** Open the Stik 1 / Stik 2 mapping screen; the panel stays open and paused behind it. */
+        fun panelOpenGamepadMapping()
     }
 
     private companion object {
@@ -389,6 +392,7 @@ class PausePanel(
         macro.setOnClickListener { host.panelMacroPressed() }
 
         panel.findViewById<Button>(R.id.panel_driver_open).setOnClickListener { host.panelOpenDriver() }
+        panel.findViewById<Button>(R.id.panel_gamepad_mapping).setOnClickListener { host.panelOpenGamepadMapping() }
     }
 
     /** Live widgets read the stored values again each time the panel opens. */

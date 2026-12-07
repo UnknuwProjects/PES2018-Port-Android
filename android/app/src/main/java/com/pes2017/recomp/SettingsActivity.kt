@@ -148,6 +148,10 @@ class SettingsActivity : LocalizedActivity() {
         findViewById<Button>(R.id.arrange_controls).setOnClickListener {
             startActivity(Intent(this, ControlsEditorActivity::class.java))
         }
+        findViewById<Button>(R.id.gamepad_mapping).setOnClickListener {
+            startActivity(Intent(this, GamepadMappingActivity::class.java))
+        }
+        switch(R.id.replay_edge_wide, prefs.replayEdgeWide) { prefs.replayEdgeWide = it }
         switch(R.id.audio, prefs.audioEnabled) { prefs.audioEnabled = it }
 
         // ---- advanced: rendering, memory, testing ----

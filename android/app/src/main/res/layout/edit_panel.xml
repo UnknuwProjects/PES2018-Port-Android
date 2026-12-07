@@ -88,6 +88,24 @@
             android:textSize="12sp"
             android:text="@string/snap" />
 
+        <Button
+            android:id="@+id/edit_combo"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:text="@string/combo_edit"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/edit_delete_combo"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="@string/combo_delete"
+            android:visibility="gone" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"

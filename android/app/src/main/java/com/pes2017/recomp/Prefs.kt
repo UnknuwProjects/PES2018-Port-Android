@@ -286,6 +286,18 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_PAD_P2, false)
         set(value) = store.edit().putBoolean(KEY_PAD_P2, value).apply()
 
+    /**
+     * Widen the guest's press-edge test by one history slot
+     * (PES17_REPLAY_EDGE_WIDE), so a tap the flow script samples a frame
+     * late still counts -- the replay-skip assist. Off by default: it is
+     * prepared for the case the 30 fps + frame generation pacing is what
+     * starves the edge, and only earns its place if that test says so.
+     * Read at the next start.
+     */
+    var replayEdgeWide: Boolean
+        get() = store.getBoolean(KEY_REPLAY_EDGE_WIDE, false)
+        set(value) = store.edit().putBoolean(KEY_REPLAY_EDGE_WIDE, value).apply()
+
     var vibration: Boolean
         get() = store.getBoolean(KEY_VIBRATION, true)
         set(value) = store.edit().putBoolean(KEY_VIBRATION, value).apply()
@@ -451,6 +463,7 @@ class Prefs(context: Context) {
         private const val KEY_TOUCH = "touchControls"
         private const val KEY_GAMEPAD = "gamepad"
         private const val KEY_PAD_P2 = "padAsPlayer2"
+        private const val KEY_REPLAY_EDGE_WIDE = "replayEdgeWide"
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_BUTTON_STYLE = "buttonStyle"
         private const val STYLE_PLAYSTATION = "playstation"

@@ -35,7 +35,7 @@ class ControlEditPanel(
     private val visible: SwitchCompat = view.findViewById(R.id.edit_visible)
     private val toggle: SwitchCompat = view.findViewById(R.id.edit_toggle)
     private val snap: SwitchCompat = view.findViewById(R.id.edit_snap)
-    /** What is left of the editor while nothing is selected: a hint and the way out. */
+    /** What is left of the editor while nothing is selected: a hint, the combo adder, and the way out. */
     private val idle: View = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -47,7 +47,18 @@ class ControlEditPanel(
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 12f
         })
+        addView(Button(activity).apply {
+            setText(R.string.combo_add)
+            textSize = 12f
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener { addCombo() }
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = (10 * dp).roundToInt() })
     }
+    private val editCombo: Button = view.findViewById(R.id.edit_combo)
+    private val deleteCombo: Button = view.findViewById(R.id.edit_delete_combo)
     private val resetOne: Button = view.findViewById(R.id.edit_reset_one)
 
     /** Reset this / Reset all / Done: top right, on screen for the whole edit. */
@@ -136,6 +147,100 @@ class ControlEditPanel(
                 .show()
         }
         actions.findViewById<Button>(R.id.edit_done).setOnClickListener { onDone() }
+        editCombo.setOnClickListener {
+            val element = current ?: return@setOnClickListener
+            pickCombo(element.value) { value ->
+                if (overlay.layout.updateCombo(element, value)) {
+                    overlay.refresh()
+                    show(element)
+                    save()
+                }
+            }
+        }
+        deleteCombo.setOnClickListener {
+            val element = current ?: return@setOnClickListener
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.combo_delete)
+                .setMessage(
+                    activity.getString(
+                        R.string.combo_delete_explained,
+                        ControlLayout.labelFor(element, overlay.playStation),
+                    ),
+                )
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.combo_delete) { _, _ ->
+                    if (overlay.layout.removeCombo(element)) {
+                        overlay.select(null)
+                        overlay.refresh()
+                        save()
+                    }
+                }
+                .show()
+        }
+    }
+
+    /** A new combo button, picked from the pad's buttons and dropped in clear of the rest. */
+    private fun addCombo() {
+        if (overlay.layout.combos().size >= ControlLayout.MAX_COMBOS) {
+            android.widget.Toast.makeText(
+                activity,
+                activity.getString(R.string.combo_full, ControlLayout.MAX_COMBOS),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        pickCombo(PadButtons.QUICK_COMBO) { value ->
+            val element = overlay.layout.addCombo(value) ?: return@pickCombo
+            overlay.select(element)
+            overlay.refresh()
+            save()
+        }
+    }
+
+    /**
+     * Pick two to four buttons for a combo. The names follow the pad model
+     * on show; the neutral button is the quick pick (sprint + pressure),
+     * and saving with the wrong count says so instead of closing.
+     */
+    private fun pickCombo(initial: Int, onPicked: (Int) -> Unit) {
+        val choices = PadButtons.comboChoices
+        val names = choices.map { it.name(overlay.playStation) }.toTypedArray()
+        val checked = BooleanArray(choices.size) { initial and choices[it].value != 0 }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(R.string.combo_pick_title)
+            .setMessage(R.string.combo_pick_hint)
+            .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(
+                activity.getString(
+                    R.string.combo_quick,
+                    PadButtons.labelFor(PadButtons.QUICK_COMBO, overlay.playStation),
+                ),
+                null,
+            )
+            .setPositiveButton(R.string.combo_save, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                for (i in choices.indices) {
+                    checked[i] = PadButtons.QUICK_COMBO and choices[i].value != 0
+                    dialog.listView.setItemChecked(i, checked[i])
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                var value = 0
+                for (i in choices.indices) if (checked[i]) value = value or choices[i].value
+                if (!PadButtons.isComboValue(value)) {
+                    android.widget.Toast.makeText(
+                        activity, R.string.combo_pick_count, android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                onPicked(value)
+            }
+        }
+        dialog.show()
     }
 
     private fun save() = overlay.layout.save(activity)
@@ -180,7 +285,11 @@ class ControlEditPanel(
         // Only a selected control has anything to adjust; until then the strip stays out of the way.
         view.visibility = if (element == null) View.GONE else View.VISIBLE
         idle.visibility = if (element == null) View.VISIBLE else View.GONE
-        resetOne.isEnabled = element != null
+        // A combo has no default place to reset to; it has its own edit and delete.
+        val combo = element != null && ControlLayout.isCombo(element)
+        resetOne.isEnabled = element != null && !combo
+        editCombo.visibility = if (combo) View.VISIBLE else View.GONE
+        deleteCombo.visibility = if (combo) View.VISIBLE else View.GONE
         val wantTop = element != null && element.yFrac > 0.55f
         if (attached && wantTop != atTop) {
             view.layoutParams = params(wantTop)
