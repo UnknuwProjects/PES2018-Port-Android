@@ -574,10 +574,10 @@ namespace
     // at the frame's own proportions, centred, the rest black. Nothing is
     // squashed, and the window can be any shape at all. Under PES17_ASPECT the
     // title's cameras were made for that shape (main.cpp's Widen), so the frame
-    // is shown at it rather than at its own 16:9. Under PES17_FILL_SCREEN the
-    // frame is stretched over the whole window instead: the only way to fill
-    // a screen narrower than the frame, at the price of its proportions. The
-    // arithmetic is present_fit.h's, where the checks can reach it.
+    // is shown at it rather than at its own 16:9, wider or narrower alike.
+    // Under PES17_FILL_SCREEN the frame is stretched over the whole window
+    // instead, at the price of its proportions. The arithmetic is
+    // present_fit.h's, where the checks can reach it.
     void Letterbox(uint32_t frameWidth, uint32_t frameHeight, VkOffset3D& from, VkOffset3D& to)
     {
         static const double aspect = env::Real("PES17_ASPECT");

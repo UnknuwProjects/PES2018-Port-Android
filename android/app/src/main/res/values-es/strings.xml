@@ -339,9 +339,9 @@
     <string name="frame_gen">Generación de fotogramas (30 a 60)</string>
     <string name="frame_gen_hint">El juego dibuja 30 fotogramas por segundo y un fotograma generado entre cada dos rellena los huecos, así que la pantalla de 60 Hz se mantiene fluida con cerca de la mitad de trabajo y calor. El movimiento rápido puede verse suave. Fija el límite de 30 fps mientras está activo.</string>
     <string name="fsr_sharp">Nitidez: %1$.1f</string>
-    <string name="widescreen">Cámara panorámica (móviles anchos)</string>
+    <string name="widescreen">Cámara según la pantalla (móviles anchos, tabletas)</string>
     <string name="fill_screen">Estirar para llenar (pantallas estrechas)</string>
-    <string name="fill_screen_hint">Estira el juego sobre toda la pantalla en una pantalla más estrecha que 16:9, como una tableta, en lugar de mostrar bandas negras arriba y abajo. La imagen se deforma. Surte efecto en el próximo arranque.</string>
+    <string name="fill_screen_hint">Estira el juego sobre toda la pantalla en una pantalla más estrecha que 16:9, como una tableta, en lugar de mostrar bandas negras arriba y abajo. La imagen se deforma; la cámara según la pantalla llena una tableta sin deformarla. Surte efecto en el próximo arranque.</string>
     <string name="section_game_text">Texto del juego</string>
     <string name="section_language">Idioma</string>
     <string name="language_system">Predeterminado del sistema</string>
@@ -352,7 +352,7 @@
     <string name="game_text_follows">Los menús y mensajes propios del juego siguen el idioma de la aplicación: el indonesio trae su traducción incluida; cualquier otra opción juega en el inglés propio del juego. La aplicación guarda los archivos traducidos en la carpeta mods junto al juego, y el juego los lee desde ahí; los archivos que pongas tú en esa carpeta nunca se tocan.</string>
     <string name="game_text_state_id">Ahora mismo el texto del juego está en indonesio.</string>
     <string name="game_text_state_other">Ahora mismo el texto del juego está en su inglés propio.</string>
-    <string name="widescreen_hint">Ensancha la cámara del juego a la forma del teléfono y llena toda la pantalla en lugar de mostrar bandas negras a los lados. Los menús y el marcador se estiran hacia los lados. Surte efecto en el próximo arranque.</string>
+    <string name="widescreen_hint">Ajusta la cámara del juego a la forma de la pantalla y llena toda la pantalla en lugar de mostrar bandas negras: vista más ancha en móviles anchos, más alta en tabletas. Los menús y el marcador se estiran a la forma de la pantalla. Surte efecto en el próximo arranque.</string>
     <string name="fps_limit">Límite de fotogramas: %1$d FPS</string>
     <string name="fps_limit_off">Límite de fotogramas: desactivado (60 FPS)</string>
     <string name="fps_limit_hint">Saca el partido del ritmo de 60 Hz y lo limita a esta cantidad de fotogramas por segundo. Más bajo es más fresco y dura más. En una pantalla de 60 Hz, 30 da el movimiento más uniforme; de 35 a 55 puede temblar.</string>

@@ -140,17 +140,18 @@ class Prefs(context: Context) {
         set(value) = store.edit().putFloat(KEY_FSR_SHARP, value.coerceIn(0f, 2f)).apply()
 
     /**
-     * Fill a screen wider than 16:9 (PES17_ASPECT): the game's cameras are widened to the
-     * screen's shape and the frame is stretched to it, instead of black bars at the sides.
+     * Fill a screen of another shape than 16:9 (PES17_ASPECT): the game's cameras are
+     * composed for the screen's shape and the frame is fitted at it, instead of black
+     * bars -- a wider view on a wide phone, a narrower one on a tablet.
      */
     var widescreen: Boolean
         get() = store.getBoolean(KEY_WIDESCREEN, true)
         set(value) = store.edit().putBoolean(KEY_WIDESCREEN, value).apply()
 
     /**
-     * Stretch the frame over the whole screen (PES17_FILL_SCREEN) on a screen narrower
-     * than 16:9, where widescreen cannot help: no black bars above and below, but the
-     * picture is stretched to the screen's shape.
+     * Stretch the frame over the whole screen (PES17_FILL_SCREEN): no black bars, but
+     * the picture is stretched to the screen's shape. The screen-shape camera above
+     * fills a tablet without deforming the picture; this is the blunt alternative.
      */
     var fillScreen: Boolean
         get() = store.getBoolean(KEY_FILL_SCREEN, false)

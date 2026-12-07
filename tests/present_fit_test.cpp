@@ -2,8 +2,9 @@
 // present_fit.h, the presenter's Letterbox). Pure arithmetic, checked here
 // over the shapes the reports came from: a frame fitted at its own 16:9
 // leaves bars on anything narrower, PES17_FILL_SCREEN stretches it over the
-// whole window instead, and PES17_ASPECT keeps filling a wider screen
-// exactly, as it did before the fit had a second mode.
+// whole window instead, and PES17_ASPECT fills a screen of another shape
+// exactly -- wider on a wide phone, narrower on a tablet, where the cameras
+// were composed for that shape instead (main.cpp's Widen).
 #include "gpu/vulkan/present_fit.h"
 
 #include <cstdio>
@@ -66,7 +67,21 @@ namespace
         Case(2400, 1080, 2400.0 / 1080.0, false, { 0, 0, 2400, 1080 }, "widened frame fills 20:9");
         // An aspect past the switch's range is not one: the fit is the plain one.
         Case(2400, 1080, 3.5, false, { 240, 0, 2160, 1080 }, "an aspect over 3 is ignored");
-        Case(1600, 1200, 1.5, false, { 0, 150, 1600, 1050 }, "an aspect under 16:9 is ignored");
+        Case(2400, 1080, 1.78, false, { 240, 0, 2160, 1080 }, "an aspect at 16:9 is ignored");
+    }
+
+    void Narrowed()
+    {
+        // Tablets: under PES17_ASPECT the cameras were composed for the
+        // narrower shape, so the frame fills it exactly -- no letterbox,
+        // and no stretch either (the fit is at the screen's own aspect).
+        Case(2048, 1536, 4.0 / 3.0, false, { 0, 0, 2048, 1536 }, "narrowed frame fills 4:3");
+        Case(2560, 1600, 1.6, false, { 0, 0, 2560, 1600 }, "narrowed frame fills 16:10");
+        Case(1920, 1200, 1.6, false, { 0, 0, 1920, 1200 }, "narrowed frame fills 1920x1200");
+        // An aspect that is not the window's still fits centred, bars and all.
+        Case(1600, 1200, 1.5, false, { 0, 67, 1600, 1133 }, "3:2 frame centred in 4:3");
+        // Below the switch's range the fit is the plain letterbox again.
+        Case(1600, 1200, 1.1, false, { 0, 150, 1600, 1050 }, "an aspect under 1.2 is ignored");
     }
 }
 
@@ -75,6 +90,7 @@ int main()
     Fitted();
     Filled();
     Widened();
+    Narrowed();
     std::printf("present-fit: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

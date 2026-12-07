@@ -136,15 +136,26 @@ namespace
         return true;
     }
 
-    // PES17_ASPECT=<width/height> of a screen wider than 16:9: the title's
-    // own aspect constants are given that value, so the title composes its
-    // cameras -- and everything else that reads the aspect -- for the
-    // screen's shape inside its 1280x720 frame. The presenter shows the
-    // frame at its own proportions; nothing is stretched on the way out.
+    // PES17_ASPECT=<width/height> of a screen of another shape than 16:9:
+    // the title's own aspect constants are given that value, so the title
+    // composes its cameras -- and everything else that reads the aspect --
+    // for the screen's shape inside its 1280x720 frame. Wider than 16:9
+    // (a wide phone) the view widens; narrower (a 4:3 or 16:10 tablet) it
+    // narrows to the screen's shape instead of letterboxing or stretching.
+    // The presenter fits the frame at the same aspect (present_fit.h,
+    // whose accepted range is this one), so the pair cancels and the 3D
+    // picture keeps its proportions either way; only the 16:9-authored
+    // HUD takes the presenter's relative stretch, wide on a phone, narrow
+    // on a tablet. Whether the title keeps its authored vertical FOV at
+    // the new aspect (Hor+/Vert+) or derives it from the aspect (Vert-)
+    // is still open; if a VFOV-restore hook proves necessary it belongs
+    // in one place for both directions, not in this patch.
     void Widen()
     {
         const double aspect = env::Real("PES17_ASPECT");
-        if (aspect <= 16.0 / 9.0 + 0.01 || aspect > 3.0) return;
+        if (aspect < 1.2 || aspect > 3.0 ||
+            (aspect <= 16.0 / 9.0 + 0.01 && aspect >= 16.0 / 9.0 - 0.01))
+            return;
         const float value = float(aspect);
         uint32_t bits;
         std::memcpy(&bits, &value, 4);
