@@ -131,6 +131,18 @@ namespace
             bool everUploaded = false;
         } overlay;
 
+        // A single black texel, stretched over the bars after the picture
+        // lands (DrawPicture): the whole-image clear alone does not hold
+        // the tile column just right of the picture on the Mali system
+        // driver, which writes stale contents back over it.
+        struct Black
+        {
+            VkImage image = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            VkFormat format = VK_FORMAT_UNDEFINED;
+            bool ready = false;          // cleared and in TRANSFER_SRC layout
+        } black;
+
         std::thread worker;
         std::atomic<bool> running{ false };
         std::atomic<bool> ready{ false };
@@ -869,6 +881,79 @@ namespace
                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     }
 
+    void DestroyBlack()
+    {
+        auto& b = g.black;
+        if (b.image) vkDestroyImage(g.device, b.image, nullptr);
+        if (b.memory) vkFreeMemory(g.device, b.memory, nullptr);
+        b = Presenter::Black{};
+    }
+
+    // The black texel, made and cleared on first use. The clear is recorded
+    // into `frame`'s commands ahead of the bar blits that read it.
+    bool EnsureBlack(Frame& frame)
+    {
+        auto& b = g.black;
+        if (b.image && b.format != g.swapchainFormat)
+        {
+            // The swapchain changed format under it; the other frame may
+            // still be reading the old texel, and this is a resize, not a
+            // per-frame path.
+            vkDeviceWaitIdle(g.device);
+            DestroyBlack();
+        }
+        if (!b.image)
+        {
+            VkImageCreateInfo image{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+            image.imageType = VK_IMAGE_TYPE_2D;
+            image.format = g.swapchainFormat;
+            image.extent = { 1, 1, 1 };
+            image.mipLevels = 1;
+            image.arrayLayers = 1;
+            image.samples = VK_SAMPLE_COUNT_1_BIT;
+            image.tiling = VK_IMAGE_TILING_OPTIMAL;
+            image.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            if (!Check(vkCreateImage(g.device, &image, nullptr, &b.image), "the black texel"))
+                return false;
+            VkMemoryRequirements needs{};
+            vkGetImageMemoryRequirements(g.device, b.image, &needs);
+            VkPhysicalDeviceMemoryProperties memory{};
+            vkGetPhysicalDeviceMemoryProperties(g.physical, &memory);
+            VkMemoryAllocateInfo allocate{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+            allocate.allocationSize = needs.size;
+            allocate.memoryTypeIndex = vk::util::FindMemory(memory, needs.memoryTypeBits,
+                                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            if (allocate.memoryTypeIndex == UINT32_MAX ||
+                !Check(vkAllocateMemory(g.device, &allocate, nullptr, &b.memory), "the black texel's memory") ||
+                !Check(vkBindImageMemory(g.device, b.image, b.memory, 0), "the black texel's memory"))
+            {
+                DestroyBlack();
+                return false;
+            }
+            b.format = g.swapchainFormat;
+            b.ready = false;
+        }
+        if (!b.ready)
+        {
+            vk::util::Barrier(frame.commands, b.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkClearColorValue black{};
+            black.float32[3] = 1.0f;
+            VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(frame.commands, b.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 &black, 1, &range);
+            vk::util::Barrier(frame.commands, b.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            b.ready = true;
+        }
+        return true;
+    }
+
     // A picture of `width` x `height` in TRANSFER_SRC layout, scaled to the window at its own
     // proportions, into swapchain image `image` (TRANSFER_DST).
     void DrawPicture(Frame& frame, VkImage image, VkImage picture, uint32_t width, uint32_t height)
@@ -911,6 +996,44 @@ namespace
         else
             vkCmdBlitImage(frame.commands, picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                            image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+        // The bars right of and below the picture are painted black again,
+        // over the blit. The clear above should already have done it, but
+        // on the Mali system driver the blit's tile writeback spills stale
+        // contents into the first tile column past the picture's right
+        // edge -- a 16-pixel strip of garbled blocks in the black bar,
+        // seen with widescreen off on a 2400x1080 phone (picture ending
+        // at x=2160, garbage at 2160..2175). The left and top bars stay
+        // clean, and a picture that fills the window has no bars to
+        // repaint, so widescreen-on and fill-screen presents are
+        // untouched. The repaint blits end at the window's edge, where
+        // any tile rounding of their own is clipped away.
+        const int32_t right = blit.dstOffsets[1].x, bottom = blit.dstOffsets[1].y;
+        if ((right < int32_t(g.extent.width) || bottom < int32_t(g.extent.height)) && EnsureBlack(frame))
+        {
+            vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkImageBlit bar{};
+            bar.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            bar.srcOffsets[1] = { 1, 1, 1 };
+            bar.dstSubresource = bar.srcSubresource;
+            if (right < int32_t(g.extent.width))
+            {
+                bar.dstOffsets[0] = { right, 0, 0 };
+                bar.dstOffsets[1] = { int32_t(g.extent.width), int32_t(g.extent.height), 1 };
+                vkCmdBlitImage(frame.commands, g.black.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bar, VK_FILTER_NEAREST);
+            }
+            if (bottom < int32_t(g.extent.height))
+            {
+                bar.dstOffsets[0] = { 0, bottom, 0 };
+                bar.dstOffsets[1] = { int32_t(g.extent.width), int32_t(g.extent.height), 1 };
+                vkCmdBlitImage(frame.commands, g.black.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bar, VK_FILTER_NEAREST);
+            }
+        }
     }
 
     // Ends `frame`'s commands, submits them, lets the renderer have frame `taken` back (0 for none)
@@ -1078,6 +1201,7 @@ namespace
         {
             vkDeviceWaitIdle(g.device);
             DestroyOverlay();
+            DestroyBlack();
             vk::upscale::Destroy(g.device);
             vk::framegen::Destroy(g.device);
             for (auto& frame : g.frames)
