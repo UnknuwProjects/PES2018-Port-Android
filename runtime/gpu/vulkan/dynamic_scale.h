@@ -52,8 +52,15 @@ namespace vk::dynscale
         // the next step's predicted cost still inside it: the band between the two
         // is where nothing moves, which is what keeps it from hunting.
         static constexpr double kEmaAlpha = 0.08;
-        static constexpr int kOverFrames = 12;       // EMA over budget, in a row, to step down
-        static constexpr int kDownCooldown = 60;     // frames ignored after any step
+        // Gentler than the first cut, which crashed 100% to the 50% floor in
+        // about seven seconds on device (three-sixteenth steps every 60
+        // frames): a step down now needs the average over budget for a
+        // sustained run, moves one sixteenth, and then waits three times as
+        // long before the next. Reaching the floor takes the better part of
+        // a minute of sustained overrun, and the picture stops pumping.
+        static constexpr int kOverFrames = 45;       // EMA over budget, in a row, to step down
+        static constexpr int kDownCooldown = 180;    // frames ignored after any step
+        static constexpr int kDownStep = 1;          // sixteenths per step down
         static constexpr int kUpFrames = 240;        // calm frames before a step up
         static constexpr int kProbeFrames = 900;     // calm frames before probing above the learned floor
         static constexpr int kLearnFrames = 60;      // fitting frames that teach the learned floor
@@ -277,7 +284,7 @@ namespace vk::dynscale
                 over_ = 0;
                 int target = current_;
                 while (target > floor_ && Cost(ema_, target, current_) > budget_ * 0.92) target--;
-                target = std::clamp(target, std::max(floor_, current_ - 3), current_ - 1);
+                target = std::clamp(target, std::max(floor_, current_ - kDownStep), current_ - 1);
                 Move(target);
                 gpuDroveDown_ = true;
                 return true;

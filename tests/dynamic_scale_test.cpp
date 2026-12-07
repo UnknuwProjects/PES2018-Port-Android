@@ -216,12 +216,24 @@ namespace
         Feed(spike, 8.0, 200);
         Check(spike.Current() == 12, "gpu-ms: a brief spike moves nothing");
 
-        // Sustained overrun steps down, at most three sixteenths, then pauses.
+        // Sustained overrun steps down one sixteenth, then pauses. The
+        // first cut took three sixteenths every 60 frames and crashed
+        // 100% to the floor in seconds on device; one sixteenth after a
+        // sustained run, with a long cooldown, is the gentle version.
         Controller c = Gpu();
         int frames = 0;
         while (c.Current() == 12 && frames < 500) { c.Note(20.0); frames++; }
-        Check(c.Current() < 12 && c.Current() >= 9, "gpu-ms: a sustained overrun steps down");
-        Check(frames < Controller::kWindow, "gpu-ms: it answers before a window would");
+        Check(c.Current() == 11, "gpu-ms: a sustained overrun steps down one sixteenth");
+        Check(frames >= Controller::kOverFrames, "gpu-ms: the overrun must be sustained first");
+
+        // From full scale the walk to the floor is a walk, not a crash:
+        // eight one-sixteenth steps, each behind its cooldown.
+        Controller walk = Gpu(16, 8);
+        frames = 0;
+        while (walk.Current() > 8 && frames < 20000) { walk.Note(22.0); frames++; }
+        Check(walk.Current() == 8, "gpu-ms: sustained overrun still reaches the floor");
+        Check(frames > 8 * Controller::kDownCooldown,
+              "gpu-ms: and takes its time getting there");
         const int after = c.Current();
         Feed(c, 30.0, Controller::kDownCooldown);
         Check(c.Current() == after, "gpu-ms: a step is followed by a cooldown");
@@ -258,7 +270,7 @@ namespace
         both.SetGpuMs(true);
         frames = 0;
         while (both.Current() == 12 && frames < 500) { both.Note(18.0); frames++; }
-        Check(frames <= Controller::kOverFrames + 1 && both.Current() == 9,
+        Check(frames <= Controller::kOverFrames + 1 && both.Current() == 11,
               "gpu-ms: on, it replaces the load rule instead of adding to it");
 
         // Heat still caps it, and cooling lets it back to the player's scale.
