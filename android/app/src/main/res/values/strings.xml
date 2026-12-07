@@ -51,7 +51,7 @@
     <string name="panel_cheat_soon">Coming later</string>
     <string name="panel_testing_hint">Smoothness experiments, one switch per feature. They are read as a match starts, so a change here needs Apply &amp; restart and is kept for the next start.</string>
     <string name="testing_crowd_reduced">Reduced-rate crowd</string>
-    <string name="testing_crowd_reduced_hint">Master switch for the reduced crowd (Graphics &gt; Crowd &gt; Reduced): on, the crowd is drawn every other frame; off, Reduced draws it in full. Needs a restart.</string>
+    <string name="testing_crowd_reduced_hint">Master switch for the reduced crowd (Graphics &gt; Crowd &gt; Reduced): on, the crowd sprite atlas updates every other frame; off, Reduced updates it every frame. Needs a restart.</string>
     <string name="testing_gpu_dynres">GPU dynamic resolution</string>
     <string name="testing_gpu_dynres_hint">On, the scene scale steps down toward 50% while the render passes\' GPU time runs over the frame (30 fps with frame generation, else the FPS limit) and back up to your scene scale when there is room; it never goes above your setting, and if the GPU timing fails it leaves the scale fixed. It replaces the load-adaptive rule while on; the heat rule still applies. Needs a restart.</string>
     <string name="testing_cpu_affinity">CPU affinity</string>
@@ -354,7 +354,7 @@
     <string name="perf_hint">System performance hint</string>
     <string name="perf_hint_hint">Tells Android how long each frame took so it can raise or lower the CPU and GPU clock. Does nothing on a phone that refuses it, such as the Snapdragon 865 on Android 13; turn it off if a phone runs hotter with it.</string>
     <string name="crowd">Stadium crowd</string>
-    <string name="crowd_hint">Full draws the crowd every frame. Reduced draws it every other frame, which spares the renderer and the GPU about half its work and keeps the phone a little cooler in a match. Off leaves the stands empty. The game still animates it either way. Takes effect the next time the game starts.</string>
+    <string name="crowd_hint">Full draws the crowd every frame. Reduced updates its sprite atlas every other frame, which spares the renderer and the GPU some of its work and keeps the phone a little cooler in a match. The crowd itself is drawn every frame either way. Off leaves the stands empty. The game still animates it either way. Takes effect the next time the game starts.</string>
     <string name="fsr">Sharper upscaling (FSR)</string>
     <string name="black_guard">Black-frame guard (experimental)</string>
     <string name="black_guard_hint">For phones where the picture flashes black on every third frame: a lone black frame is replaced by the frame before it. Reads every frame back, so it costs speed. Takes effect at the next start of the game.</string>

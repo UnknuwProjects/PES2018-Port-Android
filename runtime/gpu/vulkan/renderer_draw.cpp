@@ -51,20 +51,47 @@ namespace vk::renderer::detail
         return base != g_crowdFlipped;
     }
     // Reduced crowd (PES17_CROWD_REDUCED, Settings > Graphics > Stadium crowd,
-    // master switch on the pause panel's Testing tab): the crowd's passes are
-    // drawn on even frames and dropped on odd ones, so the crowd updates at
-    // half the frame rate for about half the drawing cost. The title still
-    // animates it every frame; only the drawing is halved.
+    // master switch on the pause panel's Testing tab): only the person-sprite
+    // atlas is drawn on even frames and dropped on odd ones. The billboards
+    // and the composite still draw every frame, sampling the retained atlas
+    // copy, so the crowd is present every frame with its poses updating at
+    // half the frame rate. Dropping every pass on odd frames left the stands
+    // black on those frames (the composite is what lights them, and the
+    // G-buffers and stencil mask are rebuilt each frame), which flickered.
     bool CrowdReduced()
     {
         static const bool reduced = env::Flag("PES17_CROWD_REDUCED");
         return reduced;
     }
+    // The atlas resolves to these guest addresses (docs/PORTING.md "Crowd,
+    // second pass"). On an odd reduced frame the resolve is suppressed, so
+    // the guest's clear of the atlas target cannot overwrite the retained
+    // copy the billboards sample. Nothing is dropped until an atlas resolve
+    // has landed once, so a crowd first appearing on an odd frame still
+    // draws in full.
+    static bool g_crowdAtlasReady = false;
+    bool SuppressCrowdAtlasResolve(uint32_t destination)
+    {
+        if (destination != 0x06C50000u && destination != 0x06EA0000u) return false;
+        if (CrowdReduced() && (g.frames & 1) && g_crowdAtlasReady)
+        {
+            static bool told = false;
+            if (!told) { told = true; LOGI("renderer: crowd atlas retained on odd frames"); }
+            return true;
+        }
+        g_crowdAtlasReady = true;
+        return false;
+    }
+    bool CrowdAtlasDrawDropped(uint64_t pixelHash)
+    {
+        return CrowdReduced() && (g.frames & 1) && g_crowdAtlasReady &&
+               (pixelHash >> 32) == 0xAB28D67Aull;
+    }
     void LogCrowdMode()
     {
         const char* testing = env::Text("PES17_TESTING_CROWD_REDUCED");
         LOGI("renderer: crowd %s; testing reduced-crowd switch %s",
-             CrowdOff() ? "off" : CrowdReduced() ? "reduced (drawn every other frame)" : "full",
+             CrowdOff() ? "off" : CrowdReduced() ? "reduced (sprite atlas every other frame)" : "full",
              testing ? (env::Flag("PES17_TESTING_CROWD_REDUCED") ? "on" : "off") : "unset");
     }
     void FlipCrowdEvery()
@@ -1441,11 +1468,12 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
         xe_memexport::TraceVertices(job, [](const char* text) { LOGW("DUMP   cpu-vs %s", text); });
     }
-    // No crowd (PES17_NO_CROWD), or reduced crowd on an odd frame
-    // (PES17_CROWD_REDUCED): its draws are dropped before they cost the
-    // recorder or the GPU anything. The title still animates it.
-    if (CrowdOff() || (CrowdReduced() && (g.frames & 1)))
-        if (IsCrowdShader(call.pixelHash)) { Skip(CrowdOff() ? "crowd off" : "crowd reduced"); return; }
+    // No crowd (PES17_NO_CROWD): all its draws are dropped. Reduced crowd
+    // (PES17_CROWD_REDUCED) on an odd frame: only the sprite atlas draws are
+    // dropped, before they cost the recorder or the GPU anything; the
+    // billboards and composite still draw, from the retained atlas copy.
+    if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
+    if (CrowdAtlasDrawDropped(call.pixelHash)) { Skip("crowd atlas reduced"); return; }
     // Bisecting a frame (files/skip_ps: pixel shader hashes, one a line).
     for (uint64_t hash : g_skipPixelShaders)
         if (hash == call.pixelHash) { Skip("skip_ps"); return; }

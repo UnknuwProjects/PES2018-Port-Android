@@ -51,7 +51,7 @@
     <string name="panel_cheat_soon">Em breve</string>
     <string name="panel_testing_hint">Experimentos de fluidez, um interruptor por recurso. Eles são lidos quando uma partida começa, então uma mudança aqui precisa de Aplicar e reiniciar e fica guardada para a próxima abertura.</string>
     <string name="testing_crowd_reduced">Torcida em ritmo reduzido</string>
-    <string name="testing_crowd_reduced_hint">Interruptor principal da torcida reduzida (Gráficos &gt; Torcida &gt; Reduzida): ligado, a torcida é desenhada a cada dois quadros; desligado, Reduzida a desenha completa. Precisa reiniciar.</string>
+    <string name="testing_crowd_reduced_hint">Interruptor principal da torcida reduzida (Gráficos &gt; Torcida &gt; Reduzida): ligado, o atlas de sprites da torcida é atualizado a cada dois quadros; desligado, Reduzida o atualiza em cada quadro. Precisa reiniciar.</string>
     <string name="testing_gpu_dynres">Resolução dinâmica pela GPU</string>
     <string name="testing_gpu_dynres_hint">Ligado, a escala da cena desce por passos rumo a 50% enquanto o tempo de GPU dos passes de renderização passa do quadro (30 fps com geração de quadros, senão o limite de FPS) e volta à sua escala de cena quando há folga; nunca passa do seu ajuste, e se a medição da GPU falhar deixa a escala fixa. Enquanto ligado, substitui a regra adaptativa por carga; a regra do calor continua valendo. Precisa reiniciar.</string>
     <string name="testing_cpu_affinity">Afinidade de CPU</string>
@@ -348,7 +348,7 @@
     <string name="perf_hint">Dica de desempenho do sistema</string>
     <string name="perf_hint_hint">Diz ao Android quanto tempo cada quadro levou, para que ele possa subir ou baixar o clock da CPU e da GPU. Não faz nada num celular que o recusa, como o Snapdragon 865 no Android 13; desligue se um celular esquentar mais com ele.</string>
     <string name="crowd">Torcida do estádio</string>
-    <string name="crowd_hint">Completa desenha a torcida em cada quadro. Reduzida a desenha a cada dois quadros, poupando ao renderizador e à GPU cerca de metade do trabalho e mantendo o celular um pouco mais frio numa partida. Desligada deixa as arquibancadas vazias. O jogo continua a animá-la de qualquer forma. Vale na próxima vez que o jogo abrir.</string>
+    <string name="crowd_hint">Completa desenha a torcida em cada quadro. Reduzida atualiza o atlas de sprites a cada dois quadros, poupando ao renderizador e à GPU parte do trabalho e mantendo o celular um pouco mais frio numa partida. A torcida é desenhada em cada quadro de qualquer forma. Desligada deixa as arquibancadas vazias. O jogo continua a animá-la de qualquer forma. Vale na próxima vez que o jogo abrir.</string>
     <string name="fsr">Upscaling mais nítido (FSR)</string>
     <string name="black_guard">Guarda de quadros pretos (experimental)</string>
     <string name="black_guard_hint">Para celulares em que a imagem pisca em preto a cada três quadros: um quadro preto solitário é substituído pelo quadro anterior. Lê cada quadro de volta, então custa velocidade. Vale no próximo início do jogo.</string>

@@ -91,7 +91,7 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_PERF_HINT, value).apply()
 
     /**
-     * The stadium crowd, in three levels: full, reduced (drawn every other
+     * The stadium crowd, in three levels: full, reduced (sprite atlas every other
      * frame, PES17_CROWD_REDUCED=1) or off (its draws dropped,
      * PES17_NO_CROWD=1, the stands empty). Full by default. Before the three
      * levels this was a switch stored as the "crowd" boolean; a phone that

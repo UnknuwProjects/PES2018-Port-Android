@@ -78,7 +78,7 @@ object DeviceProfile {
     // acted; a Mali-G52 in Low has no such headroom, and the rule is the quickest way to keep the
     // frame time steady when it does not.
     //
-    // The crowd steps with the scene: off in Potato and Low, reduced (drawn
+    // The crowd steps with the scene: off in Potato and Low, reduced (sprite atlas
     // every other frame) in Medium, full in High and Maxed.
     // The scene ladder runs 50 (Potato), 60, 75, 85, 100 (Maxed), so each
     // preset is a clear step from its neighbours. Low sits one step above

@@ -764,6 +764,9 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     VkRect2D rect{};
     ScissorOf(r, rect);
     const uint32_t destination = r[gpu::RB_COPY_DEST_BASE] & ~0xFFFu;
+    // Reduced crowd, odd frame: keep last frame's sprite atlas copy (see
+    // SuppressCrowdAtlasResolve in renderer_draw.cpp).
+    if (detail::SuppressCrowdAtlasResolve(destination)) return;
     const gpu::SurfaceInfo surface{ r[gpu::RB_SURFACE_INFO] };
     const gpu::ColorInfo colour{ r[gpu::RB_COLOR_INFO] };
     // The title reads the scene's depth back as an ordinary texture: a soft

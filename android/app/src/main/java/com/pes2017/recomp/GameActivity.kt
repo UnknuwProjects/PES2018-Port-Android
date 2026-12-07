@@ -743,7 +743,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_LOAD_SCALE", if (prefs.loadScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_HINT", if (prefs.perfHint) "" else "0")
         NativeBridge.nativeSetOption("PES17_NO_CROWD", if (prefs.crowd == CrowdMode.OFF) "1" else "")
-        // Reduced crowd is drawn every other frame. Its master switch lives on
+        // Reduced crowd updates its sprite atlas every other frame. Its master switch lives on
         // the pause panel's Testing tab: off, the reduced level draws in full
         // because PES17_CROWD_REDUCED is simply not sent. The switch itself is
         // always stated, so the boot log can name it either way.

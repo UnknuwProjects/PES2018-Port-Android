@@ -51,7 +51,7 @@
     <string name="panel_cheat_soon">Próximamente</string>
     <string name="panel_testing_hint">Experimentos de fluidez, un interruptor por función. Se leen al empezar un partido, así que un cambio aquí necesita Aplicar y reiniciar y se guarda para el próximo arranque.</string>
     <string name="testing_crowd_reduced">Público a mitad de ritmo</string>
-    <string name="testing_crowd_reduced_hint">Interruptor principal del público reducido (Gráficos &gt; Público &gt; Reducido): activado, el público se dibuja cada dos fotogramas; desactivado, Reducido lo dibuja completo. Necesita un reinicio.</string>
+    <string name="testing_crowd_reduced_hint">Interruptor principal del público reducido (Gráficos &gt; Público &gt; Reducido): activado, el atlas de sprites del público se actualiza cada dos fotogramas; desactivado, Reducido lo actualiza en cada fotograma. Necesita un reinicio.</string>
     <string name="testing_gpu_dynres">Resolución dinámica por GPU</string>
     <string name="testing_gpu_dynres_hint">Activado, la escala de la escena baja por pasos hacia el 50% mientras el tiempo de GPU de las pasadas de renderizado supera el fotograma (30 fps con generación de fotogramas, si no el límite de FPS) y vuelve a tu escala de escena cuando hay margen; nunca supera tu ajuste, y si la medición de la GPU falla deja la escala fija. Mientras está activado sustituye la regla adaptativa por carga; la regla del calor sigue aplicando. Necesita un reinicio.</string>
     <string name="testing_cpu_affinity">Afinidad de CPU</string>
@@ -348,7 +348,7 @@
     <string name="perf_hint">Sugerencia de rendimiento del sistema</string>
     <string name="perf_hint_hint">Dice a Android cuánto tardó cada fotograma para que pueda subir o bajar el reloj de la CPU y la GPU. No hace nada en un teléfono que lo rechaza, como el Snapdragon 865 con Android 13; desactívalo si un teléfono se calienta más con ello.</string>
     <string name="crowd">Público del estadio</string>
-    <string name="crowd_hint">Completo dibuja el público en cada fotograma. Reducido lo dibuja cada dos fotogramas, lo que ahorra al renderizador y a la GPU cerca de la mitad de su trabajo y mantiene el teléfono un poco más fresco en un partido. Desactivado deja las gradas vacías. El juego sigue animándolo en cualquier caso. Surte efecto la próxima vez que el juego arranque.</string>
+    <string name="crowd_hint">Completo dibuja el público en cada fotograma. Reducido actualiza su atlas de sprites cada dos fotogramas, lo que ahorra al renderizador y a la GPU parte de su trabajo y mantiene el teléfono un poco más fresco en un partido. El público se dibuja en cada fotograma de cualquier forma. Desactivado deja las gradas vacías. El juego sigue animándolo en cualquier caso. Surte efecto la próxima vez que el juego arranque.</string>
     <string name="fsr">Escalado más nítido (FSR)</string>
     <string name="black_guard">Guardia de fotogramas negros (experimental)</string>
     <string name="black_guard_hint">Para teléfonos donde la imagen parpadea a negro cada tres fotogramas: un fotograma negro solitario se reemplaza por el anterior. Lee cada fotograma de vuelta, así que cuesta velocidad. Surte efecto en el próximo arranque del juego.</string>
