@@ -899,19 +899,24 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
      * that knows every way in and out (Resume, Quit, Back, the hamburger,
      * and the hand-off to the pad editor, which holds its own pause).
      */
-    private fun showMenu() {
+    private fun showMenu(fromPad: Boolean = false) {
         if (overlay.editing) return
-        if (panelOpen) closePanel() else openPanel()
+        if (panelOpen) closePanel() else openPanel(fromPad)
     }
 
-    private fun openPanel() {
+    private fun openPanel(fromPad: Boolean = false) {
         if (pausePanel == null) pausePanel = PausePanel(this, root, prefs, this)
-        pausePanel?.open()
+        pausePanel?.open(fromPad)
+        // Releases are consumed by the panel, so nothing held on the
+        // way in may stay held in the match.
+        pads.releaseHeld()
         NativeBridge.nativeSetPaused(true)
     }
 
     private fun closePanel() {
         pausePanel?.close()
+        thumbClicksHeld.clear()
+        pads.releaseHeld()
         NativeBridge.nativeSetPaused(false)
         goFullscreen()
     }
@@ -923,6 +928,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     override fun panelEditControls() {
         // No resume on the way out: the editor takes the pause over.
         pausePanel?.close()
+        pads.releaseHeld()
         beginEditing()
     }
 
@@ -1057,12 +1063,58 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
 
     // ---- input ------------------------------------------------------------------------
 
+    /** Stick clicks currently held by player 1's pad, for the panel combo. */
+    private val thumbClicksHeld = mutableSetOf<Int>()
+
+    private fun isPadEvent(event: KeyEvent): Boolean =
+        event.source and android.view.InputDevice.SOURCE_GAMEPAD ==
+            android.view.InputDevice.SOURCE_GAMEPAD ||
+            event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
+            android.view.InputDevice.SOURCE_JOYSTICK
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The dialogs, the editor and the pause panel come first; a pad
-        // should not play the match through a menu. While the panel is open
-        // the event falls through to its widgets, which is what makes the
-        // panel pad-navigable.
-        if (started && !overlay.editing && !panelOpen && pads.onKey(event)) {
+        // should not play the match through a menu.
+        if (panelOpen) {
+            if (isPadEvent(event)) {
+                // Only player 1's pad drives the panel, and only while
+                // pads are switched on. Every other pad is consumed
+                // here, so it can neither navigate nor reach the match.
+                if (prefs.gamepadEnabled && pads.slotForDevice(event.deviceId) == 0) {
+                    pausePanel?.handleKeyEvent(event)
+                }
+                return true
+            }
+            // A keyboard drives it too; its other keys fall through.
+            if (pausePanel?.handleKeyEvent(event) == true) return true
+            return super.dispatchKeyEvent(event)
+        }
+        if (started && !overlay.editing && isPadEvent(event)) {
+            // A pad's Back never opens the panel: player 1's L3+R3 is
+            // the pad's way in, and no other pad has one.
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
+            if (prefs.gamepadEnabled && !Macro.playing &&
+                (event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBL ||
+                    event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBR) &&
+                pads.slotForDevice(event.deviceId) == 0
+            ) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        thumbClicksHeld.add(event.keyCode)
+                        if (thumbClicksHeld.size == 2 && event.repeatCount == 0) {
+                            thumbClicksHeld.clear()
+                            hideTouchForPad()
+                            openPanel(fromPad = true)
+                            return true
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> thumbClicksHeld.remove(event.keyCode)
+                }
+                // A lone stick click falls through: L3/R3 keep their
+                // game functions (R3 skips the menu music).
+            }
+        }
+        if (started && !overlay.editing && pads.onKey(event)) {
             if (event.action == KeyEvent.ACTION_DOWN) hideTouchForPad()
             return true
         }
@@ -1070,6 +1122,17 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (panelOpen &&
+            event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
+            android.view.InputDevice.SOURCE_JOYSTICK
+        ) {
+            // Sticks follow the same rule as keys: player 1 navigates,
+            // every other pad is consumed before the match sees it.
+            if (prefs.gamepadEnabled && pads.slotForDevice(event.deviceId) == 0) {
+                pausePanel?.handleMotionEvent(event)
+            }
+            return true
+        }
         if (started && !overlay.editing && !panelOpen && pads.onMotion(event)) return true
         return super.onGenericMotionEvent(event)
     }

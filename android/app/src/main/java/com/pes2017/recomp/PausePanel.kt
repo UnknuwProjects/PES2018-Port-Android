@@ -1,10 +1,15 @@
 package com.pes2017.recomp
 
+import android.graphics.Rect
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.FrameLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -82,17 +87,35 @@ class PausePanel(
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
         const val TAB_TESTING = 5
+        const val TAB_COUNT = 6
 
         // The saver preset's bundle: the settings DeviceProfile starts
         // every Mali phone from, with the 30 fps / frame generation
         // pairing made explicit so the preset is complete on any phone.
         const val SAVER_SCENE = 60
         const val SAVER_FPS = 30
+
+        private const val DIR_LEFT = 1
+        private const val DIR_RIGHT = 2
+        private const val DIR_UP = 3
+        private const val DIR_DOWN = 4
+
+        private val NAV_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_BACK,
+        )
     }
 
     private val view: View by lazy { inflate() }
     private lateinit var card: View
     private lateinit var resumeButton: Button
+    private lateinit var quitButton: Button
+    private lateinit var closeButton: Button
     private lateinit var applyButton: Button
     private lateinit var footerNote: TextView
     private val tabButtons = mutableListOf<Button>()
@@ -146,6 +169,18 @@ class PausePanel(
     private var quiet = false
     private var tab = TAB_GRAPHICS
 
+    /** The staged handler behind each slider, so a pad can step it too. */
+    private val barHandlers = mutableMapOf<SeekBar, (Int) -> Unit>()
+
+    /** Where the pad last was on each page, so L1/R1 comes back to it. */
+    private val lastFocus = arrayOfNulls<View>(TAB_COUNT)
+
+    // Stick navigation repeats while held, at a pace a menu can follow.
+    private var stickDirection = 0
+    private var stickSteppedAt = 0L
+    private var sliderDirection = 0
+    private var sliderSteppedAt = 0L
+
     var isOpen = false
         private set
 
@@ -156,12 +191,14 @@ class PausePanel(
         val panel = LayoutInflater.from(themed).inflate(R.layout.pause_panel, root, false)
         card = panel.findViewById(R.id.pause_card)
         resumeButton = panel.findViewById(R.id.pause_resume)
+        quitButton = panel.findViewById(R.id.pause_quit)
+        closeButton = panel.findViewById(R.id.pause_close)
         applyButton = panel.findViewById(R.id.pause_apply)
         footerNote = panel.findViewById(R.id.pause_footer_note)
 
         resumeButton.setOnClickListener { host.panelResume() }
-        panel.findViewById<Button>(R.id.pause_close).setOnClickListener { host.panelResume() }
-        panel.findViewById<Button>(R.id.pause_quit).setOnClickListener { host.panelConfirmQuit() }
+        closeButton.setOnClickListener { host.panelResume() }
+        quitButton.setOnClickListener { host.panelConfirmQuit() }
         applyButton.setOnClickListener { host.panelApplyRestart(values) }
         // A tap on the dimmed match outside the card is a way out; the card
         // itself is clickable, so taps on it stop there.
@@ -179,6 +216,7 @@ class PausePanel(
 
         bindStaged(panel)
         bindLive(panel)
+        prepareFocus(panel)
         return panel
     }
 
@@ -342,6 +380,7 @@ class PausePanel(
     }
 
     private fun bindBar(bar: SeekBar, onUser: (Int) -> Unit) {
+        barHandlers[bar] = onUser
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seek: SeekBar, value: Int, fromUser: Boolean) {
                 if (fromUser && !quiet) onUser(value)
@@ -424,6 +463,7 @@ class PausePanel(
         applyButton.visibility = if (dirty) View.VISIBLE else View.GONE
         footerNote.text = if (dirty) activity.getString(R.string.panel_restart_pending) else ""
         refreshSaver()
+        ensureFocusValid()
     }
 
     /** True while the staged values are exactly the saver preset's bundle. */
@@ -529,7 +569,7 @@ class PausePanel(
 
     // ---- open and close -----------------------------------------------------
 
-    fun open() {
+    fun open(fromPad: Boolean = false) {
         if (isOpen) return
         val panel = view
         values = QuickGraphics.Values.from(prefs)
@@ -555,17 +595,22 @@ class PausePanel(
                 params.height = (root.height * 0.92f).roundToInt()
                 card.layoutParams = params
             }
-            resumeButton.requestFocus()
+            // A pad opening lands on the page's first control; a finger
+            // opening lands on Resume, and the pad takes it from there.
+            if (fromPad) focusPageStart() else resumeButton.requestFocus()
         }
     }
 
     fun close() {
         if (!isOpen) return
+        view.clearFocus()
+        stickDirection = 0
+        sliderDirection = 0
         view.visibility = View.GONE
         isOpen = false
     }
 
-    private fun selectTab(index: Int) {
+    private fun selectTab(index: Int, focusPage: Boolean = false) {
         tab = index
         tabPages.forEachIndexed { i, page -> page.visibility = if (i == index) View.VISIBLE else View.GONE }
         tabButtons.forEachIndexed { i, button ->
@@ -577,5 +622,263 @@ class PausePanel(
                 button.setTextColor(ContextCompat.getColor(activity, R.color.pes_on_dark))
             }
         }
+        if (focusPage) focusPageStart()
+    }
+
+    // ---- pad navigation -----------------------------------------------------
+    //
+    // The host routes only the player 1 pad (and a keyboard) here while
+    // the panel is open; every other pad is consumed before it arrives,
+    // so nothing below can leak into the match. L1/R1 walk the tabs --
+    // L1 to the tab on the left, R1 to the tab on the right, wrapping at
+    // the ends -- the d-pad and left stick walk the controls, A presses
+    // the focused one, B closes. Sliders step with left/right or the
+    // right stick, through the same handlers a finger uses, so their
+    // labels (the dynamic resolution sizes included) follow at once.
+
+    /** Every control the pad can land on, header, page, then footer. */
+    private fun focusables(): List<View> {
+        val out = mutableListOf<View>(resumeButton, quitButton)
+        collectFocusable(tabPages[tab], out)
+        out.add(closeButton)
+        if (applyButton.visibility == View.VISIBLE) out.add(applyButton)
+        return out.filter { it.isShown && it.isEnabled }
+    }
+
+    private fun collectFocusable(view: View, out: MutableList<View>) {
+        if (view.visibility != View.VISIBLE) return
+        if (view is Button || view is SwitchCompat || view is RadioButton || view is SeekBar) {
+            if (view.isEnabled) out.add(view)
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) collectFocusable(view.getChildAt(i), out)
+        }
+    }
+
+    /** Focusable faces, the cyan focus wash, and no scroll-view traps. */
+    private fun prepareFocus(panel: View) {
+        val wash = ContextCompat.getDrawable(activity, R.drawable.bg_pause_focus)
+        fun walk(view: View) {
+            when (view) {
+                is ScrollView -> view.isFocusable = false
+                is Button, is SwitchCompat, is RadioButton, is SeekBar -> {
+                    view.isFocusable = true
+                    view.isFocusableInTouchMode = false
+                    view.foreground = wash?.constantState?.newDrawable()?.mutate()
+                    view.setOnFocusChangeListener { focused, hasFocus ->
+                        if (hasFocus) {
+                            if (tabPages.getOrNull(tab)?.let { isDescendant(it, focused) } == true) {
+                                lastFocus[tab] = focused
+                            }
+                            focused.post {
+                                focused.requestRectangleOnScreen(
+                                    Rect(0, 0, focused.width, focused.height), false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+        }
+        panel.isFocusable = false
+        card.isFocusable = false
+        walk(panel)
+    }
+
+    private fun isDescendant(parent: View, view: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === parent) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    private fun focusView(target: View) {
+        target.requestFocus()
+        target.post {
+            target.requestRectangleOnScreen(Rect(0, 0, target.width, target.height), false)
+        }
+    }
+
+    /** The page's remembered control, else its first, else Resume. */
+    private fun focusPageStart() {
+        val page = mutableListOf<View>()
+        collectFocusable(tabPages[tab], page)
+        val usable = page.filter { it.isShown && it.isEnabled }
+        val remembered = lastFocus[tab]?.takeIf { it in usable }
+        focusView(remembered ?: usable.firstOrNull() ?: resumeButton)
+    }
+
+    /** Keep focus on something real when Apply or a slider goes away. */
+    private fun ensureFocusValid() {
+        if (!isOpen) return
+        val current = view.findFocus() ?: return
+        if (current in focusables()) return
+        focusView(if (current === applyButton) closeButton else resumeButton)
+    }
+
+    /**
+     * One step of pad movement. [delta] is -1 or +1; [horizontal] says
+     * which axis asked, because a slider and a horizontal radio row
+     * answer left/right themselves while up/down leaves the row.
+     */
+    private fun moveFocus(delta: Int, horizontal: Boolean) {
+        val list = focusables()
+        if (list.isEmpty()) return
+        val current = view.findFocus()
+        val index = list.indexOf(current)
+        if (index < 0) {
+            focusPageStart()
+            return
+        }
+        val focused = list[index]
+
+        if (focused is SeekBar && horizontal) {
+            adjustBar(focused, delta)
+            return
+        }
+        if (focused is SwitchCompat && horizontal) {
+            focused.isChecked = delta > 0
+            return
+        }
+
+        val header = listOf(resumeButton, quitButton)
+        val footer = listOfNotNull(closeButton, applyButton.takeIf { it in list })
+        when {
+            focused in header -> {
+                if (horizontal) {
+                    header.getOrNull(header.indexOf(focused) + delta)?.let { focusView(it) }
+                } else if (delta > 0) {
+                    focusPageStart()
+                }
+                return
+            }
+            focused in footer -> {
+                if (horizontal) {
+                    footer.getOrNull(footer.indexOf(focused) + delta)?.let { focusView(it) }
+                } else if (delta < 0) {
+                    val page = list.filter { it !in header && it !in footer }
+                    focusView(page.lastOrNull() ?: resumeButton)
+                }
+                return
+            }
+        }
+
+        val group = focused.parent as? RadioGroup
+        if (group != null) {
+            val items = list.filter { it.parent === group }
+            val alongRow = (group.orientation == LinearLayout.HORIZONTAL) == horizontal
+            if (alongRow) {
+                items.getOrNull(items.indexOf(focused) + delta)?.let { focusView(it) }
+            } else if (delta > 0) {
+                list.getOrNull(list.indexOf(items.last()) + 1)?.let { focusView(it) }
+            } else {
+                list.getOrNull(list.indexOf(items.first()) - 1)?.let { focusView(it) }
+            }
+            return
+        }
+
+        list.getOrNull(index + delta)?.let { focusView(it) }
+    }
+
+    private fun adjustBar(bar: SeekBar, delta: Int) {
+        val handler = barHandlers[bar] ?: return
+        val next = (bar.progress + delta).coerceIn(0, bar.max)
+        if (next == bar.progress) return
+        bar.progress = next
+        handler(next)
+    }
+
+    private fun activateFocused() {
+        when (val focused = view.findFocus()) {
+            is Button, is SwitchCompat, is RadioButton -> focused.performClick()
+            else -> Unit
+        }
+    }
+
+    /** L1 the tab on the left, R1 the tab on the right, wrapping round. */
+    private fun stepTab(delta: Int) {
+        val count = tabButtons.size
+        selectTab((tab + delta + count) % count, focusPage = true)
+    }
+
+    /**
+     * A key for the open panel. True when the panel dealt with it; the
+     * host consumes pad keys either way, and lets a keyboard's other
+     * keys (volume and the like) fall through.
+     */
+    fun handleKeyEvent(event: KeyEvent): Boolean {
+        if (!isOpen) return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            return event.keyCode in NAV_KEYS
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val repeat = event.repeatCount > 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> moveFocus(-1, horizontal = false)
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveFocus(1, horizontal = false)
+            KeyEvent.KEYCODE_DPAD_LEFT -> moveFocus(-1, horizontal = true)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> moveFocus(1, horizontal = true)
+            KeyEvent.KEYCODE_BUTTON_L1 -> if (!repeat) stepTab(-1)
+            KeyEvent.KEYCODE_BUTTON_R1 -> if (!repeat) stepTab(1)
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                if (!repeat) activateFocused()
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK ->
+                if (!repeat) host.panelResume()
+            else -> return false
+        }
+        return true
+    }
+
+    /**
+     * Sticks for the open panel: left stick and hat walk the controls,
+     * right stick steps a focused slider. Steps repeat while held.
+     */
+    fun handleMotionEvent(event: MotionEvent): Boolean {
+        if (!isOpen || event.action != MotionEvent.ACTION_MOVE) return false
+        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val x = if (hatX != 0f) hatX else event.getAxisValue(MotionEvent.AXIS_X)
+        val y = if (hatY != 0f) hatY else event.getAxisValue(MotionEvent.AXIS_Y)
+        val direction = when {
+            kotlin.math.abs(x) > 0.55f && kotlin.math.abs(x) >= kotlin.math.abs(y) ->
+                if (x > 0) DIR_RIGHT else DIR_LEFT
+            kotlin.math.abs(y) > 0.55f -> if (y > 0) DIR_DOWN else DIR_UP
+            else -> 0
+        }
+        if (direction == 0) {
+            stickDirection = 0
+        } else if (direction != stickDirection || event.eventTime - stickSteppedAt >= 220L) {
+            stickDirection = direction
+            stickSteppedAt = event.eventTime
+            when (direction) {
+                DIR_LEFT -> moveFocus(-1, horizontal = true)
+                DIR_RIGHT -> moveFocus(1, horizontal = true)
+                DIR_UP -> moveFocus(-1, horizontal = false)
+                DIR_DOWN -> moveFocus(1, horizontal = false)
+            }
+        }
+
+        val rx = event.getAxisValue(MotionEvent.AXIS_Z)
+            .takeIf { it != 0f } ?: event.getAxisValue(MotionEvent.AXIS_RX)
+        val slider = when {
+            rx > 0.55f -> 1
+            rx < -0.55f -> -1
+            else -> 0
+        }
+        if (slider == 0) {
+            sliderDirection = 0
+        } else if (slider != sliderDirection || event.eventTime - sliderSteppedAt >= 160L) {
+            sliderDirection = slider
+            sliderSteppedAt = event.eventTime
+            (view.findFocus() as? SeekBar)?.let { adjustBar(it, slider) }
+        }
+        return true
     }
 }

@@ -167,6 +167,26 @@ class GamepadInput(private val context: Context) {
     fun hasAnyPad(): Boolean = slots.isNotEmpty()
 
     /**
+     * The guest slot [deviceId] holds, numbering it first the way an
+     * event would. -1 when pads are switched off or the device may not
+     * hold a slot. The pause panel asks this so only player 1's pad
+     * opens and drives it.
+     */
+    fun slotForDevice(deviceId: Int): Int = if (enabled) slotFor(deviceId) else -1
+
+    /**
+     * Let go of everything every pad is holding, and tell the guest.
+     * The panel consumes releases while it is open, so without this a
+     * button held on the way in would stay held in the match forever.
+     */
+    fun releaseHeld() {
+        for (slot in 0 until 4) {
+            clearSlot(slot)
+            push(slot)
+        }
+    }
+
+    /**
      * Hands [device] a slot: its profile's chosen player when that slot is
      * free (and not the touch pad's), else the first free slot. The slot's
      * assignments are resolved here, from the device's own profile.
