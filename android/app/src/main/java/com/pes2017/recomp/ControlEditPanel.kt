@@ -206,10 +206,34 @@ class ControlEditPanel(
         val choices = PadButtons.comboChoices
         val names = choices.map { it.name(overlay.playStation) }.toTypedArray()
         val checked = BooleanArray(choices.size) { initial and choices[it].value != 0 }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.combo_pick_title)
-            .setMessage(R.string.combo_pick_hint)
-            .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
+        // AlertDialog drops the multi-choice list when a message is set, which
+        // left this dialog with only the quick pick. The hint travels in a
+        // custom title above the choices instead, as in PatchesActivity.
+        val pad = (20 * activity.resources.displayMetrics.density).toInt()
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, 0)
+        }
+        header.addView(TextView(activity, null, 0, R.style.DialogTitle).apply {
+            text = activity.getString(R.string.combo_pick_title)
+        })
+        header.addView(TextView(activity, null, 0, R.style.DialogBody).apply {
+            text = activity.getString(R.string.combo_pick_hint)
+            setPadding(0, (6 * activity.resources.displayMetrics.density).toInt(), 0, 0)
+        })
+        lateinit var dialog: AlertDialog
+        fun refreshSave() {
+            var value = 0
+            for (i in choices.indices) if (checked[i]) value = value or choices[i].value
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled =
+                PadButtons.isComboValue(value)
+        }
+        dialog = AlertDialog.Builder(activity)
+            .setCustomTitle(header)
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+                refreshSave()
+            }
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(
                 activity.getString(
@@ -226,7 +250,9 @@ class ControlEditPanel(
                     checked[i] = PadButtons.QUICK_COMBO and choices[i].value != 0
                     dialog.listView.setItemChecked(i, checked[i])
                 }
+                refreshSave()
             }
+            refreshSave()
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 var value = 0
                 for (i in choices.indices) if (checked[i]) value = value or choices[i].value
