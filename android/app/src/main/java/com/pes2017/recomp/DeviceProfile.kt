@@ -26,10 +26,11 @@ import java.io.File
  * MaliSX2, the downloadable Mali driver, does not implement it at all.
  * Mali Medium also starts at 30 frames a second with frame generation on,
  * the pairing that halves the work per shown frame on a 60 Hz screen.
- * Every Mali tier starts from the saver bundle besides: the scene at 60%,
- * both adaptive scales on and every shader compiled at boot — the settings
- * that held a match steadiest on the Mali phones measured, and the same
- * bundle the pause panel's saver preset stages in one tap. Low carries
+ * Every Mali tier starts from the saver bundle besides: the scene lowered
+ * (60% in Medium, 70% in High), both adaptive scales on and every shader
+ * compiled at boot — the settings that held a match steadiest on the Mali
+ * phones measured, and the same bundle the pause panel's saver preset
+ * stages in one tap. Low carries
  * that bundle on every GPU now, one step above Potato: the same helpers,
  * the scene a notch up from the slider's floor.
  *
@@ -77,15 +78,17 @@ object DeviceProfile {
     // acted; a Mali-G52 in Low has no such headroom, and the rule is the quickest way to keep the
     // frame time steady when it does not.
     //
-    // Low sits one step above Potato: the same load-reducing helpers, the
-    // scene at 60% instead of the slider's 50% floor. lowMemory stays off
+    // The scene ladder runs 50 (Potato), 60, 75, 85, 100 (Maxed), so each
+    // preset is a clear step from its neighbours. Low sits one step above
+    // Potato: the same load-reducing helpers, the scene at 60% instead of
+    // the slider's 50% floor. lowMemory stays off
     // in Medium and High — the runtime already turns the vertex shadow off
     // by itself when MemTotal is 6 GB or less (perf.cpp), and forcing it
     // higher up cost CPU on 8 GB phones that have the RAM to spare — but
     // Low and Potato take it, where the phones are weakest.
     fun preset(tier: Tier, mali: Boolean = false): Preset {
         val base = when (tier) {
-            Tier.HIGH -> Preset(75, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
+            Tier.HIGH -> Preset(85, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
             Tier.MEDIUM -> Preset(75, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
             Tier.LOW -> Preset(60, crowd = false, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
         }
@@ -94,13 +97,13 @@ object DeviceProfile {
         // Mali Medium trades its 60 fps target for 30 with frame generation,
         // which is the load its GPUs held steady at on the phones measured.
         // Mali Medium and High also take the saver bundle (see the note at
-        // the top): the scene down to 60%, the load rule on — a Mali GPU
+        // the top): the scene down to 60% and 70%, the load rule on — a Mali GPU
         // has none of the headroom that made the rule idle on the
         // Snapdragon — and every shader compiled at boot. Low already
         // carries all of that on every GPU, so Mali changes nothing there.
         return when (tier) {
             Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
-            Tier.HIGH -> base.copy(multisampling = false, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
+            Tier.HIGH -> base.copy(multisampling = false, sceneScalePercent = 70, loadScale = true, prewarmAllShaders = true)
             Tier.LOW -> base
         }
     }

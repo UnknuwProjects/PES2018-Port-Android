@@ -11,9 +11,15 @@ class DeviceProfileTest {
     /** Every Mali tier starts from the saver bundle, whatever its tier. */
     @Test
     fun everyMaliTierStartsFromTheSaverBundle() {
+        // The scene is lowered per tier: High keeps a step over Medium.
+        val scenes = mapOf(
+            DeviceProfile.Tier.LOW to 60,
+            DeviceProfile.Tier.MEDIUM to 60,
+            DeviceProfile.Tier.HIGH to 70,
+        )
         for (tier in DeviceProfile.Tier.values()) {
             val p = DeviceProfile.preset(tier, mali = true)
-            assertEquals("$tier scene", 60, p.sceneScalePercent)
+            assertEquals("$tier scene", scenes.getValue(tier), p.sceneScalePercent)
             assertTrue("$tier heat", p.heatScale)
             assertTrue("$tier load", p.loadScale)
             assertTrue("$tier prewarm", p.prewarmAllShaders)
@@ -61,11 +67,21 @@ class DeviceProfileTest {
         }
     }
 
-    /** Off Mali, Medium and High are what they always were; Low carries the saver bundle. */
+    /** The scene ladder: 50, 60, 75, 85, 100 — each preset a clear step up. */
+    @Test
+    fun sceneLadderStepsUp() {
+        assertEquals(50, DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO).sceneScalePercent)
+        assertEquals(60, DeviceProfile.preset(DeviceProfile.Tier.LOW).sceneScalePercent)
+        assertEquals(75, DeviceProfile.preset(DeviceProfile.Tier.MEDIUM).sceneScalePercent)
+        assertEquals(85, DeviceProfile.preset(DeviceProfile.Tier.HIGH).sceneScalePercent)
+        assertEquals(100, DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED).sceneScalePercent)
+    }
+
+    /** Off Mali, the tiers keep their own settings; Low carries the saver bundle. */
     @Test
     fun nonMaliPresetsAreUnchanged() {
         assertEquals(
-            DeviceProfile.Preset(75, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false),
+            DeviceProfile.Preset(85, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false),
             DeviceProfile.preset(DeviceProfile.Tier.HIGH),
         )
         assertEquals(
