@@ -64,6 +64,9 @@ class GamepadInput(private val context: Context) {
     /** The assignments in force per slot, resolved when the slot was taken. */
     private val slotAssignments = Array<Map<String, String>>(4) { GamepadMapping.defaultAssignments() }
 
+    /** The stick axes in force per slot, resolved with the assignments. */
+    private val slotAxes = Array(4) { GamepadMapping.StickAxes() }
+
     /** Physical sources held per slot: keys, the hat, and trigger axes past halfway. */
     private val heldSources = Array(4) { HashSet<String>() }
     private val hatSources = Array(4) { HashSet<String>() }
@@ -204,6 +207,7 @@ class GamepadInput(private val context: Context) {
         }
         slots[device.id] = slot
         slotAssignments[slot] = GamepadMapping.resolveAssignments(profile)
+        slotAxes[slot] = GamepadMapping.resolveAxes(profile)
         clearSlot(slot)
         return slot
     }
@@ -312,18 +316,13 @@ class GamepadInput(private val context: Context) {
         // phantom must not scroll or focus anything either.
         if (slot < 0) return true
 
-        val lx = axis(event, MotionEvent.AXIS_X)
-        val ly = axis(event, MotionEvent.AXIS_Y)
-        val rx = if (has(event, MotionEvent.AXIS_Z)) axis(event, MotionEvent.AXIS_Z)
-        else axis(event, MotionEvent.AXIS_RX)
-        val ry = if (has(event, MotionEvent.AXIS_RZ)) axis(event, MotionEvent.AXIS_RZ)
-        else axis(event, MotionEvent.AXIS_RY)
-
-        axes[slot][0] = lx
-        // The guest's sticks point up; Android's point down.
-        axes[slot][1] = -ly
-        axes[slot][2] = rx
-        axes[slot][3] = -ry
+        // The guest sticks through this pad's axis choices. The pause
+        // panel never comes through here: it reads the physical axes
+        // itself, so no remap can lock the player out of it.
+        val sticks = GamepadMapping.stickValues(
+            slotAxes[slot], { has(event, it) }, { axis(event, it) },
+        )
+        sticks.copyInto(axes[slot])
 
         val lt = event.getAxisValue(MotionEvent.AXIS_LTRIGGER).takeIf { it > 0f }
             ?: event.getAxisValue(MotionEvent.AXIS_BRAKE)

@@ -651,6 +651,14 @@
     <string name="gamepad_pick_list">Escolher da lista</string>
     <string name="gamepad_analog">analógico</string>
     <string name="gamepad_revert">Voltar ao padrão</string>
+    <string name="gamepad_sticks">Analógicos</string>
+    <string name="gamepad_sticks_hint">Qual eixo move cada direção do analógico e se ele é invertido. Automático é o layout comum. O painel de pausa sempre segue os analógicos físicos.</string>
+    <string name="gamepad_left_stick">Analógico esquerdo</string>
+    <string name="gamepad_right_stick">Analógico direito</string>
+    <string name="gamepad_axis_horizontal">Horizontal</string>
+    <string name="gamepad_axis_vertical">Vertical</string>
+    <string name="gamepad_axis_auto">Automático</string>
+    <string name="gamepad_axis_invert">Inverter</string>
     <string name="replay_edge_wide">Ajuda para pular replay</string>
     <string name="replay_edge_wide_hint">Permite que um toque lido um frame atrasado ainda pule um replay. Experimente se os replays não pulam a 30 fps com geração de frames. Vale na próxima inicialização.</string>
     <string name="battery_saver_on">A economia de bateria está ligada: o jogo roda mais lento e menos fluido. Desligue para 60 fps.</string>

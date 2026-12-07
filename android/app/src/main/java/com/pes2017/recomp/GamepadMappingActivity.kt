@@ -180,6 +180,16 @@ class GamepadMappingActivity : LocalizedActivity() {
             content.addView(row(choice, assignments[choice.id] ?: ""))
         }
 
+        // The sticks: which axis drives each direction, and its flip.
+        content.addView(sectionLabel(R.string.gamepad_sticks))
+        content.addView(hint(R.string.gamepad_sticks_hint))
+        content.addView(sectionLabel(R.string.gamepad_left_stick))
+        content.addView(axisRow(profile, "lx", R.string.gamepad_left_stick, R.string.gamepad_axis_horizontal))
+        content.addView(axisRow(profile, "ly", R.string.gamepad_left_stick, R.string.gamepad_axis_vertical))
+        content.addView(sectionLabel(R.string.gamepad_right_stick))
+        content.addView(axisRow(profile, "rx", R.string.gamepad_right_stick, R.string.gamepad_axis_horizontal))
+        content.addView(axisRow(profile, "ry", R.string.gamepad_right_stick, R.string.gamepad_axis_vertical))
+
         content.addView(Button(this).apply {
             setText(R.string.gamepad_revert)
             setTextColor(getColor(R.color.pes_on_dark))
@@ -188,6 +198,7 @@ class GamepadMappingActivity : LocalizedActivity() {
                 profile.assignments.clear()
                 profile.assignments.putAll(GamepadMapping.defaultAssignments())
                 profile.preferredPlayer = 0
+                profile.axes = GamepadMapping.StickAxes()
                 save()
                 rebuild()
             }
@@ -230,6 +241,73 @@ class GamepadMappingActivity : LocalizedActivity() {
             })
             setOnClickListener { bindRow(choice) }
         }
+    }
+
+    /** One stick direction: its axis, and the flip toggle beside it. */
+    private fun axisRow(
+        profile: GamepadMapping.Profile,
+        guest: String,
+        stickRes: Int,
+        labelRes: Int,
+    ): View {
+        val axes = GamepadMapping.resolveAxes(profile)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(getColor(R.color.pes_panel_navy))
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4) }
+            isClickable = true
+            isFocusable = true
+            addView(TextView(this@GamepadMappingActivity).apply {
+                setText(labelRes)
+                setTextColor(getColor(R.color.pes_on_dark))
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(this@GamepadMappingActivity).apply {
+                text = axisLabel(axes.choice(guest))
+                setTextColor(getColor(R.color.pes_cyan))
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, 0, dp(12), 0)
+            })
+            addView(chip(getString(R.string.gamepad_axis_invert), axes.inverted(guest)) {
+                profile.axes.setInverted(guest, !axes.inverted(guest))
+                save()
+                rebuild()
+            }.apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+            })
+            setOnClickListener { pickAxis(profile, guest, stickRes, labelRes) }
+        }
+    }
+
+    private fun axisLabel(choice: String): String =
+        if (choice == "auto") getString(R.string.gamepad_axis_auto) else choice.uppercase()
+
+    private fun pickAxis(
+        profile: GamepadMapping.Profile,
+        guest: String,
+        stickRes: Int,
+        labelRes: Int,
+    ) {
+        val choices = GamepadMapping.axisChoices
+        val labels = choices.map { axisLabel(it) }.toTypedArray()
+        val current = GamepadMapping.resolveAxes(profile).choice(guest)
+        AlertDialog.Builder(this)
+            .setTitle(getString(stickRes) + " — " + getString(labelRes))
+            .setSingleChoiceItems(labels, choices.indexOf(current)) { dialog, which ->
+                profile.axes.setChoice(guest, choices[which])
+                save()
+                dialog.dismiss()
+                rebuild()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /** Tap a row: press the physical button, or fall back to the list. */

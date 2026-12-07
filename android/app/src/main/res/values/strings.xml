@@ -657,6 +657,14 @@
     <string name="gamepad_pick_list">Pick from list</string>
     <string name="gamepad_analog">analog</string>
     <string name="gamepad_revert">Revert to default</string>
+    <string name="gamepad_sticks">Sticks</string>
+    <string name="gamepad_sticks_hint">Which axis drives each stick direction, and whether it is flipped. Auto is the usual layout. The pause panel always follows the physical sticks.</string>
+    <string name="gamepad_left_stick">Left stick</string>
+    <string name="gamepad_right_stick">Right stick</string>
+    <string name="gamepad_axis_horizontal">Horizontal</string>
+    <string name="gamepad_axis_vertical">Vertical</string>
+    <string name="gamepad_axis_auto">Auto</string>
+    <string name="gamepad_axis_invert">Invert</string>
     <string name="replay_edge_wide">Replay skip assist</string>
     <string name="replay_edge_wide_hint">Lets a tap sampled a frame late still skip a replay. Try it if replays will not skip at 30 fps with frame generation. Applies at the next start.</string>
     <string name="battery_saver_on">Battery Saver is on: the game runs slower and less smoothly. Turn it off for 60 fps.</string>

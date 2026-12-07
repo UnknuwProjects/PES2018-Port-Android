@@ -651,6 +651,14 @@
     <string name="gamepad_pick_list">Pilih dari daftar</string>
     <string name="gamepad_analog">analog</string>
     <string name="gamepad_revert">Kembali ke bawaan</string>
+    <string name="gamepad_sticks">Stik analog</string>
+    <string name="gamepad_sticks_hint">Sumbu mana yang menggerakkan tiap arah stik, dan apakah dibalik. Otomatis adalah susunan biasa. Panel pause selalu mengikuti stik fisik.</string>
+    <string name="gamepad_left_stick">Stik kiri</string>
+    <string name="gamepad_right_stick">Stik kanan</string>
+    <string name="gamepad_axis_horizontal">Horizontal</string>
+    <string name="gamepad_axis_vertical">Vertikal</string>
+    <string name="gamepad_axis_auto">Otomatis</string>
+    <string name="gamepad_axis_invert">Balik</string>
     <string name="replay_edge_wide">Bantuan skip replay</string>
     <string name="replay_edge_wide_hint">Membuat ketukan yang terbaca terlambat satu frame tetap bisa melewati replay. Coba ini jika replay tidak bisa di-skip pada 30 fps dengan frame generation. Berlaku pada start berikutnya.</string>
     <string name="battery_saver_on">Penghemat baterai menyala: game berjalan lebih lambat dan kurang mulus. Matikan untuk 60 fps.</string>

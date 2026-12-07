@@ -651,6 +651,14 @@
     <string name="gamepad_pick_list">Elegir de la lista</string>
     <string name="gamepad_analog">analógico</string>
     <string name="gamepad_revert">Volver al valor predeterminado</string>
+    <string name="gamepad_sticks">Joysticks</string>
+    <string name="gamepad_sticks_hint">Qué eje mueve cada dirección del joystick y si está invertido. Automático es la disposición habitual. El panel de pausa siempre sigue los joysticks físicos.</string>
+    <string name="gamepad_left_stick">Joystick izquierdo</string>
+    <string name="gamepad_right_stick">Joystick derecho</string>
+    <string name="gamepad_axis_horizontal">Horizontal</string>
+    <string name="gamepad_axis_vertical">Vertical</string>
+    <string name="gamepad_axis_auto">Automático</string>
+    <string name="gamepad_axis_invert">Invertir</string>
     <string name="replay_edge_wide">Ayuda para saltar repeticiones</string>
     <string name="replay_edge_wide_hint">Permite que un toque leído un frame tarde salte una repetición. Pruébalo si las repeticiones no se saltan a 30 fps con generación de frames. Se aplica en el siguiente inicio.</string>
     <string name="battery_saver_on">El ahorro de batería está activado: el juego va más lento y menos fluido. Desactívalo para 60 fps.</string>

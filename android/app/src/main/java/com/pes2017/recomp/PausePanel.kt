@@ -839,6 +839,9 @@ class PausePanel(
     /**
      * Sticks for the open panel: left stick and hat walk the controls,
      * right stick steps a focused slider. Steps repeat while held.
+     * These are the pad's physical axes, read straight off the event --
+     * never the remapped guest axes -- so a bad axis remap cannot lock
+     * the player out of the panel that would undo it.
      */
     fun handleMotionEvent(event: MotionEvent): Boolean {
         if (!isOpen || event.action != MotionEvent.ACTION_MOVE) return false

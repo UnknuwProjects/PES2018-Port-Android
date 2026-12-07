@@ -1,6 +1,7 @@
 package com.pes2017.recomp
 
 import android.content.Context
+import android.view.MotionEvent
 import org.json.JSONObject
 import java.io.File
 
@@ -86,7 +87,134 @@ object GamepadMapping {
         var deviceName: String = "",
         var preferredPlayer: Int = 0,
         val assignments: MutableMap<String, String> = defaultAssignments().toMutableMap(),
+        var axes: StickAxes = StickAxes(),
     )
+
+    /**
+     * Which physical axis drives each stick direction, and whether it is
+     * flipped. "auto" is the layout pads normally report: X/Y on the left,
+     * Z/RZ on the right with RX/RY when a pad reports those instead. A
+     * named axis is read as-is, so a pad that swaps or crosses its axes
+     * can be put right. Guest rows are "lx", "ly", "rx", "ry".
+     */
+    data class StickAxes(
+        var leftX: String = "auto",
+        var leftY: String = "auto",
+        var rightX: String = "auto",
+        var rightY: String = "auto",
+        var invertLeftX: Boolean = false,
+        var invertLeftY: Boolean = false,
+        var invertRightX: Boolean = false,
+        var invertRightY: Boolean = false,
+    ) {
+        fun choice(guest: String): String = when (guest) {
+            "lx" -> leftX
+            "ly" -> leftY
+            "rx" -> rightX
+            else -> rightY
+        }
+
+        fun setChoice(guest: String, value: String) {
+            when (guest) {
+                "lx" -> leftX = value
+                "ly" -> leftY = value
+                "rx" -> rightX = value
+                else -> rightY = value
+            }
+        }
+
+        fun inverted(guest: String): Boolean = when (guest) {
+            "lx" -> invertLeftX
+            "ly" -> invertLeftY
+            "rx" -> invertRightX
+            else -> invertRightY
+        }
+
+        fun setInverted(guest: String, value: Boolean) {
+            when (guest) {
+                "lx" -> invertLeftX = value
+                "ly" -> invertLeftY = value
+                "rx" -> invertRightX = value
+                else -> invertRightY = value
+            }
+        }
+    }
+
+    /** Every axis a stick direction can be bound to, auto first. */
+    val axisChoices: List<String> = listOf("auto", "x", "y", "z", "rz", "rx", "ry")
+
+    private fun axisConstant(choice: String): Int? = when (choice) {
+        "x" -> MotionEvent.AXIS_X
+        "y" -> MotionEvent.AXIS_Y
+        "z" -> MotionEvent.AXIS_Z
+        "rz" -> MotionEvent.AXIS_RZ
+        "rx" -> MotionEvent.AXIS_RX
+        "ry" -> MotionEvent.AXIS_RY
+        else -> null
+    }
+
+    /** The stick axes in force for [profile]; unknown choices fall back to auto. */
+    fun resolveAxes(profile: Profile?): StickAxes {
+        val axes = profile?.axes?.copy() ?: StickAxes()
+        for (guest in listOf("lx", "ly", "rx", "ry")) {
+            if (axes.choice(guest) !in axisChoices) axes.setChoice(guest, "auto")
+        }
+        return axes
+    }
+
+    /**
+     * The guest stick values (lx, ly, rx, ry) for one motion event.
+     * [read] gives a physical axis with its dead zone already taken out;
+     * [has] says whether the pad reports an axis at all, which is what
+     * auto's right-stick fallback keys on. The guest's sticks point up
+     * where Android's point down, so verticals are negated, and an
+     * inverted direction flips once more.
+     */
+    fun stickValues(
+        axes: StickAxes,
+        has: (Int) -> Boolean,
+        read: (Int) -> Float,
+    ): FloatArray {
+        fun value(guest: String, auto: Int, fallback: Int?): Float {
+            val named = axisConstant(axes.choice(guest))
+            val raw = when {
+                named != null -> read(named)
+                fallback != null && !has(auto) -> read(fallback)
+                else -> read(auto)
+            }
+            val up = if (guest == "ly" || guest == "ry") -raw else raw
+            return if (axes.inverted(guest)) -up else up
+        }
+        return floatArrayOf(
+            value("lx", MotionEvent.AXIS_X, null),
+            value("ly", MotionEvent.AXIS_Y, null),
+            value("rx", MotionEvent.AXIS_Z, MotionEvent.AXIS_RX),
+            value("ry", MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY),
+        )
+    }
+
+    /** The axes as plain values for the profile file. */
+    fun axesToMap(axes: StickAxes): Map<String, Any> = mapOf(
+        "lx" to axes.leftX, "ly" to axes.leftY,
+        "rx" to axes.rightX, "ry" to axes.rightY,
+        "lx_invert" to axes.invertLeftX, "ly_invert" to axes.invertLeftY,
+        "rx_invert" to axes.invertRightX, "ry_invert" to axes.invertRightY,
+    )
+
+    /**
+     * The axes from plain values: anything missing, mistyped or unknown
+     * is the default, so a profile written before axes existed -- or by
+     * a newer build -- still loads as itself.
+     */
+    fun axesFromMap(values: Map<String, Any?>): StickAxes {
+        val axes = StickAxes()
+        for (guest in listOf("lx", "ly", "rx", "ry")) {
+            val choice = values[guest] as? String
+            if (choice != null && choice in axisChoices) axes.setChoice(guest, choice)
+            axes.setInverted(guest, values["${guest}_invert"] as? Boolean ?: false)
+        }
+        return axes
+    }
 
     /**
      * The assignments in force for [profile]: the defaults, with the
@@ -186,6 +314,16 @@ object GamepadMapping {
                         profile.assignments[guest] = rows.optString(guest)
                     }
                 }
+                val axes = item.optJSONObject("axes")
+                if (axes != null) {
+                    val values = mutableMapOf<String, Any?>()
+                    val keys = axes.keys()
+                    while (keys.hasNext()) {
+                        val name = keys.next()
+                        values[name] = axes.opt(name)
+                    }
+                    profile.axes = axesFromMap(values)
+                }
                 profiles[key] = profile
             }
         } catch (_: Throwable) {
@@ -207,7 +345,8 @@ object GamepadMapping {
                         .put("device", profile.deviceKey)
                         .put("name", profile.deviceName)
                         .put("player", profile.preferredPlayer)
-                        .put("assignments", rows),
+                        .put("assignments", rows)
+                        .put("axes", JSONObject(axesToMap(profile.axes))),
                 )
             }
             val text = JSONObject().put("version", 1).put("profiles", array).toString(2)

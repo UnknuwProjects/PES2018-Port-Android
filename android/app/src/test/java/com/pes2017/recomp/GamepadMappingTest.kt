@@ -1,5 +1,6 @@
 package com.pes2017.recomp
 
+import android.view.MotionEvent
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -85,6 +86,96 @@ class GamepadMappingTest {
         assertEquals("a", resolved["a"])     // unknown source: default stands
         assertEquals("", resolved["b"])      // deliberate unassignment stands
         assertEquals(null, resolved["nope"])
+    }
+
+    private fun sticks(
+        axes: GamepadMapping.StickAxes,
+        present: Set<Int>,
+        values: Map<Int, Float>,
+    ): FloatArray = GamepadMapping.stickValues(
+        axes, has = { it in present }, read = { values[it] ?: 0f },
+    )
+
+    private val allAxes = setOf(
+        MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z,
+        MotionEvent.AXIS_RZ, MotionEvent.AXIS_RX, MotionEvent.AXIS_RY,
+    )
+    private val sample = mapOf(
+        MotionEvent.AXIS_X to 0.5f, MotionEvent.AXIS_Y to -0.25f,
+        MotionEvent.AXIS_Z to 0.75f, MotionEvent.AXIS_RZ to 0.1f,
+        MotionEvent.AXIS_RX to 0.9f, MotionEvent.AXIS_RY to -0.9f,
+    )
+
+    @Test
+    fun defaultAxesAreTheUsualLayout() {
+        val values = sticks(GamepadMapping.StickAxes(), allAxes, sample)
+        assertEquals(0.5f, values[0], 0.0001f)
+        assertEquals(0.25f, values[1], 0.0001f)    // guest up is Android down
+        assertEquals(0.75f, values[2], 0.0001f)
+        assertEquals(-0.1f, values[3], 0.0001f)
+    }
+
+    @Test
+    fun autoRightStickFallsBackToRxRy() {
+        val present = allAxes - MotionEvent.AXIS_Z - MotionEvent.AXIS_RZ
+        val values = sticks(GamepadMapping.StickAxes(), present, sample)
+        assertEquals(0.9f, values[2], 0.0001f)
+        assertEquals(0.9f, values[3], 0.0001f)
+    }
+
+    @Test
+    fun aNamedAxisWinsOverAuto() {
+        val axes = GamepadMapping.StickAxes(rightX = "rx", rightY = "ry")
+        val values = sticks(axes, allAxes, sample)
+        assertEquals(0.9f, values[2], 0.0001f)
+        assertEquals(0.9f, values[3], 0.0001f)
+        // Swapping the left stick's directions reads them crossed.
+        val crossed = sticks(GamepadMapping.StickAxes(leftX = "y", leftY = "x"), allAxes, sample)
+        assertEquals(-0.25f, crossed[0], 0.0001f)
+        assertEquals(-0.5f, crossed[1], 0.0001f)
+    }
+
+    @Test
+    fun invertedDirectionsFlip() {
+        val axes = GamepadMapping.StickAxes(
+            invertLeftX = true, invertLeftY = true,
+            invertRightX = true, invertRightY = true,
+        )
+        val values = sticks(axes, allAxes, sample)
+        assertEquals(-0.5f, values[0], 0.0001f)
+        assertEquals(-0.25f, values[1], 0.0001f)
+        assertEquals(-0.75f, values[2], 0.0001f)
+        assertEquals(0.1f, values[3], 0.0001f)
+    }
+
+    @Test
+    fun oldProfilesHaveDefaultAxes() {
+        // No axes in the file at all, and nothing but defaults resolved.
+        assertEquals(GamepadMapping.StickAxes(), GamepadMapping.axesFromMap(emptyMap()))
+        assertEquals(GamepadMapping.StickAxes(), GamepadMapping.resolveAxes(null))
+        assertEquals(
+            GamepadMapping.StickAxes(),
+            GamepadMapping.resolveAxes(GamepadMapping.Profile("dev")),
+        )
+    }
+
+    @Test
+    fun axesSurviveTheFileRoundTrip() {
+        val axes = GamepadMapping.StickAxes(
+            leftX = "z", rightY = "ry", invertLeftY = true, invertRightX = true,
+        )
+        assertEquals(axes, GamepadMapping.axesFromMap(GamepadMapping.axesToMap(axes)))
+    }
+
+    @Test
+    fun unknownAxesFallBackToAuto() {
+        val axes = GamepadMapping.axesFromMap(
+            mapOf("lx" to "nope", "ly" to 3, "rx_invert" to "yes"),
+        )
+        assertEquals(GamepadMapping.StickAxes(), axes)
+        val profile = GamepadMapping.Profile("dev")
+        profile.axes.leftX = "nope"
+        assertEquals("auto", GamepadMapping.resolveAxes(profile).leftX)
     }
 
     @Test
