@@ -115,5 +115,12 @@ cmake -S . -B build-android -G Ninja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/an
       -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" $LAUNCH >logs-cmake.txt 2>&1 \
     || { tail -15 logs-cmake.txt; echo "cmake failed (logs-cmake.txt)"; exit 1; }
 ninja -C build-android -j"$JOBS" pes17
+# The adrenotools hook libraries are dlopened by path at runtime, so
+# nothing links them and the pes17 target alone never builds them all:
+# gsl_alloc_hook in particular only ever existed as a leftover in the
+# build folder, which a fresh CI checkout does not have. Build the set.
+if [ -d build-android/adrenotools ]; then
+  ninja -C build-android -j"$JOBS" hook_impl main_hook file_redirect_hook gsl_alloc_hook
+fi
 ls -la build-android/libpes17.so
 tools/verify_android_libs.sh build-android/libpes17.so
