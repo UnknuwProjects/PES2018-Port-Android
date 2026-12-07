@@ -12,15 +12,13 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="16dp">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/graphics_driver"
-        android:textColor="@color/pes_navy"
-        android:textSize="20sp"
-        android:textStyle="bold" />
+        style="@style/ScreenTitle" />
 
     <TextView
         android:id="@+id/driver_current"

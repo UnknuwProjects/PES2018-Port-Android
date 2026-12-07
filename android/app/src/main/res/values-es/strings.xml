@@ -254,11 +254,11 @@
     <string name="use_this_folder">Usar esta carpeta</string>
 
     <!-- pestañas y secciones de ajustes -->
-    <string name="tab_graphics">GRÁFICOS Y RENDIMIENTO</string>
+    <string name="tab_graphics">GRÁFICOS</string>
     <string name="tab_performance">RENDIMIENTO</string>
-    <string name="tab_controls">CONTROLES Y SONIDO</string>
+    <string name="tab_controls">CONTROLES</string>
     <string name="tab_advanced">AVANZADO</string>
-    <string name="tab_files">ARCHIVOS DEL JUEGO</string>
+    <string name="tab_files">ARCHIVOS</string>
     <string name="section_preset">Preajuste de calidad</string>
     <string name="section_display">Pantalla</string>
     <string name="section_image_quality">Calidad de imagen</string>
@@ -269,7 +269,7 @@
     <string name="section_experiments">Experimentos (para cazar fallos)</string>
     <string name="experiments_hint">Para teléfonos con un fallo de imagen, como un destello negro o jugadores negros. Cambia uno cada vez, reinicia el juego, juega un partido y captúralo (CAPTURE) con lo que viste. Déjalo como estaba si no ayuda. Surte efecto en el próximo arranque.</string>
     <string name="arena_hint">Tamaño de la arena de fotogramas en MB. Los teléfonos con mucha memoria usan una grande por defecto; una más pequeña es la que usan los teléfonos que se ven bien.</string>
-    <string name="arena_auto">Automático</string>
+    <string name="arena_auto">Auto</string>
     <string name="exp_legacy">Ruta de renderizado clásica</string>
     <string name="exp_legacy_hint">Dibuja con pasadas de renderizado y estado fijado, como los teléfonos antiguos, en lugar de renderizado dinámico.</string>
     <string name="exp_no_table">Saltar la pasada de la tabla de color</string>
@@ -285,7 +285,7 @@
     <string name="developer_tools">Herramientas de desarrollador</string>
     <string name="developer_tools_hint">Muestra en un partido las herramientas de depuración: el botón CAPTURE, el botón REC MACRO junto a Menú, la reproducción de macros en el menú de pausa, la tarjeta de detalle y la consola del HUD, y las opciones de prueba de abajo. Déjalo desactivado para jugar.</string>
     <string name="section_hud">HUD de rendimiento</string>
-    <string name="hud_off">Desactivado</string>
+    <string name="hud_off">No</string>
     <string name="hud_minimal">Mínimo</string>
     <string name="hud_normal">Normal</string>
     <string name="hud_complete">Completo</string>
@@ -338,8 +338,8 @@
     <string name="frame_gen">Generación de fotogramas (30 a 60)</string>
     <string name="frame_gen_hint">El juego dibuja 30 fotogramas por segundo y un fotograma generado entre cada dos rellena los huecos, así que la pantalla de 60 Hz se mantiene fluida con cerca de la mitad de trabajo y calor. El movimiento rápido puede verse suave. Fija el límite de 30 fps mientras está activo.</string>
     <string name="fsr_sharp">Nitidez: %1$.1f</string>
-    <string name="widescreen">Panorámica (llenar la pantalla)</string>
-    <string name="fill_screen">Llenar la pantalla (estirar)</string>
+    <string name="widescreen">Cámara panorámica (móviles anchos)</string>
+    <string name="fill_screen">Estirar para llenar (pantallas estrechas)</string>
     <string name="fill_screen_hint">Estira el juego sobre toda la pantalla en una pantalla más estrecha que 16:9, como una tableta, en lugar de mostrar bandas negras arriba y abajo. La imagen se deforma. Surte efecto en el próximo arranque.</string>
     <string name="section_game_text">Texto del juego</string>
     <string name="section_language">Idioma</string>
@@ -635,4 +635,5 @@
     <string name="gamepad_revert">Volver al valor predeterminado</string>
     <string name="replay_edge_wide">Ayuda para saltar repeticiones</string>
     <string name="replay_edge_wide_hint">Permite que un toque leído un frame tarde salte una repetición. Pruébalo si las repeticiones no se saltan a 30 fps con generación de frames. Se aplica en el siguiente inicio.</string>
+    <string name="battery_saver_on">El ahorro de batería está activado: el juego va más lento y menos fluido. Desactívalo para 60 fps.</string>
 </resources>

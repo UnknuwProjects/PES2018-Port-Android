@@ -1364,7 +1364,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     private fun warnIfPowerSaving() {
         val power = getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager ?: return
         if (power.isPowerSaveMode)
-            android.widget.Toast.makeText(this, "Battery Saver is on: the game runs slower and less smoothly. Turn it off for 60 fps.",
+            android.widget.Toast.makeText(this, R.string.battery_saver_on,
                 android.widget.Toast.LENGTH_LONG).show()
     }
 

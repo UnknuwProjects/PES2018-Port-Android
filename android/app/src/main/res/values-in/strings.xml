@@ -254,11 +254,11 @@
     <string name="use_this_folder">Pakai folder ini</string>
 
     <!-- tab dan seksi pengaturan -->
-    <string name="tab_graphics">GRAFIS &amp; PERFORMA</string>
+    <string name="tab_graphics">GRAFIS</string>
     <string name="tab_performance">PERFORMA</string>
-    <string name="tab_controls">KONTROL &amp; SUARA</string>
+    <string name="tab_controls">KONTROL</string>
     <string name="tab_advanced">LANJUTAN</string>
-    <string name="tab_files">FILE GAME</string>
+    <string name="tab_files">FILE</string>
     <string name="section_preset">Preset kualitas</string>
     <string name="section_display">Tampilan</string>
     <string name="section_image_quality">Kualitas gambar</string>
@@ -269,7 +269,7 @@
     <string name="section_experiments">Eksperimen (untuk berburu bug)</string>
     <string name="experiments_hint">Untuk HP dengan bug gambar, seperti kedipan hitam atau pemain hitam. Ubah satu per satu, mulai ulang game, mainkan satu pertandingan, dan capture (CAPTURE) bersama apa yang kamu lihat. Kembalikan kalau tidak membantu. Berlaku saat game berikutnya dimulai.</string>
     <string name="arena_hint">Ukuran frame arena dalam MB. HP dengan memori besar memakai yang besar secara bawaan; yang lebih kecil adalah yang dipakai HP yang tampilannya benar.</string>
-    <string name="arena_auto">Otomatis</string>
+    <string name="arena_auto">Auto</string>
     <string name="exp_legacy">Jalur render klasik</string>
     <string name="exp_legacy_hint">Menggambar dengan render pass dan state yang sudah dibakar (baked), seperti HP lama, bukan dynamic rendering.</string>
     <string name="exp_no_table">Lewati pass tabel warna</string>
@@ -338,8 +338,8 @@
     <string name="frame_gen">Frame generation (30 ke 60)</string>
     <string name="frame_gen_hint">Game menggambar 30 frame per detik dan satu frame buatan di antara tiap dua frame mengisi celahnya, jadi layar 60 Hz tetap mulus dengan kira-kira separuh kerja dan panas. Gerakan cepat bisa terlihat lembut. Mengatur batas 30 fps selama menyala.</string>
     <string name="fsr_sharp">Ketajaman: %1$.1f</string>
-    <string name="widescreen">Widescreen (isi layar)</string>
-    <string name="fill_screen">Isi layar (regangkan)</string>
+    <string name="widescreen">Kamera widescreen (HP lebar)</string>
+    <string name="fill_screen">Regangkan isi layar (layar sempit)</string>
     <string name="fill_screen_hint">Meregangkan game ke seluruh layar pada layar yang lebih sempit dari 16:9, seperti tablet, bukan menampilkan bar hitam di atas dan bawah. Gambarnya teregang tidak proporsional. Berlaku saat game berikutnya dimulai.</string>
     <string name="section_game_text">Teks game</string>
     <string name="section_language">Bahasa</string>
@@ -635,4 +635,5 @@
     <string name="gamepad_revert">Kembali ke bawaan</string>
     <string name="replay_edge_wide">Bantuan skip replay</string>
     <string name="replay_edge_wide_hint">Membuat ketukan yang terbaca terlambat satu frame tetap bisa melewati replay. Coba ini jika replay tidak bisa di-skip pada 30 fps dengan frame generation. Berlaku pada start berikutnya.</string>
+    <string name="battery_saver_on">Penghemat baterai menyala: game berjalan lebih lambat dan kurang mulus. Matikan untuk 60 fps.</string>
 </resources>

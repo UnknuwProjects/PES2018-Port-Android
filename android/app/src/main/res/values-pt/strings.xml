@@ -254,11 +254,11 @@
     <string name="use_this_folder">Usar esta pasta</string>
 
     <!-- abas e seções das configurações -->
-    <string name="tab_graphics">GRÁFICOS E DESEMPENHO</string>
+    <string name="tab_graphics">GRÁFICOS</string>
     <string name="tab_performance">DESEMPENHO</string>
-    <string name="tab_controls">CONTROLES E SOM</string>
+    <string name="tab_controls">CONTROLES</string>
     <string name="tab_advanced">AVANÇADO</string>
-    <string name="tab_files">ARQUIVOS DO JOGO</string>
+    <string name="tab_files">ARQUIVOS</string>
     <string name="section_preset">Predefinição de qualidade</string>
     <string name="section_display">Tela</string>
     <string name="section_image_quality">Qualidade de imagem</string>
@@ -269,7 +269,7 @@
     <string name="section_experiments">Experimentos (para caçar bugs)</string>
     <string name="experiments_hint">Para celulares com um bug de imagem, como um flash preto ou jogadores pretos. Mude um de cada vez, reinicie o jogo, jogue uma partida e capture (CAPTURE) com o que você viu. Volte atrás se não ajudar. Vale no próximo início.</string>
     <string name="arena_hint">Tamanho da arena de quadros em MB. Celulares com muita memória usam uma grande por padrão; uma menor é a que os celulares que ficam certos usam.</string>
-    <string name="arena_auto">Automático</string>
+    <string name="arena_auto">Auto</string>
     <string name="exp_legacy">Caminho de renderização clássico</string>
     <string name="exp_legacy_hint">Desenha com passes de renderização e estado assado, como os celulares mais antigos, em vez de renderização dinâmica.</string>
     <string name="exp_no_table">Pular o passe da tabela de cores</string>
@@ -338,8 +338,8 @@
     <string name="frame_gen">Geração de quadros (30 para 60)</string>
     <string name="frame_gen_hint">O jogo desenha 30 quadros por segundo e um quadro gerado entre cada dois preenche as lacunas, então a tela de 60 Hz fica suave com cerca de metade do trabalho e do calor. Movimento rápido pode parecer macio. Define o limite de 30 fps enquanto estiver ligado.</string>
     <string name="fsr_sharp">Nitidez: %1$.1f</string>
-    <string name="widescreen">Widescreen (preencher a tela)</string>
-    <string name="fill_screen">Preencher a tela (esticar)</string>
+    <string name="widescreen">Câmera widescreen (celulares largos)</string>
+    <string name="fill_screen">Esticar para preencher (telas estreitas)</string>
     <string name="fill_screen_hint">Estica o jogo por toda a tela numa tela mais estreita que 16:9, como um tablet, em vez de mostrar faixas pretas em cima e embaixo. A imagem fica esticada fora de forma. Vale no próximo início.</string>
     <string name="section_game_text">Texto do jogo</string>
     <string name="section_language">Idioma</string>
@@ -635,4 +635,5 @@
     <string name="gamepad_revert">Voltar ao padrão</string>
     <string name="replay_edge_wide">Ajuda para pular replay</string>
     <string name="replay_edge_wide_hint">Permite que um toque lido um frame atrasado ainda pule um replay. Experimente se os replays não pulam a 30 fps com geração de frames. Vale na próxima inicialização.</string>
+    <string name="battery_saver_on">A economia de bateria está ligada: o jogo roda mais lento e menos fluido. Desligue para 60 fps.</string>
 </resources>

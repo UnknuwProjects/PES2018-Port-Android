@@ -260,11 +260,11 @@
     <string name="use_this_folder">Use this folder</string>
 
     <!-- settings tabs and sections -->
-    <string name="tab_graphics">GRAPHICS &amp; PERFORMANCE</string>
+    <string name="tab_graphics">GRAPHICS</string>
     <string name="tab_performance">PERFORMANCE</string>
-    <string name="tab_controls">CONTROLS &amp; SOUND</string>
+    <string name="tab_controls">CONTROLS</string>
     <string name="tab_advanced">ADVANCED</string>
-    <string name="tab_files">GAME FILES</string>
+    <string name="tab_files">FILES</string>
     <string name="section_preset">Quality preset</string>
     <string name="section_display">Display</string>
     <string name="section_image_quality">Image quality</string>
@@ -344,8 +344,8 @@
     <string name="frame_gen">Frame generation (30 to 60)</string>
     <string name="frame_gen_hint">The game draws 30 frames a second and a frame made between each two fills the gaps, so the 60 Hz screen stays smooth for about half the work and heat. Fast movement can look soft. Sets the 30 fps limit while on.</string>
     <string name="fsr_sharp">Sharpness: %1$.1f</string>
-    <string name="widescreen">Widescreen (fill the screen)</string>
-    <string name="fill_screen">Fill the screen (stretch)</string>
+    <string name="widescreen">Widescreen camera (wide phones)</string>
+    <string name="fill_screen">Stretch to fill (narrow screens)</string>
     <string name="fill_screen_hint">Stretches the game over the whole screen on a screen narrower than 16:9, such as a tablet, instead of showing black bars above and below. The picture is stretched out of shape. Takes effect on the next start.</string>
     <string name="section_game_text">Game text</string>
     <string name="section_language">Language</string>
@@ -641,4 +641,5 @@
     <string name="gamepad_revert">Revert to default</string>
     <string name="replay_edge_wide">Replay skip assist</string>
     <string name="replay_edge_wide_hint">Lets a tap sampled a frame late still skip a replay. Try it if replays will not skip at 30 fps with frame generation. Applies at the next start.</string>
+    <string name="battery_saver_on">Battery Saver is on: the game runs slower and less smoothly. Turn it off for 60 fps.</string>
 </resources>
