@@ -719,7 +719,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         // multisampling at all and a game that asks for it may not start, so it stays
         // off for as long as that driver is the one in use, whatever the switch says.
         NativeBridge.nativeSetOption("PES17_NO_MSAA", if (prefs.multisampling && !prefs.maliSx2InUse) "0" else "1")
-        if (prefs.renderScale in 1..3) {
+        if (prefs.renderScale in 1..DeviceProfile.MAX_RENDER_SCALE) {
             NativeBridge.nativeSetOption("PES17_SCALE", prefs.renderScale.toString())
         }
         NativeBridge.nativeSetOption("PES17_STUTTERS", "1")

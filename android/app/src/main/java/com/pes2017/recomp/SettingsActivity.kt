@@ -104,7 +104,7 @@ class SettingsActivity : LocalizedActivity() {
         bar(R.id.ball_scale, R.id.ball_scale_label, 20, (prefs.ballScalePercent - 100) / 10,
             { getString(R.string.ball_scale, 100 + it * 10) }) { prefs.ballScalePercent = 100 + it * 10 }
         bar(R.id.scene_scale, R.id.scene_scale_label, 10, (prefs.sceneScalePercent - 50) / 5,
-            { getString(R.string.scene_scale, 50 + it * 5) }) { prefs.sceneScalePercent = 50 + it * 5; presetTouched() }
+            { sceneScaleLabel(50 + it * 5) }) { prefs.sceneScalePercent = 50 + it * 5; presetTouched() }
         switch(R.id.msaa, prefs.multisampling) { prefs.multisampling = it; presetTouched() }
         switch(R.id.fsr, prefs.fsr) { prefs.fsr = it; presetTouched() }
         switch(R.id.frame_gen, prefs.frameGeneration) { prefs.frameGeneration = it; presetTouched() }
@@ -156,7 +156,11 @@ class SettingsActivity : LocalizedActivity() {
 
         // ---- advanced: rendering, memory, testing ----
         bar(R.id.render_scale, R.id.render_scale_label, DeviceProfile.MAX_RENDER_SCALE - 1, prefs.renderScale - 1,
-            { getString(R.string.render_scale, it + 1) }) { prefs.renderScale = it + 1; presetTouched() }
+            { renderScaleLabel(it + 1) }) {
+            prefs.renderScale = it + 1
+            findViewById<TextView>(R.id.scene_scale_label).text = sceneScaleLabel(prefs.sceneScalePercent)
+            presetTouched()
+        }
         switch(R.id.load_scale, prefs.loadScale) { prefs.loadScale = it; presetTouched() }
         switch(R.id.low_memory, prefs.lowMemory) { prefs.lowMemory = it; presetTouched() }
         // 0 means "let the runtime decide"; then 128 MB steps to 2 GB.
@@ -734,6 +738,21 @@ class SettingsActivity : LocalizedActivity() {
     private fun textureText(step: Int): String =
         if (step == 0) getString(R.string.texture_budget_auto)
         else getString(R.string.texture_budget, step * 128)
+
+    private fun renderScaleLabel(scale: Int): String {
+        val size = ResolutionLabels.internal(scale)
+        return getString(R.string.render_scale, scale, size.width, size.height)
+    }
+
+    private fun sceneScaleLabel(percent: Int): String {
+        val size = ResolutionLabels.scene(prefs.renderScale, percent)
+        val label = if (ResolutionLabels.sceneApplies(prefs.renderScale)) {
+            R.string.scene_scale
+        } else {
+            R.string.scene_scale_unused
+        }
+        return getString(label, percent, size.width, size.height)
+    }
 
     private fun switch(id: Int, initial: Boolean, onChange: (Boolean) -> Unit) {
         val view: SwitchCompat = findViewById(id)

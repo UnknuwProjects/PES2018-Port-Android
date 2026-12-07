@@ -13,8 +13,9 @@
     <string name="qg_menu">Grafis &amp; performa</string>
     <string name="qg_title">Grafis &amp; performa</string>
     <string name="qg_preset">Preset</string>
-    <string name="qg_scene">Resolusi adegan: %1$d%%</string>
-    <string name="qg_scale">Resolusi internal: %1$dx (1x = 1280x720; 2x, 3x atau 4x untuk GPU yang kuat)</string>
+    <string name="qg_scene">Resolusi adegan: %1$d%% (%2$d×%3$d)</string>
+    <string name="qg_scene_unused">Resolusi adegan: %1$d%% (tidak dipakai di atas 1x; %2$d×%3$d)</string>
+    <string name="qg_scale">Resolusi internal: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Batas frame rate: %1$d</string>
     <string name="qg_msaa">Anti-aliasing (MSAA)</string>
     <string name="qg_fsr">Upscaler FSR</string>
@@ -314,13 +315,14 @@
     <string name="section_files">File game</string>
     <string name="resolution">Resolusi tampilan: %1$d%%</string>
     <string name="resolution_hint">Berapa banyak piksel yang digambar di layar, sebagai bagian darinya. Tampilan menaikkan hasilnya. PES menggambar pada 1280×720 yang tetap, jadi ini kebanyakan menukar ketajaman dengan baterai.</string>
-    <string name="render_scale">Pengali render internal: %1$dx</string>
+    <string name="render_scale">Pengali render internal: %1$dx (%2$d×%3$d)</string>
     <string name="render_scale_hint">Menggambar pertandingan pada 2x, 3x atau 4x dari 1280×720 milik konsol. Butuh banyak GPU; biarkan di 1x kecuali HP-nya punya ruang sisa.</string>
     <string name="msaa">Tepi halus (multisampling)</string>
     <string name="msaa_hint">Menjaga garis lapangan yang tipis tidak pecah jadi garis putus-putus. Murah di kebanyakan HP; matikan kalau pertandingan tersendat.</string>
     <string name="prefer_60">Kunci tampilan ke 60 Hz</string>
     <string name="prefer_60_hint">Frame konsol adalah frame 60 Hz. Menguncinya menghindari ritme yang tidak rata dan menghemat baterai di layar 90/120 Hz.</string>
-    <string name="scene_scale">Kualitas render pertandingan: %1$d%%</string>
+    <string name="scene_scale">Kualitas render pertandingan: %1$d%% (%2$d×%3$d)</string>
+    <string name="scene_scale_unused">Kualitas render pertandingan: %1$d%% (tidak dipakai di atas 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Ukuran bola: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Menggambar bola pertandingan sebesar ini lebih besar supaya lebih mudah diikuti di layar kecil. 100% adalah ukuran aslinya.</string>
     <string name="scene_scale_hint" formatted="false">Seberapa besar adegan 3D digambar sebelum diregangkan ke frame. 75% adalah bawaannya: piksel berkurang sekitar 44% untuk gambar yang kebanyakan pemain tidak bisa bedakan. Naikkan ke 100% di HP yang kuat.</string>

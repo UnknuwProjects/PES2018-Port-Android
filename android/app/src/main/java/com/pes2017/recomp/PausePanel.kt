@@ -231,8 +231,14 @@ class PausePanel(
         ballLabel = panel.findViewById(R.id.panel_ball_label)
         ballBar = panel.findViewById(R.id.panel_ball)
 
-        bindBar(scaleBar) { values.scale = it + 1; scaleLabel.text = activity.getString(R.string.qg_scale, values.scale); sceneBar.isEnabled = values.scale == 1; touched() }
-        bindBar(sceneBar) { values.scene = 50 + it * 5; sceneLabel.text = activity.getString(R.string.qg_scene, values.scene); touched() }
+        bindBar(scaleBar) {
+            values.scale = it + 1
+            scaleLabel.text = scaleLabelText()
+            sceneLabel.text = sceneLabelText()
+            sceneBar.isEnabled = values.scale == 1
+            touched()
+        }
+        bindBar(sceneBar) { values.scene = 50 + it * 5; sceneLabel.text = sceneLabelText(); touched() }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
         bindBar(fpsBar) { values.fps = 30 + it * 5; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
         bindBar(textureBar) {
@@ -287,6 +293,21 @@ class PausePanel(
         if (step == 0) activity.getString(R.string.texture_budget_auto)
         else activity.getString(R.string.texture_budget, step * 128)
 
+    private fun scaleLabelText(): String {
+        val size = ResolutionLabels.internal(values.scale)
+        return activity.getString(R.string.qg_scale, values.scale, size.width, size.height)
+    }
+
+    private fun sceneLabelText(): String {
+        val size = ResolutionLabels.scene(values.scale, values.scene)
+        val label = if (ResolutionLabels.sceneApplies(values.scale)) {
+            R.string.qg_scene
+        } else {
+            R.string.qg_scene_unused
+        }
+        return activity.getString(label, values.scene, size.width, size.height)
+    }
+
     /** A staged control moved by hand: the preset no longer describes the values. */
     private fun touched() {
         if (values.preset != DeviceProfile.PRESET_CUSTOM) {
@@ -306,10 +327,10 @@ class PausePanel(
         presetCustom.visibility =
             if (values.preset == DeviceProfile.PRESET_CUSTOM) View.VISIBLE else View.GONE
         scaleBar.progress = values.scale - 1
-        scaleLabel.text = activity.getString(R.string.qg_scale, values.scale)
+        scaleLabel.text = scaleLabelText()
         sceneBar.progress = (values.scene - 50) / 5
         sceneBar.isEnabled = values.scale == 1
-        sceneLabel.text = activity.getString(R.string.qg_scene, values.scene)
+        sceneLabel.text = sceneLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
         sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness)
         fpsBar.progress = (values.fps - 30) / 5

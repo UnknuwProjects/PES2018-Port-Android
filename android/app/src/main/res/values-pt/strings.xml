@@ -13,8 +13,9 @@
     <string name="qg_menu">Gráficos e desempenho</string>
     <string name="qg_title">Gráficos e desempenho</string>
     <string name="qg_preset">Predefinição</string>
-    <string name="qg_scene">Resolução da cena: %1$d%%</string>
-    <string name="qg_scale">Resolução interna: %1$dx (1x = 1280x720; 2x, 3x ou 4x para GPUs potentes)</string>
+    <string name="qg_scene">Resolução da cena: %1$d%% (%2$d×%3$d)</string>
+    <string name="qg_scene_unused">Resolução da cena: %1$d%% (sem uso acima de 1x; %2$d×%3$d)</string>
+    <string name="qg_scale">Resolução interna: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Limite de quadros: %1$d</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>
     <string name="qg_fsr">Upscaler FSR</string>
@@ -314,13 +315,14 @@
     <string name="section_files">Arquivos do jogo</string>
     <string name="resolution">Resolução da tela: %1$d%%</string>
     <string name="resolution_hint">Quantos pixels são desenhados na tela, como uma parcela dela. A tela amplia o resultado. O PES desenha em 1280×720 fixos, então isto basicamente troca nitidez por bateria.</string>
-    <string name="render_scale">Multiplicador de renderização interna: %1$dx</string>
+    <string name="render_scale">Multiplicador de renderização interna: %1$dx (%2$d×%3$d)</string>
     <string name="render_scale_hint">Desenha a partida em 2x, 3x ou 4x os 1280×720 do console. Precisa de muita GPU; deixe em 1x, a menos que o celular tenha folga.</string>
     <string name="msaa">Bordas suaves (multisampling)</string>
     <string name="msaa_hint">Impede que as linhas finas do gramado se quebrem em traços. Barato na maioria dos celulares; desligue se a partida engasgar.</string>
     <string name="prefer_60">Travar a tela em 60 Hz</string>
     <string name="prefer_60_hint">O quadro do console é um quadro de 60 Hz. Travar evita ritmo irregular e economiza bateria em telas de 90/120 Hz.</string>
-    <string name="scene_scale">Qualidade de renderização da partida: %1$d%%</string>
+    <string name="scene_scale">Qualidade de renderização da partida: %1$d%% (%2$d×%3$d)</string>
+    <string name="scene_scale_unused">Qualidade de renderização da partida: %1$d%% (sem uso acima de 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Tamanho da bola: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Desenha a bola da partida deste tamanho maior para acompanhá-la melhor numa tela pequena. 100% é o tamanho original.</string>
     <string name="scene_scale_hint" formatted="false">O tamanho em que a cena 3D é desenhada antes de ser esticada para o quadro. 75% é o padrão: cerca de 44% menos pixels para uma imagem que a maioria dos jogadores não distingue. Vá a 100% num celular forte.</string>

@@ -13,8 +13,9 @@
     <string name="qg_menu">Graphics &amp; performance</string>
     <string name="qg_title">Graphics &amp; performance</string>
     <string name="qg_preset">Preset</string>
-    <string name="qg_scene">Scene resolution: %1$d%%</string>
-    <string name="qg_scale">Internal resolution: %1$dx (1x = 1280x720; 2x, 3x or 4x for powerful GPUs)</string>
+    <string name="qg_scene">Scene resolution: %1$d%% (%2$d×%3$d)</string>
+    <string name="qg_scene_unused">Scene resolution: %1$d%% (unused above 1x; %2$d×%3$d)</string>
+    <string name="qg_scale">Internal resolution: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Frame rate limit: %1$d</string>
     <string name="qg_msaa">Anti-aliasing (MSAA)</string>
     <string name="qg_fsr">FSR upscaler</string>
@@ -320,13 +321,14 @@
     <string name="section_files">Game files</string>
     <string name="resolution">Display resolution: %1$d%%</string>
     <string name="resolution_hint">How many pixels are drawn on the screen, as a share of it. The display scales the result up. PES draws at a fixed 1280\u00d7720, so this mostly trades sharpness for battery.</string>
-    <string name="render_scale">Internal render multiplier: %1$dx</string>
+    <string name="render_scale">Internal render multiplier: %1$dx (%2$d×%3$d)</string>
     <string name="render_scale_hint">Draws the match at 2x, 3x or 4x the console\u2019s 1280\u00d7720. Needs a lot of GPU; leave at 1x unless the phone has room to spare.</string>
     <string name="msaa">Smooth edges (multisampling)</string>
     <string name="msaa_hint">Keeps thin pitch lines from breaking into dashes. Cheap on most phones; turn it off if the match stutters.</string>
     <string name="prefer_60">Lock display to 60 Hz</string>
     <string name="prefer_60_hint">The console\u2019s frame is a 60 Hz frame. Locking avoids uneven pacing and saves battery on 90/120 Hz screens.</string>
-    <string name="scene_scale">Match render quality: %1$d%%</string>
+    <string name="scene_scale">Match render quality: %1$d%% (%2$d×%3$d)</string>
+    <string name="scene_scale_unused">Match render quality: %1$d%% (unused above 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Ball size: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Draws the match ball this much larger so it is easier to follow on a small screen. 100% is the original size.</string>
     <string name="scene_scale_hint" formatted="false">How large the 3D scene is drawn before it is stretched to the frame. 75% is the default: about 44% fewer pixels for a picture most players cannot tell apart. Go to 100% on a strong phone.</string>

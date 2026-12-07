@@ -210,7 +210,7 @@ A resolve does not end the submission unless the slot's arena share is half used
 
 ## Resolution scale
 
-`PES17_SCALE=2` or `3`, read once at start-up, makes every EDRAM surface, every
+`PES17_SCALE=2`, `3` or `4`, read once at start-up, makes every EDRAM surface, every
 resolve copy and the present images that many times wider and taller. The
 title is not told. A `Target`'s and a `Resolved`'s sizes, the keys, and every
 rectangle worked out from the registers stay in the title's pixels, and are
