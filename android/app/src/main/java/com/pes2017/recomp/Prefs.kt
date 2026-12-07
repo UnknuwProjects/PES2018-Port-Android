@@ -165,10 +165,10 @@ class Prefs(context: Context) {
     /**
      * The pause panel's Testing tab: bindless descriptors
      * (PES17_TESTING_BINDLESS). Off by default while it is tested: on,
+     * textures live in one descriptor table the shader indexes by a pushed
+     * index, where the driver offers descriptor indexing whole; otherwise
      * texture descriptor sets are pooled and reused instead of allocated
-     * per combination, writing only the slots that have to change, with
-     * descriptor indexing's partially bound bindings where the driver
-     * offers them. Stored and staged like the other Testing switches.
+     * per combination. Stored and staged like the other Testing switches.
      */
     var testingBindless: Boolean
         get() = store.getBoolean(KEY_TESTING_BINDLESS, false)

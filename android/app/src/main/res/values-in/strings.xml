@@ -59,7 +59,7 @@
     <string name="testing_display_pacing">Pacing display</string>
     <string name="testing_display_pacing_hint">Menyala, frame dilepas mengikuti refresh layar, diukur dari kapan frame benar-benar sampai ke layar, jadi batas 30 fps jatuh di setiap refresh kedua dan tidak bergeser melintasi refresh. Dengan frame generation, frame buatan mengambil refresh satunya. Kalau HP tidak bisa melaporkan timing display, frame ditampilkan persis seperti sebelumnya. Perlu mulai ulang.</string>
     <string name="testing_bindless">Descriptor bindless</string>
-    <string name="testing_bindless_hint">Menyala, descriptor set tekstur di-pool dan dipakai ulang, tidak dibuat untuk tiap kombinasi, dan hanya slot yang berubah yang ditulis; kalau driver menyediakan descriptor indexing, hanya slot yang dipakai shader yang ditulis. Mati secara bawaan selama diuji. Perlu mulai ulang.</string>
+    <string name="testing_bindless_hint">Menyala, tekstur tinggal di satu tabel descriptor yang diindeks langsung oleh shader, kalau driver menyediakan descriptor indexing secara utuh; kalau tidak, descriptor set tekstur di-pool dan dipakai ulang, tidak dibuat untuk tiap kombinasi. Mati secara bawaan selama diuji. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>

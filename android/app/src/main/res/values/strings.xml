@@ -59,7 +59,7 @@
     <string name="testing_display_pacing">Display pacing</string>
     <string name="testing_display_pacing_hint">On, frames are released against the screen\'s refresh, measured from when frames actually reach it, so a 30 fps limit lands on every second refresh instead of drifting across them. With frame generation the made frame takes the other refresh. If the phone cannot report display timing, frames are shown exactly as before. Needs a restart.</string>
     <string name="testing_bindless">Bindless descriptors</string>
-    <string name="testing_bindless_hint">On, texture descriptor sets are pooled and reused instead of made for every combination, writing only the slots that change; where the driver offers descriptor indexing, only the slots a shader uses are written. Off by default while it is tested. Needs a restart.</string>
+    <string name="testing_bindless_hint">On, textures live in one descriptor table the shader indexes directly, where the driver offers descriptor indexing whole; otherwise texture descriptor sets are pooled and reused instead of made for every combination. Off by default while it is tested. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>

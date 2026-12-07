@@ -75,8 +75,12 @@ namespace vk::textures
     // for unbound slots and for a texture of the wrong kind (`kinds`).
     // `declared` masks the slots the shaders declare: with the bindless
     // switch on a pooled set is reused and only needed slots are written.
+    // With the descriptor table running the set is the table's, the same
+    // every draw, and `indices` takes each slot's entry in its kind's array
+    // (zero, the fallback, where a slot is undeclared or unbound) for the
+    // draw to push.
     void* DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds = nullptr,
-                        uint32_t declared = ~0u);
+                        uint32_t declared = ~0u, uint32_t* indices = nullptr);
 
     bool Readback(uint64_t id, std::vector<uint8_t>& bytes, const char** error);
 

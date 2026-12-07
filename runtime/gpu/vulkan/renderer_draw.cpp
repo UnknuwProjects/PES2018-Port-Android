@@ -1002,7 +1002,7 @@ namespace vk::renderer::detail
     }
 
     VkDescriptorSet TextureSetFor(const gpu::RegisterFile& r, uint32_t mask, const uint8_t* kinds,
-                                  uint32_t& scaled)
+                                  uint32_t& scaled, uint32_t* indices)
     {
         scaled = 0;
         Stopwatch watch(g.textureNanoseconds);
@@ -1220,7 +1220,8 @@ namespace vk::renderer::detail
                     ids[slot] = vk::textures::NoteDrawnInWorld(ids[slot]);
             if (g.drawRecord) NoteDrawTexture(slot, fetch, ids[slot], false, 0, writtenBack);
         }
-        return static_cast<VkDescriptorSet>(vk::textures::DescriptorSet(ids, kinds, mask));
+        return static_cast<VkDescriptorSet>(
+            vk::textures::DescriptorSet(ids, kinds, mask, indices));
     }
 
     // A draw as the recorder thread makes it: the state that changed since the
@@ -1233,7 +1234,7 @@ namespace vk::renderer::detail
             kNdc = 1, kPipeline = 2, kViewport = 4, kScissor = 8, kDepthBias = 16,
             kStencil = 32, kConstants = 64, kTextures = 128, kAlphaTest = 256,
             kIndexBuffer = 512, kIndexed = 1024, kFaces = 2048, kDepthTests = 4096,
-            kScaled = 8192,
+            kScaled = 8192, kTextureIndices = 16384,
         };
         uint32_t set = 0;
         VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -1244,6 +1245,7 @@ namespace vk::renderer::detail
         float depthBias[2]{};
         uint32_t stencil[2]{};
         uint32_t push[4]{};
+        uint32_t textureIndices[bindings::kTextureSlots]{};
         uint32_t scaled = 0;
         float scaledFactors[2]{};
         VkCullModeFlags cullMode = 0;
@@ -1318,6 +1320,10 @@ namespace vk::renderer::detail
             if (set & kAlphaTest)
                 vkCmdPushConstants(command, layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                                    bindings::kPixelPushOffset, sizeof push, push);
+            if (set & kTextureIndices)
+                vkCmdPushConstants(command, layout, kBoth,
+                                   bindings::kTextureIndexPushOffset,
+                                   sizeof textureIndices, textureIndices);
             if (set & kIndexBuffer) vkCmdBindIndexBuffer(command, indexBuffer, 0, indexType);
             if (set & kIndexed) vkCmdDrawIndexed(command, count, 1, firstIndex, vertexOffset, 0);
             else vkCmdDraw(command, count, 1, uint32_t(vertexOffset), 0);
@@ -2138,9 +2144,11 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                        ? pixel->translation.textureKinds[s]
                        : vertex->translation.textureKinds[s];
     uint32_t scaledSlots = 0;
+    uint32_t textureIndices[bindings::kTextureSlots]{};
     gpu::detail::SetCurrentDrawStage("Draw_TextureSetFor");
     VkDescriptorSet textureSet = TextureSetFor(
-        r, vertex->translation.textureMask | pixel->translation.textureMask, kinds, scaledSlots);
+        r, vertex->translation.textureMask | pixel->translation.textureMask, kinds, scaledSlots,
+        textureIndices);
     if (!textureSet) { Skip("no texture descriptor set"); return; }
 
     VkViewport viewport{};
@@ -2402,6 +2410,17 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         op.set |= DrawOp::kTextures;
         op.textureSet = textureSet;
         bound.textureSet = textureSet;
+    }
+    // The table is the same set every draw; what changes is which entries
+    // the slots read, pushed like the other register state.
+    if (vk::pipeline::FullBindless() &&
+        (!bound.textureIndicesValid ||
+         std::memcmp(bound.textureIndices, textureIndices, sizeof textureIndices)))
+    {
+        op.set |= DrawOp::kTextureIndices;
+        std::memcpy(op.textureIndices, textureIndices, sizeof textureIndices);
+        std::memcpy(bound.textureIndices, textureIndices, sizeof textureIndices);
+        bound.textureIndicesValid = true;
     }
     // Set 2 is bound once in BeginFrame; it is the same for every draw.
 

@@ -6,6 +6,7 @@
 #include "../../diagnostics.h"
 
 #include "pipeline.h"
+#include "bindless_table.h"
 #include "descriptor_reuse.h"
 #include "recorder.h"
 #include "texture_formats.h"
@@ -41,7 +42,10 @@ uint64_t vk::textures::UploadData(const gpu::TextureData&, uint32_t, const char*
 }
 uint64_t vk::textures::Adopt(uint64_t, void*, const gpu::TextureFetch&) { return kNone; }
 void vk::textures::ForgetSets() {}
-void* vk::textures::DescriptorSet(const uint64_t*, const uint8_t*, uint32_t) { return nullptr; }
+void* vk::textures::DescriptorSet(const uint64_t*, const uint8_t*, uint32_t, uint32_t*)
+{
+    return nullptr;
+}
 bool  vk::textures::Readback(uint64_t, std::vector<uint8_t>&, const char** error)
 {
     if (error) *error = "built without Vulkan";
@@ -435,6 +439,23 @@ namespace
         // Bindless counters for the report.
         uint64_t setMisses = 0, setReuses = 0, setAllocations = 0, setAllocCalls = 0;
         uint64_t descriptorWrites = 0;
+        // The descriptor table, while it runs: one set, an allocator per
+        // kind, and the entry each texture (id and kind) holds. The view and
+        // sampler the entry was written with are kept beside it, so an id
+        // whose view changed -- a resolve copy replaced, an image released
+        // and its slot handed to another texture -- is seen at the next bind
+        // and given a fresh entry instead of sampling through the old one.
+        VkDescriptorPool bindlessPool = VK_NULL_HANDLE;
+        VkDescriptorSet bindlessSet = VK_NULL_HANDLE;
+        vk::descriptors::BindlessTable bindlessTables[vk::bindings::kBindlessKinds];
+        struct BindlessEntry
+        {
+            uint32_t index = 0;
+            VkImageView view = VK_NULL_HANDLE;
+            VkSampler sampler = VK_NULL_HANDLE;
+        };
+        std::unordered_map<uint64_t, BindlessEntry> bindlessEntries;
+        uint64_t bindlessWrites = 0, bindlessFallbacks = 0;
         // Images nothing names any more, waiting to be destroyed a few a frame.
         std::deque<Image> doomed;
         Image fallback;
@@ -1136,6 +1157,58 @@ namespace
         g.descriptors.push_back(pool);
         return true;
     }
+
+    // The descriptor table's one set, from a pool made for update-after-bind,
+    // with each kind's fallback at entry zero. The shaders and the layout
+    // already assume it, so a failure here is the run's, said plainly.
+    bool MakeBindlessTable()
+    {
+        VkDescriptorPoolSize sizes[vk::bindings::kBindlessKinds]{};
+        uint32_t total = 0;
+        for (uint32_t kind = 0; kind < vk::bindings::kBindlessKinds; kind++)
+        {
+            sizes[kind].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            sizes[kind].descriptorCount = vk::pipeline::BindlessCapacity(kind);
+            total += sizes[kind].descriptorCount;
+            g.bindlessTables[kind].Reset(sizes[kind].descriptorCount);
+        }
+        VkDescriptorPoolCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+        info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+        info.maxSets = 1;
+        info.poolSizeCount = vk::bindings::kBindlessKinds;
+        info.pPoolSizes = sizes;
+        if (vkCreateDescriptorPool(g.device, &info, nullptr, &g.bindlessPool) != VK_SUCCESS)
+            return Fail("no bindless descriptor pool", nullptr);
+        VkDescriptorSetLayout layout =
+            static_cast<VkDescriptorSetLayout>(vk::pipeline::SetLayout(1));
+        VkDescriptorSetAllocateInfo allocate{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        allocate.descriptorPool = g.bindlessPool;
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &layout;
+        if (!layout ||
+            vkAllocateDescriptorSets(g.device, &allocate, &g.bindlessSet) != VK_SUCCESS)
+            return Fail("no bindless descriptor set", nullptr);
+        VkDescriptorImageInfo images[vk::bindings::kBindlessKinds]{};
+        VkWriteDescriptorSet writes[vk::bindings::kBindlessKinds]{};
+        for (uint32_t kind = 0; kind < vk::bindings::kBindlessKinds; kind++)
+        {
+            const Image& fallback = FallbackOf(uint8_t(kind));
+            images[kind].imageView = fallback.view;
+            images[kind].sampler = fallback.sampler;
+            images[kind].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            writes[kind].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[kind].dstSet = g.bindlessSet;
+            writes[kind].dstBinding = kind;
+            writes[kind].dstArrayElement = 0;
+            writes[kind].descriptorCount = 1;
+            writes[kind].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[kind].pImageInfo = &images[kind];
+        }
+        vkUpdateDescriptorSets(g.device, vk::bindings::kBindlessKinds, writes, 0, nullptr);
+        g.bindlessWrites += vk::bindings::kBindlessKinds;
+        LOGI("textures: bindless descriptor table ready, %u entries", total);
+        return true;
+    }
 }
 
 bool vk::textures::Initialise()
@@ -1240,6 +1313,15 @@ bool vk::textures::Initialise()
         return false;
     }
 
+    if (vk::pipeline::FullBindless() && !MakeBindlessTable())
+    {
+        // Still before any shader is built: the pooled sets take over.
+        vk::pipeline::DropFullBindless(g.lastError.c_str());
+        if (g.bindlessPool) vkDestroyDescriptorPool(g.device, g.bindlessPool, nullptr);
+        g.bindlessPool = VK_NULL_HANDLE;
+        g.bindlessSet = VK_NULL_HANDLE;
+    }
+
     LOGI("textures: uploading on %s", vk::pipeline::DeviceName());
     return true;
 }
@@ -1269,6 +1351,10 @@ void vk::textures::Shutdown()
     g.samplers.clear();
     for (VkDescriptorPool pool : g.descriptors) vkDestroyDescriptorPool(g.device, pool, nullptr);
     g.descriptors.clear();
+    if (g.bindlessPool) vkDestroyDescriptorPool(g.device, g.bindlessPool, nullptr);
+    g.bindlessPool = VK_NULL_HANDLE;
+    g.bindlessSet = VK_NULL_HANDLE;
+    g.bindlessEntries.clear();
     vk::imagememory::Shutdown(g.device);
     g.open = nullptr;
     for (UploadSlot& slot : g.uploadSlots)
@@ -1573,14 +1659,101 @@ namespace
         vkFreeDescriptorSets(g.device, g.descriptors[entry.pool], 1, &entry.set);
     }
 
+    // A table entry stops being handed out; its index is written again only
+    // past the grace (bindless_table.h).
+    void RetireBindless(uint64_t key, const State::BindlessEntry& entry)
+    {
+        g.bindlessTables[key >> 62].Retire(entry.index, g.frame);
+    }
+
+    // Whether a table entry still names the texture its key does: the image
+    // is there, with the view and sampler the entry was written with.
+    bool BindlessEntryLive(uint64_t key, const State::BindlessEntry& entry)
+    {
+        const Image* image = Find(key);
+        return image && image->view && image->view == entry.view &&
+               SamplerOf(key, *image) == entry.sampler &&
+               KindOf(*image) == uint8_t(key >> 62);
+    }
+
+    // Entries whose texture went away. Release only runs from NewFrame, so
+    // sweeping there, after it, means no bind ever meets an entry naming a
+    // released image whose slot another texture has since taken.
+    void SweepBindless()
+    {
+        for (auto entry = g.bindlessEntries.begin(); entry != g.bindlessEntries.end();)
+        {
+            if (BindlessEntryLive(entry->first, entry->second)) { ++entry; continue; }
+            RetireBindless(entry->first, entry->second);
+            entry = g.bindlessEntries.erase(entry);
+        }
+    }
+
+    // The table entry a texture is sampled through, written the first time
+    // it is bound and kept while the texture lives. Zero -- the fallback --
+    // for nothing bound, a texture of another kind, or a table with no entry
+    // past its grace to give.
+    uint32_t BindlessIndexFor(uint64_t id, uint8_t kind)
+    {
+        const Image* image = Find(id);
+        if (!image || !image->view) return 0;
+        if (KindOf(*image) != kind) { g.kindMismatches++; return 0; }
+        const uint64_t key = id | (uint64_t(kind) << 62);
+        if (auto found = g.bindlessEntries.find(key); found != g.bindlessEntries.end())
+        {
+            if (BindlessEntryLive(key, found->second)) return found->second.index;
+            RetireBindless(key, found->second);
+            g.bindlessEntries.erase(found);
+        }
+        const uint32_t index = g.bindlessTables[kind].Allocate(g.frame, kUnusedFrames);
+        if (!index)
+        {
+            if (g.bindlessFallbacks++ % 600 == 0)
+                LOGW("textures: bindless table full for kind %u (%u entries, %zu retired"
+                     " in grace); the fallback is bound instead",
+                     kind, g.bindlessTables[kind].Capacity(),
+                     g.bindlessTables[kind].Retired());
+            return 0;
+        }
+        VkDescriptorImageInfo info{};
+        info.imageView = image->view;
+        info.sampler = SamplerOf(id, *image);
+        info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+        write.dstSet = g.bindlessSet;
+        write.dstBinding = kind;
+        write.dstArrayElement = index;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &info;
+        vkUpdateDescriptorSets(g.device, 1, &write, 0, nullptr);
+        g.bindlessWrites++;
+        g.bindlessEntries[key] = { index, info.imageView, info.sampler };
+        return index;
+    }
+
     // Every cached set at once, for a view that changed under an id. Commands
     // not yet run may still bind them, so they are freed with the unused.
+    // The table's borrowed entries go too: their views are the ones that
+    // changed or are being destroyed, and an entry written with the old one
+    // must not be handed out again. The cache's own textures keep theirs.
     void RetireSets()
     {
         for (const auto& [key, entry] : g.sets)
             g.retiredSets.push_back({ entry.set, entry.pool, g.frame, entry.written, entry.stale });
         g.sets.clear();
         g.lastSet = nullptr;
+        for (auto entry = g.bindlessEntries.begin(); entry != g.bindlessEntries.end();)
+        {
+            const Image* image = Find(entry->first);
+            if (image && !image->borrowed && BindlessEntryLive(entry->first, entry->second))
+            {
+                ++entry;
+                continue;
+            }
+            RetireBindless(entry->first, entry->second);
+            entry = g.bindlessEntries.erase(entry);
+        }
     }
 
     // Past its grace: pooled for reuse with the switch on (capped), else freed.
@@ -1864,6 +2037,7 @@ void vk::textures::NewFrame()
             Evict();
     }
     SweepImages();
+    if (vk::pipeline::FullBindless()) SweepBindless();
     DestroyDoomed();
 }
 
@@ -2278,9 +2452,20 @@ uint64_t vk::textures::Adopt(uint64_t key, void* view, const gpu::TextureFetch& 
 void vk::textures::ForgetSets() { RetireSets(); }
 
 void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds,
-                                  uint32_t declared)
+                                  uint32_t declared, uint32_t* indices)
 {
     if (!g.device) return nullptr;
+
+    if (vk::pipeline::FullBindless())
+    {
+        if (!g.bindlessSet) return nullptr;
+        for (uint32_t i = 0; i < kSlots; i++)
+            if (indices)
+                indices[i] = (declared & (1u << i))
+                                 ? BindlessIndexFor(ids[i], kinds ? kinds[i] : 0)
+                                 : 0;
+        return g.bindlessSet;
+    }
 
     const bool bindless = vk::pipeline::BindlessDescriptors();
     // The declared kind is part of the key: the same textures bound for a
@@ -2478,6 +2663,18 @@ void vk::textures::Report()
          " a fallback because the shader declares another kind",
          g.uploads, (unsigned long long)(g.uploadedBytes / 1024), g.failures,
          g.descriptorSets, (unsigned long long)g.kindMismatches);
+    if (vk::pipeline::FullBindless())
+        LOGI("bindless table: %zu entries live of %u+%u+%u, %llu written (%llu reused past"
+             " their grace, %zu retired in grace), %llu binds fell back to the fallback",
+             g.bindlessEntries.size(), vk::pipeline::BindlessCapacity(0),
+             vk::pipeline::BindlessCapacity(1), vk::pipeline::BindlessCapacity(2),
+             (unsigned long long)g.bindlessWrites,
+             (unsigned long long)(g.bindlessTables[0].Reused() +
+                                  g.bindlessTables[1].Reused() +
+                                  g.bindlessTables[2].Reused()),
+             g.bindlessTables[0].Retired() + g.bindlessTables[1].Retired() +
+                 g.bindlessTables[2].Retired(),
+             (unsigned long long)g.bindlessFallbacks);
     if (g.setMisses)
         LOGI("descriptor sets (bindless %s): %llu set misses, %llu reused from the pool, %llu sets in"
              " %llu allocation calls, %llu descriptor writes (%.1f a miss, 32 before),"

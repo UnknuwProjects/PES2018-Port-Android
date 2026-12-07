@@ -91,6 +91,11 @@ namespace vk::renderer::detail
         uint32_t samples = 1;   // the render pass's, so the rasteriser matches it
         uint32_t depthControl = 0; // for legacy mode where depth/stencil is static
         uint32_t modeCntl = 0;     // for legacy mode where cull/frontface is static
+        // The layout the pipeline is built against: the descriptor table's
+        // or the pooled sets'. Fixed for a run, but in the key so a pipeline
+        // is never handed to a draw of the other form.
+        uint32_t bindless = vk::pipeline::FullBindless() ? 1 : 0;
+        uint32_t reserved = 0;     // the key is hashed by its bytes: no padding
         auto operator<=>(const PipelineKey&) const = default;
     };
 
@@ -473,6 +478,8 @@ namespace vk::renderer::detail
             uint32_t scaled = 0;     // the slots bound to a resolve's copy
             float scaledFactors[2]{}; // 1/(copy scale), 1/(target scale)
             bool scaledValid = false;
+            uint32_t textureIndices[bindings::kTextureSlots]{}; // bindless table entries
+            bool textureIndicesValid = false;
             VkBuffer indexBuffer = VK_NULL_HANDLE;
             uint32_t indexOffset = 0;
             int indexType = -1;

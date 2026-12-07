@@ -33,6 +33,9 @@ bool     vk::pipeline::BcFormatSampled(uint32_t) { return false; }
 bool     vk::pipeline::AstcSampled() { return false; }
 bool     vk::pipeline::BindlessDescriptors() { return false; }
 bool     vk::pipeline::PartiallyBoundTextures() { return false; }
+bool     vk::pipeline::FullBindless() { return false; }
+void     vk::pipeline::DropFullBindless(const char*) {}
+uint32_t vk::pipeline::BindlessCapacity(uint32_t) { return 0; }
 std::mutex& vk::pipeline::QueueMutex() { static std::mutex m; return m; }
 void*    vk::pipeline::SetLayout(uint32_t) { return nullptr; }
 void*    vk::pipeline::Layout() { return nullptr; }
@@ -102,6 +105,9 @@ namespace
         // The Testing tab's bindless switch, and whether descriptor indexing's
         // partially bound bindings were enabled for the texture set layout.
         bool bindless = false, partiallyBound = false;
+        // The descriptor table instead of pooled sets, and its arrays' sizes.
+        bool fullBindless = false;
+        uint32_t bindlessCapacity[bindings::kBindlessKinds]{};
         // BC1, BC2, BC3, BC4, BC5: whether the driver samples each (with linear filtering and as a
         // copy destination), which is what Xenia asks of each format before using it.
         bool bcSampled[5]{};
@@ -111,6 +117,10 @@ namespace
 
         VkDescriptorSetLayout sets[3]{};
         VkPipelineLayout layout = VK_NULL_HANDLE;
+        // The bindless forms of the texture set and the pipeline layout,
+        // made instead of the above's texture set when fullBindless.
+        VkDescriptorSetLayout bindlessSet = VK_NULL_HANDLE;
+        VkPipelineLayout bindlessLayout = VK_NULL_HANDLE;
         VkPipelineCache cache = VK_NULL_HANDLE;
         VkPhysicalDeviceProperties deviceProperties{};
         std::string lastError;
@@ -491,11 +501,13 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     }
 
     // Bindless descriptors (PES17_TESTING_BINDLESS, Testing tab, off by
-    // default): pooled, reused texture sets (descriptor_reuse.h). Partially
-    // bound bindings -- core 1.2, or VK_EXT_descriptor_indexing with
-    // VK_KHR_maintenance3 -- let a reused set write only declared slots.
-    // The rest of descriptor indexing is reported but not enabled: the
-    // translator does not declare an indexed array yet. Logged either way.
+    // default). Where descriptor indexing is offered whole -- core 1.2, or
+    // VK_EXT_descriptor_indexing with VK_KHR_maintenance3 on a 1.1 device --
+    // the table: one update-after-bind array per texture kind, indexed in
+    // the shader by the index a draw pushes. Anything missing and the
+    // pooled, reused texture sets (descriptor_reuse.h) run instead, with
+    // partially bound bindings where those are offered. Logged either way,
+    // with the reason the table was refused.
     const bool bindlessWanted = env::Flag("PES17_TESTING_BINDLESS");
     const bool core12 = physicalProperties.apiVersion >= VK_API_VERSION_1_2;
     const bool indexingExtension =
@@ -529,6 +541,50 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     g.partiallyBound = bindlessWanted && indexingQueryable &&
                        indexing.descriptorBindingPartiallyBound &&
                        (core12 || maintenance3);
+    // The table's arrays, shrunk to the update-after-bind limits where those
+    // are smaller than wanted. The cube and volume arrays keep their wanted
+    // size first: they are small, and a slot of either kind has nowhere else
+    // to go. What is left of every limit is the 2D array's.
+    uint32_t capacity[bindings::kBindlessKinds]{};
+    {
+        // A combined image sampler counts against the sampler limits too.
+        uint32_t room = std::min({
+            indexingLimits.maxDescriptorSetUpdateAfterBindSampledImages,
+            indexingLimits.maxPerStageDescriptorUpdateAfterBindSampledImages,
+            indexingLimits.maxDescriptorSetUpdateAfterBindSamplers,
+            indexingLimits.maxPerStageDescriptorUpdateAfterBindSamplers,
+            indexingLimits.maxPerStageUpdateAfterBindResources,
+            indexingLimits.maxUpdateAfterBindDescriptorsInAllPools });
+        for (uint32_t kind = bindings::kBindlessKinds; kind-- > 0;)
+        {
+            capacity[kind] = std::min(bindings::kBindlessWanted[kind], room);
+            room -= capacity[kind];
+        }
+    }
+    // Everything the table's shaders and layout use, named so the log can
+    // say which one a device refused. SPIR-V 1.3 is the 1.1 environment's,
+    // which indexingQueryable already asks for.
+    const char* tableWhy = nullptr;
+    if (!indexingQueryable || !(core12 || maintenance3))
+        tableWhy = partiallyBoundWhy;
+    else if (!indexing.descriptorBindingPartiallyBound)
+        tableWhy = "no partially bound bindings";
+    else if (!indexing.descriptorBindingSampledImageUpdateAfterBind)
+        tableWhy = "no sampled-image update-after-bind";
+    else if (!indexing.runtimeDescriptorArray)
+        tableWhy = "no runtime descriptor array";
+    else if (!indexing.shaderSampledImageArrayNonUniformIndexing)
+        tableWhy = "no sampled-image non-uniform indexing";
+    else if (!supported.shaderSampledImageArrayDynamicIndexing)
+        tableWhy = "no sampled-image array dynamic indexing";
+    else if (physicalProperties.limits.maxPushConstantsSize < bindings::kPushBytes)
+        tableWhy = "push constants too small for a table index per slot";
+    else if (capacity[0] < bindings::kBindlessLeast || !capacity[1] || !capacity[2])
+        tableWhy = "update-after-bind limits too small for the table";
+    g.fullBindless = bindlessWanted && !tableWhy;
+    if (g.fullBindless)
+        for (uint32_t kind = 0; kind < bindings::kBindlessKinds; kind++)
+            g.bindlessCapacity[kind] = capacity[kind];
     if (g.partiallyBound && !core12)
     {
         extensions.push_back(VK_KHR_MAINTENANCE3_EXTENSION_NAME);
@@ -549,19 +605,34 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
          indexing.shaderSampledImageArrayNonUniformIndexing ? "yes" : "no",
          indexingLimits.maxDescriptorSetUpdateAfterBindSampledImages,
          !bindlessWanted ? "today's descriptor sets, allocated per combination"
+         : g.fullBindless ? "the descriptor table, indexed by a pushed index per slot"
          : g.partiallyBound ? "pooled texture sets reused, only declared slots written"
                             : "pooled texture sets reused, declared and stale slots written");
+    if (bindlessWanted && !g.fullBindless)
+        LOGI("bindless descriptors: the descriptor table is unavailable (%s);"
+             " pooled texture sets run instead", tableWhy);
+    if (g.fullBindless)
+        LOGI("bindless descriptors: table of %u 2D, %u cube and %u volume entries"
+             " (push constants %u of %u bytes)",
+             g.bindlessCapacity[0], g.bindlessCapacity[1], g.bindlessCapacity[2],
+             bindings::kPushBytes, physicalProperties.limits.maxPushConstantsSize);
     if (bindlessWanted && !g.partiallyBound)
         LOGI("bindless descriptors: partially bound bindings unavailable (%s);"
              " reused sets also write their stale slots back to the fallback",
              partiallyBoundWhy);
-    // Enable only the feature the layout uses.
+    // Enable only the features the layouts use.
     if (g.partiallyBound)
     {
-        const VkBool32 partiallyBound = indexing.descriptorBindingPartiallyBound;
         indexing = VkPhysicalDeviceDescriptorIndexingFeatures{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES };
-        indexing.descriptorBindingPartiallyBound = partiallyBound;
+        indexing.descriptorBindingPartiallyBound = VK_TRUE;
+        if (g.fullBindless)
+        {
+            indexing.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+            indexing.runtimeDescriptorArray = VK_TRUE;
+            indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+            enabled.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+        }
     }
 
     if (dynamicRenderingExtension) extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
@@ -834,15 +905,18 @@ namespace
         }
 
         // Register state, not shader state, so not part of a pipeline key.
-        // A stage has one range, so each runs on to the scaled slots both read.
-        constexpr uint32_t kEnd = bindings::kScaledPushOffset + bindings::kScaledPushBytes;
+        // A stage has one range, so each runs on to the scaled slots both
+        // read -- and, bindless, on through the table indices both read.
+        const uint32_t end = g.fullBindless
+                                 ? bindings::kPushBytes
+                                 : bindings::kScaledPushOffset + bindings::kScaledPushBytes;
         VkPushConstantRange ranges[2]{};
         ranges[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         ranges[0].offset = bindings::kPixelPushOffset;
-        ranges[0].size = kEnd - bindings::kPixelPushOffset;
+        ranges[0].size = end - bindings::kPixelPushOffset;
         ranges[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
         ranges[1].offset = bindings::kVertexPushOffset;
-        ranges[1].size = kEnd - bindings::kVertexPushOffset;
+        ranges[1].size = end - bindings::kVertexPushOffset;
 
         VkPipelineLayoutCreateInfo info{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
         info.setLayoutCount = 3;
@@ -851,6 +925,53 @@ namespace
         info.pPushConstantRanges = ranges;
         VkResult r = vkCreatePipelineLayout(g.device, &info, nullptr, &g.layout);
         if (r != VK_SUCCESS) { LOGW("pipeline: layout failed (%s)", Explain(r)); return false; }
+
+        if (!g.fullBindless) return true;
+        // The table's set: an array per kind at the binding of its kind,
+        // written after it is bound as textures arrive, and partially bound
+        // so an entry nothing has filled yet needs no descriptor. Entries
+        // are never written while a command that names them may still run
+        // (bindless_table.h's grace), so update-unused-while-pending is not
+        // asked for.
+        VkDescriptorSetLayoutBinding arrays[bindings::kBindlessKinds]{};
+        VkDescriptorBindingFlags arrayFlags[bindings::kBindlessKinds];
+        for (uint32_t kind = 0; kind < bindings::kBindlessKinds; kind++)
+        {
+            arrays[kind].binding = kind;
+            arrays[kind].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            arrays[kind].descriptorCount = g.bindlessCapacity[kind];
+            arrays[kind].stageFlags = both;
+            arrayFlags[kind] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                               VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+        }
+        VkDescriptorSetLayoutBindingFlagsCreateInfo arrayBindingFlags{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO };
+        arrayBindingFlags.bindingCount = bindings::kBindlessKinds;
+        arrayBindingFlags.pBindingFlags = arrayFlags;
+        VkDescriptorSetLayoutCreateInfo setInfo{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        setInfo.pNext = &arrayBindingFlags;
+        // A set written after binding is allocated from a pool made for it.
+        setInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+        setInfo.bindingCount = bindings::kBindlessKinds;
+        setInfo.pBindings = arrays;
+        r = vkCreateDescriptorSetLayout(g.device, &setInfo, nullptr, &g.bindlessSet);
+        if (r != VK_SUCCESS)
+        {
+            // No shader is built yet, so the pooled sets can still take over.
+            vk::pipeline::DropFullBindless("the table's set layout was refused");
+            return true;
+        }
+        VkDescriptorSetLayout bindlessSets[3] = { g.sets[bindings::kConstantSet],
+                                                  g.bindlessSet,
+                                                  g.sets[bindings::kArenaSet] };
+        info.pSetLayouts = bindlessSets;
+        r = vkCreatePipelineLayout(g.device, &info, nullptr, &g.bindlessLayout);
+        if (r != VK_SUCCESS)
+        {
+            vk::pipeline::DropFullBindless("the table's pipeline layout was refused");
+            return true;
+        }
         return true;
     }
 
@@ -1156,9 +1277,13 @@ void vk::pipeline::Shutdown()
         g.cache = VK_NULL_HANDLE;
     }
     if (g.layout) vkDestroyPipelineLayout(g.device, g.layout, nullptr);
+    if (g.bindlessLayout) vkDestroyPipelineLayout(g.device, g.bindlessLayout, nullptr);
+    if (g.bindlessSet) vkDestroyDescriptorSetLayout(g.device, g.bindlessSet, nullptr);
     for (VkDescriptorSetLayout& set : g.sets)
         if (set) { vkDestroyDescriptorSetLayout(g.device, set, nullptr); set = VK_NULL_HANDLE; }
     g.layout = VK_NULL_HANDLE;
+    g.bindlessLayout = VK_NULL_HANDLE;
+    g.bindlessSet = VK_NULL_HANDLE;
     if (g.ownsDevice)
     {
 #if defined(PES17_VULKAN_DYNAMIC)
@@ -1197,6 +1322,18 @@ bool     vk::pipeline::TextureCompressionBC() { return g.textureCompressionBC; }
 bool     vk::pipeline::AstcSampled() { return g.astcSampled; }
 bool     vk::pipeline::BindlessDescriptors() { return g.bindless; }
 bool     vk::pipeline::PartiallyBoundTextures() { return g.partiallyBound; }
+bool     vk::pipeline::FullBindless() { return g.fullBindless; }
+void     vk::pipeline::DropFullBindless(const char* why)
+{
+    if (!g.fullBindless) return;
+    g.fullBindless = false;
+    LOGW("bindless descriptors: the descriptor table is unavailable (%s);"
+         " pooled texture sets run instead", why);
+}
+uint32_t vk::pipeline::BindlessCapacity(uint32_t kind)
+{
+    return kind < bindings::kBindlessKinds ? g.bindlessCapacity[kind] : 0;
+}
 bool     vk::pipeline::BcFormatSampled(uint32_t xenosFormat)
 {
     switch (xenosFormat)
@@ -1212,8 +1349,15 @@ bool     vk::pipeline::BcFormatSampled(uint32_t xenosFormat)
 std::mutex& vk::pipeline::QueueMutex() { static std::mutex m; return m; }
 std::timed_mutex& vk::pipeline::CacheMutex() { static std::timed_mutex m; return m; }
 std::mutex& vk::pipeline::CreationMutex() { static std::mutex m; return m; }
-void*    vk::pipeline::SetLayout(uint32_t set) { return set < 3 ? g.sets[set] : nullptr; }
-void*    vk::pipeline::Layout() { return g.layout; }
+// The texture set and the pipeline layout are the bindless forms while the
+// table runs: every shader of the run was translated for them.
+void*    vk::pipeline::SetLayout(uint32_t set)
+{
+    if (set >= 3) return nullptr;
+    if (set == bindings::kTextureSet && g.fullBindless) return g.bindlessSet;
+    return g.sets[set];
+}
+void*    vk::pipeline::Layout() { return g.fullBindless ? g.bindlessLayout : g.layout; }
 void*    vk::pipeline::Cache()
 {
     // Mali: return the handle for in-session ISA reuse.

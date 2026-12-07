@@ -142,6 +142,7 @@ if(WIN32)
     target_link_options(version-test PRIVATE -static)
     target_link_options(xmp-test PRIVATE -static)
     target_link_options(skipped-keys-test PRIVATE -static)
+    target_link_options(bindless-test PRIVATE -static)
 endif()
 
 # ---- the dynamic scene scale -------------------------------------------------
@@ -198,6 +199,19 @@ add_executable(disc-table-test
 target_include_directories(disc-table-test PRIVATE
     "${PES17_RUNTIME}" "${CMAKE_CURRENT_SOURCE_DIR}/../launcher")
 add_test(NAME disc-table COMMAND disc-table-test)
+
+# ---- bindless descriptors --------------------------------------------------
+# The descriptor table's entry lifetime and the pooled sets' write plan
+# (runtime/gpu/vulkan/bindless_table.h, descriptor_reuse.h), and the SPIR-V
+# the translator emits for each form, from a fabricated two-fetch program:
+# runtime arrays at the bindings of their kinds, indexed by the pushed
+# per-slot index, against one variable per slot as before.
+add_executable(bindless-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/bindless_test.cpp"
+    "${PES17_RUNTIME}/gpu/vulkan/shader_translator.cpp"
+    "${PES17_RUNTIME}/gpu/vulkan/spirv.cpp")
+target_include_directories(bindless-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME bindless COMMAND bindless-test)
 
 # ---- the disc backend ------------------------------------------------------
 # The file layer's drive over an image, as NtCreateFile makes it (runtime/

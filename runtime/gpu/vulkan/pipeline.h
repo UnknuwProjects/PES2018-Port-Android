@@ -65,10 +65,23 @@ namespace vk::pipeline
     bool     BcFormatSampled(uint32_t xenosFormat);
     // Whether ASTC 4x4 LDR (UNORM and sRGB) can be sampled, linear-filtered and copied to.
     bool     AstcSampled();
-    // Bindless switch (PES17_TESTING_BINDLESS): pooled, reused texture sets.
+    // Bindless switch (PES17_TESTING_BINDLESS): pooled, reused texture sets,
+    // or the descriptor table below where the device offers it whole.
     bool     BindlessDescriptors();
     // Partially bound texture bindings enabled (descriptor indexing).
     bool     PartiallyBoundTextures();
+    // The whole of descriptor indexing the table needs was offered and
+    // enabled: shaders sample set 1's arrays by a pushed index, and Layout()
+    // and SetLayout(kTextureSet) are the bindless forms. Decided when the
+    // device is created, so every shader and pipeline of the run agrees.
+    bool     FullBindless();
+    // The table would not come up after all (its layout or set refused):
+    // pooled sets for the run. Only before any shader is built, which is
+    // when both of those are made.
+    void     DropFullBindless(const char* why);
+    // Entries in the table's array for a texture kind (bindings.h), the
+    // fallback at zero included; zero when not FullBindless.
+    uint32_t BindlessCapacity(uint32_t kind);
 
     // The device has one queue, and the window thread and the GPU thread both
     // submit to it; Vulkan requires a queue to be externally synchronised.
