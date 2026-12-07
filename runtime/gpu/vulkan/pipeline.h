@@ -65,6 +65,10 @@ namespace vk::pipeline
     bool     BcFormatSampled(uint32_t xenosFormat);
     // Whether ASTC 4x4 LDR (UNORM and sRGB) can be sampled, linear-filtered and copied to.
     bool     AstcSampled();
+    // Bindless switch (PES17_TESTING_BINDLESS): pooled, reused texture sets.
+    bool     BindlessDescriptors();
+    // Partially bound texture bindings enabled (descriptor indexing).
+    bool     PartiallyBoundTextures();
 
     // The device has one queue, and the window thread and the GPU thread both
     // submit to it; Vulkan requires a queue to be externally synchronised.

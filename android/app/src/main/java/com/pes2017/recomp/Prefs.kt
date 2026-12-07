@@ -162,6 +162,18 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_DISPLAY_PACING, true)
         set(value) = store.edit().putBoolean(KEY_TESTING_DISPLAY_PACING, value).apply()
 
+    /**
+     * The pause panel's Testing tab: bindless descriptors
+     * (PES17_TESTING_BINDLESS). Off by default while it is tested: on,
+     * texture descriptor sets are pooled and reused instead of allocated
+     * per combination, writing only the slots that have to change, with
+     * descriptor indexing's partially bound bindings where the driver
+     * offers them. Stored and staged like the other Testing switches.
+     */
+    var testingBindless: Boolean
+        get() = store.getBoolean(KEY_TESTING_BINDLESS, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_BINDLESS, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -513,6 +525,7 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
         private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
         private const val KEY_TESTING_DISPLAY_PACING = "testingDisplayPacing"
+        private const val KEY_TESTING_BINDLESS = "testingBindless"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

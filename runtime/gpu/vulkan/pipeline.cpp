@@ -31,6 +31,8 @@ bool     vk::pipeline::StaticStates() { return true; }
 bool     vk::pipeline::TextureCompressionBC() { return false; }
 bool     vk::pipeline::BcFormatSampled(uint32_t) { return false; }
 bool     vk::pipeline::AstcSampled() { return false; }
+bool     vk::pipeline::BindlessDescriptors() { return false; }
+bool     vk::pipeline::PartiallyBoundTextures() { return false; }
 std::mutex& vk::pipeline::QueueMutex() { static std::mutex m; return m; }
 void*    vk::pipeline::SetLayout(uint32_t) { return nullptr; }
 void*    vk::pipeline::Layout() { return nullptr; }
@@ -97,6 +99,9 @@ namespace
         // Culling and the depth and stencil tests built into each pipeline instead of set per draw.
         bool staticStates = false;
         bool textureCompressionBC = false;
+        // The Testing tab's bindless switch, and whether descriptor indexing's
+        // partially bound bindings were enabled for the texture set layout.
+        bool bindless = false, partiallyBound = false;
         // BC1, BC2, BC3, BC4, BC5: whether the driver samples each (with linear filtering and as a
         // copy destination), which is what Xenia asks of each format before using it.
         bool bcSampled[5]{};
@@ -485,6 +490,80 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
              forceLegacy ? " (forced by PES17_FORCE_LEGACY_RENDERING)" : "");
     }
 
+    // Bindless descriptors (PES17_TESTING_BINDLESS, Testing tab, off by
+    // default): pooled, reused texture sets (descriptor_reuse.h). Partially
+    // bound bindings -- core 1.2, or VK_EXT_descriptor_indexing with
+    // VK_KHR_maintenance3 -- let a reused set write only declared slots.
+    // The rest of descriptor indexing is reported but not enabled: the
+    // translator does not declare an indexed array yet. Logged either way.
+    const bool bindlessWanted = env::Flag("PES17_TESTING_BINDLESS");
+    const bool core12 = physicalProperties.apiVersion >= VK_API_VERSION_1_2;
+    const bool indexingExtension =
+        DeviceHasExtension(physical, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+    const bool maintenance3 =
+        DeviceHasExtension(physical, VK_KHR_MAINTENANCE3_EXTENSION_NAME);
+    VkPhysicalDeviceDescriptorIndexingFeatures indexing{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES };
+    VkPhysicalDeviceDescriptorIndexingProperties indexingLimits{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES };
+    const bool indexingQueryable =
+        physicalProperties.apiVersion >= VK_API_VERSION_1_1 && (core12 || indexingExtension);
+    if (indexingQueryable)
+    {
+        VkPhysicalDeviceFeatures2 query{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+        query.pNext = &indexing;
+        vkGetPhysicalDeviceFeatures2(physical, &query);
+        indexing.pNext = nullptr;
+        VkPhysicalDeviceProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+        properties.pNext = &indexingLimits;
+        vkGetPhysicalDeviceProperties2(physical, &properties);
+    }
+    const char* partiallyBoundWhy = "the feature is not offered";
+    if (!core12 && !indexingExtension)
+        partiallyBoundWhy = "no core 1.2 and no VK_EXT_descriptor_indexing";
+    else if (!core12 && !maintenance3)
+        partiallyBoundWhy = "VK_EXT_descriptor_indexing without VK_KHR_maintenance3";
+    else if (physicalProperties.apiVersion < VK_API_VERSION_1_1)
+        partiallyBoundWhy = "the device is older than Vulkan 1.1";
+    g.bindless = bindlessWanted;
+    g.partiallyBound = bindlessWanted && indexingQueryable &&
+                       indexing.descriptorBindingPartiallyBound &&
+                       (core12 || maintenance3);
+    if (g.partiallyBound && !core12)
+    {
+        extensions.push_back(VK_KHR_MAINTENANCE3_EXTENSION_NAME);
+        extensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+    }
+    LOGI("bindless descriptors: switch %s (PES17_TESTING_BINDLESS=%d), descriptor indexing %s"
+         " (VK_EXT_descriptor_indexing %s, VK_KHR_maintenance3 %s), partially bound %s,"
+         " sampled-image update-after-bind %s, runtime descriptor array %s,"
+         " shader sampled-image array dynamic indexing %s, non-uniform indexing %s,"
+         " max update-after-bind sampled images %u; path: %s",
+         bindlessWanted ? "on" : "off", bindlessWanted ? 1 : 0,
+         core12 ? "core 1.2" : indexingExtension ? "extension" : "absent",
+         indexingExtension ? "yes" : "no", maintenance3 ? "yes" : "no",
+         indexing.descriptorBindingPartiallyBound ? "yes" : "no",
+         indexing.descriptorBindingSampledImageUpdateAfterBind ? "yes" : "no",
+         indexing.runtimeDescriptorArray ? "yes" : "no",
+         supported.shaderSampledImageArrayDynamicIndexing ? "yes" : "no",
+         indexing.shaderSampledImageArrayNonUniformIndexing ? "yes" : "no",
+         indexingLimits.maxDescriptorSetUpdateAfterBindSampledImages,
+         !bindlessWanted ? "today's descriptor sets, allocated per combination"
+         : g.partiallyBound ? "pooled texture sets reused, only declared slots written"
+                            : "pooled texture sets reused, declared and stale slots written");
+    if (bindlessWanted && !g.partiallyBound)
+        LOGI("bindless descriptors: partially bound bindings unavailable (%s);"
+             " reused sets also write their stale slots back to the fallback",
+             partiallyBoundWhy);
+    // Enable only the feature the layout uses.
+    if (g.partiallyBound)
+    {
+        const VkBool32 partiallyBound = indexing.descriptorBindingPartiallyBound;
+        indexing = VkPhysicalDeviceDescriptorIndexingFeatures{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES };
+        indexing.descriptorBindingPartiallyBound = partiallyBound;
+    }
+
     if (dynamicRenderingExtension) extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
     if (dynamicStateExtension) extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
     g.pipelineLibraries =
@@ -520,6 +599,11 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     {
         dynamicRendering.pNext = chain;
         chain = &dynamicRendering;
+    }
+    if (g.partiallyBound)
+    {
+        indexing.pNext = chain;
+        chain = &indexing;
     }
 
     VkPhysicalDeviceFaultFeaturesEXT fault{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
@@ -725,9 +809,20 @@ namespace
         sets[bindings::kConstantSet] = { constants, bindings::kConstantBlocks };
         sets[bindings::kTextureSet] = { textures, kTextureSlots };
         sets[bindings::kArenaSet] = { &memory, 1 };
+        // Partially bound texture slots where offered (bindless switch):
+        // undeclared slots need no valid descriptor. Bindings unchanged.
+        VkDescriptorBindingFlags textureFlags[kTextureSlots];
+        for (uint32_t i = 0; i < kTextureSlots; i++)
+            textureFlags[i] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo textureBindingFlags{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO };
+        textureBindingFlags.bindingCount = kTextureSlots;
+        textureBindingFlags.pBindingFlags = textureFlags;
         for (uint32_t i = 0; i < 3; i++)
         {
             VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+            if (i == bindings::kTextureSet && g.partiallyBound)
+                info.pNext = &textureBindingFlags;
             info.bindingCount = sets[i].count;
             info.pBindings = sets[i].bindings;
             VkResult r = vkCreateDescriptorSetLayout(g.device, &info, nullptr, &g.sets[i]);
@@ -1100,6 +1195,8 @@ bool     vk::pipeline::LegacyMode() { return g.legacyMode; }
 bool     vk::pipeline::StaticStates() { return g.staticStates; }
 bool     vk::pipeline::TextureCompressionBC() { return g.textureCompressionBC; }
 bool     vk::pipeline::AstcSampled() { return g.astcSampled; }
+bool     vk::pipeline::BindlessDescriptors() { return g.bindless; }
+bool     vk::pipeline::PartiallyBoundTextures() { return g.partiallyBound; }
 bool     vk::pipeline::BcFormatSampled(uint32_t xenosFormat)
 {
     switch (xenosFormat)

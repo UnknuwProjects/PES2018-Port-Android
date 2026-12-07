@@ -1012,6 +1012,19 @@
                         android:layout_height="wrap_content"
                         android:text="@string/testing_display_pacing_hint" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_bindless"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_bindless" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_bindless_hint" />
+
                     <TextView
                         style="@style/PanelHint"
                         android:layout_width="match_parent"

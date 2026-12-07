@@ -71,12 +71,12 @@ namespace vk::textures
     uint64_t UploadData(const gpu::TextureData& data, uint32_t xenosFormat,
                         const char** error);
 
-    // One combined image sampler per fetch slot, with a 1x1 image standing in for
-    // every unbound slot, because the layout declares all thirty-two whatever the
-    // shader samples. `kinds`, when given, says what the shaders declare each
-    // slot as (see shader::Translation::textureKinds); a texture of another kind
-    // is bound as a fallback of the declared one instead.
-    void* DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds = nullptr);
+    // One combined image sampler per fetch slot; a 1x1 fallback stands in
+    // for unbound slots and for a texture of the wrong kind (`kinds`).
+    // `declared` masks the slots the shaders declare: with the bindless
+    // switch on a pooled set is reused and only needed slots are written.
+    void* DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds = nullptr,
+                        uint32_t declared = ~0u);
 
     bool Readback(uint64_t id, std::vector<uint8_t>& bytes, const char** error);
 

@@ -1193,7 +1193,7 @@ namespace vk::renderer::detail
                     ids[slot] = vk::textures::NoteDrawnInWorld(ids[slot]);
             if (g.drawRecord) NoteDrawTexture(slot, fetch, ids[slot], false, 0, writtenBack);
         }
-        return static_cast<VkDescriptorSet>(vk::textures::DescriptorSet(ids, kinds));
+        return static_cast<VkDescriptorSet>(vk::textures::DescriptorSet(ids, kinds, mask));
     }
 
     // A draw as the recorder thread makes it: the state that changed since the

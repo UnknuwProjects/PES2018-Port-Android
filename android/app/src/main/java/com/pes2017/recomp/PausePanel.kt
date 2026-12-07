@@ -121,6 +121,7 @@ class PausePanel(
     private lateinit var testingGpuDynResSwitch: SwitchCompat
     private lateinit var testingCpuAffinitySwitch: SwitchCompat
     private lateinit var testingDisplayPacingSwitch: SwitchCompat
+    private lateinit var testingBindlessSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
@@ -318,6 +319,13 @@ class PausePanel(
                 refreshFooter()
             }
         }
+        testingBindlessSwitch = panel.findViewById(R.id.panel_testing_bindless)
+        testingBindlessSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingBindless = on
+                refreshFooter()
+            }
+        }
 
         // The language is staged like the picture settings, not live like
         // the rest of its page -- and staging it is not a picture change,
@@ -405,6 +413,7 @@ class PausePanel(
         testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
         testingCpuAffinitySwitch.isChecked = values.testingCpuAffinity
         testingDisplayPacingSwitch.isChecked = values.testingDisplayPacing
+        testingBindlessSwitch.isChecked = values.testingBindless
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()

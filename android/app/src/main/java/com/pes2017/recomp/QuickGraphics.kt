@@ -32,6 +32,7 @@ object QuickGraphics {
     private const val X_TESTING_GPU_DYNRES = "gfx_testing_gpu_dynres"
     private const val X_TESTING_CPU_AFFINITY = "gfx_testing_cpu_affinity"
     private const val X_TESTING_DISPLAY_PACING = "gfx_testing_display_pacing"
+    private const val X_TESTING_BINDLESS = "gfx_testing_bindless"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -75,6 +76,8 @@ object QuickGraphics {
         var testingCpuAffinity: Boolean,
         /** The Testing tab's display pacing switch, staged like the rest. */
         var testingDisplayPacing: Boolean,
+        /** The Testing tab's bindless descriptors switch, staged like the rest. */
+        var testingBindless: Boolean,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -91,7 +94,8 @@ object QuickGraphics {
                 testingCrowdReduced == prefs.testingCrowdReduced &&
                 testingGpuDynRes == prefs.testingGpuDynRes &&
                 testingCpuAffinity == prefs.testingCpuAffinity &&
-                testingDisplayPacing == prefs.testingDisplayPacing
+                testingDisplayPacing == prefs.testingDisplayPacing &&
+                testingBindless == prefs.testingBindless
 
         companion object {
             fun from(prefs: Prefs) = Values(
@@ -101,7 +105,7 @@ object QuickGraphics {
                 prefs.widescreen, prefs.fillScreen, prefs.perfHint, prefs.textureBudgetMB,
                 prefs.ballScalePercent, prefs.prewarmAllShaders, prefs.appLanguage.stored,
                 prefs.testingCrowdReduced, prefs.testingGpuDynRes, prefs.testingCpuAffinity,
-                prefs.testingDisplayPacing,
+                prefs.testingDisplayPacing, prefs.testingBindless,
             )
         }
     }
@@ -124,6 +128,7 @@ object QuickGraphics {
             .putExtra(X_TESTING_GPU_DYNRES, v.testingGpuDynRes)
             .putExtra(X_TESTING_CPU_AFFINITY, v.testingCpuAffinity)
             .putExtra(X_TESTING_DISPLAY_PACING, v.testingDisplayPacing)
+            .putExtra(X_TESTING_BINDLESS, v.testingBindless)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -174,6 +179,10 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_DISPLAY_PACING)) {
             prefs.testingDisplayPacing =
                 intent.getBooleanExtra(X_TESTING_DISPLAY_PACING, prefs.testingDisplayPacing)
+        }
+        if (intent.hasExtra(X_TESTING_BINDLESS)) {
+            prefs.testingBindless =
+                intent.getBooleanExtra(X_TESTING_BINDLESS, prefs.testingBindless)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

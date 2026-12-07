@@ -6,6 +6,7 @@
 #include "../../diagnostics.h"
 
 #include "pipeline.h"
+#include "descriptor_reuse.h"
 #include "recorder.h"
 #include "texture_formats.h"
 #include "bc_decoder.h"
@@ -40,7 +41,7 @@ uint64_t vk::textures::UploadData(const gpu::TextureData&, uint32_t, const char*
 }
 uint64_t vk::textures::Adopt(uint64_t, void*, const gpu::TextureFetch&) { return kNone; }
 void vk::textures::ForgetSets() {}
-void* vk::textures::DescriptorSet(const uint64_t*, const uint8_t*) { return nullptr; }
+void* vk::textures::DescriptorSet(const uint64_t*, const uint8_t*, uint32_t) { return nullptr; }
 bool  vk::textures::Readback(uint64_t, std::vector<uint8_t>&, const char** error)
 {
     if (error) *error = "built without Vulkan";
@@ -407,18 +408,33 @@ namespace
         std::map<uint64_t, uint32_t> samplerIndex;    // sampler key -> that index
         std::map<uint64_t, uint64_t> adopted;         // caller's key -> id
         std::map<uint64_t, VkSampler> samplers;
-        // A set, the pool it came from and the frame it was last handed out
-        // in: one nothing has bound for kUnusedFrames goes back to its pool.
-        struct Set { VkDescriptorSet set; uint32_t pool; uint64_t lastUsed; };
-        std::unordered_map<std::array<uint64_t, vk::textures::kSlots>, Set, WordsHash> sets;
+        // A set, its pool, last hand-out frame, and the written/stale masks
+        // descriptor_reuse.h plans reuse writes from.
+        struct Set
+        {
+            VkDescriptorSet set;
+            uint32_t pool;
+            uint64_t lastUsed;
+            uint32_t written = 0, stale = 0;
+        };
+        // The key's last word is the declared mask (bindless only; see DescriptorSet).
+        std::unordered_map<std::array<uint64_t, vk::textures::kSlots + 1>, Set, WordsHash> sets;
         // The last one DescriptorSet answered with, and its key: draws come in
         // runs with the same textures. Null whenever a set leaves the map.
-        std::array<uint64_t, vk::textures::kSlots> lastSetKey{};
+        std::array<uint64_t, vk::textures::kSlots + 1> lastSetKey{};
         Set* lastSet = nullptr;
         // Sets dropped from the cache all at once, which commands not yet run
         // may still bind: freed when they are that old too.
         std::vector<Set> retiredSets;
+        // Sets past their grace, pooled for reuse (bindless switch). Same
+        // kUnusedFrames wait freeing always had, so nothing in flight can
+        // bind one; declared/stale slots are rewritten before reuse, so a
+        // view destroyed meanwhile is never sampled through it.
+        std::vector<Set> freeSets;
         uint32_t allocPool = 0;   // the pool the last set came from
+        // Bindless counters for the report.
+        uint64_t setMisses = 0, setReuses = 0, setAllocations = 0, setAllocCalls = 0;
+        uint64_t descriptorWrites = 0;
         // Images nothing names any more, waiting to be destroyed a few a frame.
         std::deque<Image> doomed;
         Image fallback;
@@ -1243,6 +1259,7 @@ void vk::textures::Shutdown()
     g.sets.clear();
     g.lastSet = nullptr;
     g.retiredSets.clear();
+    g.freeSets.clear();
     g.samplerList.clear();
     g.samplerIndex.clear();
     DestroyImage(g.fallback);
@@ -1561,9 +1578,19 @@ namespace
     void RetireSets()
     {
         for (const auto& [key, entry] : g.sets)
-            g.retiredSets.push_back({ entry.set, entry.pool, g.frame });
+            g.retiredSets.push_back({ entry.set, entry.pool, g.frame, entry.written, entry.stale });
         g.sets.clear();
         g.lastSet = nullptr;
+    }
+
+    // Past its grace: pooled for reuse with the switch on (capped), else freed.
+    void RecycleSet(const State::Set& entry)
+    {
+        constexpr size_t kPooledSets = 4096;
+        if (vk::pipeline::BindlessDescriptors() && g.freeSets.size() < kPooledSets)
+            g.freeSets.push_back(entry);
+        else
+            FreeSet(entry);
     }
 
     void SweepSets()
@@ -1572,14 +1599,14 @@ namespace
         for (auto entry = g.sets.begin(); entry != g.sets.end();)
         {
             if (g.frame - entry->second.lastUsed < kUnusedFrames) { ++entry; continue; }
-            FreeSet(entry->second);
+            RecycleSet(entry->second);
             entry = g.sets.erase(entry);
         }
         size_t kept = 0;
         for (const State::Set& entry : g.retiredSets)
         {
             if (g.frame - entry.lastUsed < kUnusedFrames) g.retiredSets[kept++] = entry;
-            else FreeSet(entry);
+            else RecycleSet(entry);
         }
         g.retiredSets.resize(kept);
     }
@@ -1711,8 +1738,9 @@ namespace
         uint64_t dangling = 0;
         for (const auto& entry : g.sets)
         {
-            for (const uint64_t slot : entry.first)
+            for (uint32_t i = 0; i < vk::textures::kSlots; i++)
             {
+                const uint64_t slot = entry.first[i];
                 const Image* named = Find(slot);
                 if (named && !named->image && !named->view) { dangling++; break; }
             }
@@ -2249,15 +2277,21 @@ uint64_t vk::textures::Adopt(uint64_t key, void* view, const gpu::TextureFetch& 
 
 void vk::textures::ForgetSets() { RetireSets(); }
 
-void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds)
+void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds,
+                                  uint32_t declared)
 {
     if (!g.device) return nullptr;
 
+    const bool bindless = vk::pipeline::BindlessDescriptors();
     // The declared kind is part of the key: the same textures bound for a
-    // program that reads a slot as a volume need a different set.
-    std::array<uint64_t, kSlots> key{};
+    // program that reads a slot as a volume need a different set. With the
+    // bindless switch on the declared mask is too: a set written for one
+    // mask may leave a slot another mask declares holding a stale texture
+    // instead of the fallback an unbound slot needs.
+    std::array<uint64_t, kSlots + 1> key{};
     for (uint32_t i = 0; i < kSlots; i++)
         key[i] = ids[i] | (uint64_t(kinds ? kinds[i] : 0) << 62);
+    key[kSlots] = bindless ? declared : 0;
     if (g.lastSet && key == g.lastSetKey)
     {
         g.lastSet->lastUsed = g.frame;
@@ -2271,62 +2305,117 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
         g.lastSet = &found->second;
         return found->second.set;
     }
+    g.setMisses++;
 
     VkDescriptorSetLayout layout =
         static_cast<VkDescriptorSetLayout>(vk::pipeline::SetLayout(1));
     if (!layout) return nullptr;
 
-    VkDescriptorSetAllocateInfo allocate{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-    allocate.descriptorSetCount = 1;
-    allocate.pSetLayouts = &layout;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    // A full pool is not an error: another may have room since sets were
-    // freed from it, and when none has, it is the signal to open one more.
-    VkResult r = VK_ERROR_OUT_OF_POOL_MEMORY;
-    const uint32_t pools = uint32_t(g.descriptors.size());
-    for (uint32_t n = 0; n < pools && r != VK_SUCCESS; n++)
+    State::Set entry{ VK_NULL_HANDLE, 0, g.frame, 0, 0 };
+    if (bindless && !g.freeSets.empty())
     {
-        const uint32_t pool = (g.allocPool + n) % pools;
-        allocate.descriptorPool = g.descriptors[pool];
-        r = vkAllocateDescriptorSets(g.device, &allocate, &set);
-        if (r == VK_SUCCESS) g.allocPool = pool;
-        else if (r != VK_ERROR_OUT_OF_POOL_MEMORY && r != VK_ERROR_FRAGMENTED_POOL) break;
+        entry = g.freeSets.back();
+        g.freeSets.pop_back();
+        entry.lastUsed = g.frame;
+        g.setReuses++;
     }
-    if (r == VK_ERROR_OUT_OF_POOL_MEMORY || r == VK_ERROR_FRAGMENTED_POOL)
+    else
     {
-        if (!AddDescriptorPool()) { Fail("no descriptor pool", nullptr); return nullptr; }
-        g.allocPool = uint32_t(g.descriptors.size()) - 1;
-        allocate.descriptorPool = g.descriptors.back();
-        r = vkAllocateDescriptorSets(g.device, &allocate, &set);
+        // Switch on: take sets from the driver in batches, pool the rest.
+        // A batch that fits nowhere falls back to a single set.
+        const uint32_t wanted = bindless ? 64 : 1;
+        std::vector<VkDescriptorSetLayout> layouts(wanted, layout);
+        std::vector<VkDescriptorSet> made(wanted, VK_NULL_HANDLE);
+        VkDescriptorSetAllocateInfo allocate{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        allocate.descriptorSetCount = wanted;
+        allocate.pSetLayouts = layouts.data();
+        // A full pool is not an error: another may have room since sets were
+        // freed from it, and when none has, it is the signal to open one more.
+        VkResult r = VK_ERROR_OUT_OF_POOL_MEMORY;
+        const uint32_t pools = uint32_t(g.descriptors.size());
+        for (uint32_t n = 0; n < pools && r != VK_SUCCESS; n++)
+        {
+            const uint32_t pool = (g.allocPool + n) % pools;
+            allocate.descriptorPool = g.descriptors[pool];
+            r = vkAllocateDescriptorSets(g.device, &allocate, made.data());
+            g.setAllocCalls++;
+            if (r == VK_SUCCESS) g.allocPool = pool;
+            else if (r != VK_ERROR_OUT_OF_POOL_MEMORY && r != VK_ERROR_FRAGMENTED_POOL) break;
+        }
+        if ((r == VK_ERROR_OUT_OF_POOL_MEMORY || r == VK_ERROR_FRAGMENTED_POOL) &&
+            AddDescriptorPool())
+        {
+            g.allocPool = uint32_t(g.descriptors.size()) - 1;
+            allocate.descriptorPool = g.descriptors.back();
+            r = vkAllocateDescriptorSets(g.device, &allocate, made.data());
+            g.setAllocCalls++;
+        }
+        if (r != VK_SUCCESS && wanted > 1)
+        {
+            // The batch would not fit anywhere -- a pool smaller than the
+            // batch, or a driver that refuses it: one set, the old way.
+            allocate.descriptorSetCount = 1;
+            const uint32_t poolsNow = uint32_t(g.descriptors.size());
+            for (uint32_t n = 0; n < poolsNow && r != VK_SUCCESS; n++)
+            {
+                const uint32_t pool = (g.allocPool + n) % poolsNow;
+                allocate.descriptorPool = g.descriptors[pool];
+                r = vkAllocateDescriptorSets(g.device, &allocate, made.data());
+                g.setAllocCalls++;
+                if (r == VK_SUCCESS) g.allocPool = pool;
+                else if (r != VK_ERROR_OUT_OF_POOL_MEMORY &&
+                         r != VK_ERROR_FRAGMENTED_POOL) break;
+            }
+            if (r == VK_SUCCESS) made.resize(1);
+        }
+        if (r != VK_SUCCESS)
+        {
+            if (g.descriptors.empty()) Fail("no descriptor pool", nullptr);
+            else Fail(Explain(r), nullptr);
+            return nullptr;
+        }
+        g.setAllocations += made.size();
+        entry.set = made[0];
+        entry.pool = g.allocPool;
+        for (size_t i = 1; i < made.size(); i++)
+            g.freeSets.push_back({ made[i], g.allocPool, g.frame, 0, 0 });
     }
-    if (r != VK_SUCCESS)
-    {
-        Fail(Explain(r), nullptr);
-        return nullptr;
-    }
+    const VkDescriptorSet set = entry.set;
 
+    // Off, every slot is written, as before. On, see descriptor_reuse.h.
+    const vk::descriptors::WritePlan plan = vk::descriptors::PlanWrites(
+        bindless ? declared : ~0u, entry.written, entry.stale,
+        bindless && vk::pipeline::PartiallyBoundTextures());
     VkDescriptorImageInfo images[kSlots]{};
     VkWriteDescriptorSet writes[kSlots]{};
+    uint32_t count = 0, real = 0;
     for (uint32_t i = 0; i < kSlots; i++)
     {
-        const uint8_t want = kinds ? kinds[i] : 0;
-        const Image* image = Find(ids[i]);
+        if (!(plan.write & (1u << i))) continue;
+        const bool isDeclared = (declared & (1u << i)) != 0;
+        const uint8_t want = isDeclared && kinds ? kinds[i] : 0;
+        const Image* image = isDeclared ? Find(ids[i]) : nullptr;
         if (image && !image->view) image = nullptr;   // released
         if (image && KindOf(*image) != want) { image = nullptr; g.kindMismatches++; }
-        if (!image) image = &FallbackOf(want);
-        images[i].imageView = image->view;
-        images[i].sampler = SamplerOf(ids[i], *image);
-        images[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if (image) real |= 1u << i;
+        else image = &FallbackOf(want);
+        images[count].imageView = image->view;
+        images[count].sampler = SamplerOf(isDeclared ? ids[i] : 0, *image);
+        images[count].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = set;
-        writes[i].dstBinding = i;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[i].pImageInfo = &images[i];
+        writes[count].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[count].dstSet = set;
+        writes[count].dstBinding = i;
+        writes[count].descriptorCount = 1;
+        writes[count].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[count].pImageInfo = &images[count];
+        count++;
     }
-    vkUpdateDescriptorSets(g.device, kSlots, writes, 0, nullptr);
-    g.sets[key] = { set, g.allocPool, g.frame };
+    if (count) vkUpdateDescriptorSets(g.device, count, writes, 0, nullptr);
+    g.descriptorWrites += count;
+    entry.written = plan.written;
+    entry.stale = vk::descriptors::NextStale(entry.stale, plan, declared, real);
+    g.sets[key] = entry;
     g.descriptorSets++;
     return set;
 }
@@ -2389,6 +2478,15 @@ void vk::textures::Report()
          " a fallback because the shader declares another kind",
          g.uploads, (unsigned long long)(g.uploadedBytes / 1024), g.failures,
          g.descriptorSets, (unsigned long long)g.kindMismatches);
+    if (g.setMisses)
+        LOGI("descriptor sets (bindless %s): %llu set misses, %llu reused from the pool, %llu sets in"
+             " %llu allocation calls, %llu descriptor writes (%.1f a miss, 32 before),"
+             " %zu pooled",
+             vk::pipeline::BindlessDescriptors() ? "on" : "off",
+             (unsigned long long)g.setMisses, (unsigned long long)g.setReuses,
+             (unsigned long long)g.setAllocations, (unsigned long long)g.setAllocCalls,
+             (unsigned long long)g.descriptorWrites,
+             double(g.descriptorWrites) / double(g.setMisses), g.freeSets.size());
     for (const auto& [reason, count] : g.failureReasons)
         LOGI("textures:   %6u  %s", count, reason.c_str());
     if (g.linearisedRefused)
