@@ -252,6 +252,11 @@ class PausePanel(
                 values.frameGeneration = p.frameGeneration; values.lowMemory = p.lowMemory
                 values.heat = p.heatScale; values.loadScale = p.loadScale
                 values.prewarm = p.prewarmAllShaders
+                // The weakest presets also stage their quality switches;
+                // a preset with no opinion leaves the Testing tab as it is.
+                p.gpuDynRes?.let { values.testingGpuDynRes = it }
+                p.dynResQuality?.let { values.testingDynResQuality = it }
+                p.adaptiveSharpen?.let { values.testingAdaptiveSharpen = it }
                 values.preset = name
                 refreshStaged()
             }
@@ -269,6 +274,11 @@ class PausePanel(
             values.prewarm = true
             values.fps = SAVER_FPS
             values.frameGeneration = true
+            // The same quality switches the weakest presets stage, so
+            // the saver bundle is Low's helpers at Low's scene.
+            values.testingGpuDynRes = true
+            values.testingDynResQuality = true
+            values.testingAdaptiveSharpen = true
             values.preset = DeviceProfile.PRESET_CUSTOM
             refreshStaged()
         }
@@ -331,8 +341,10 @@ class PausePanel(
         }
 
         // The Testing tab: one master switch per smoothness feature, staged
-        // behind Apply & restart like the picture settings but no preset's
-        // business, so flipping one only refreshes the footer. Later
+        // behind Apply & restart like the picture settings. The weakest
+        // presets stage three of them (DeviceProfile), but flipping one by
+        // hand is an experiment, not a picture change, so it only refreshes
+        // the footer and the preset line stands. Later
         // features add their switch beside this one the same way.
         testingCrowdReducedSwitch = panel.findViewById(R.id.panel_testing_crowd_reduced)
         testingCrowdReducedSwitch.setOnCheckedChangeListener { _, on ->
@@ -514,7 +526,9 @@ class PausePanel(
     /** True while the staged values are exactly the saver preset's bundle. */
     private fun saverMatches(): Boolean =
         values.scene == SAVER_SCENE && values.fps == SAVER_FPS && values.frameGeneration &&
-            values.heat && values.loadScale && values.prewarm
+            values.heat && values.loadScale && values.prewarm &&
+            values.testingGpuDynRes && values.testingDynResQuality &&
+            values.testingAdaptiveSharpen
 
     /**
      * The saver button wears the chosen tab's treatment — the cyan bar

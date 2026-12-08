@@ -36,7 +36,7 @@
     <string name="panel_tab_cheats">Trapaças</string>
     <string name="panel_tab_testing">Testes</string>
     <string name="panel_saver">Economia de desempenho</string>
-    <string name="panel_saver_hint">A cena a 60%, as duas escalas adaptativas ligadas, a geração de quadros a 30 fps e todos os shaders compilados na inicialização: uma imagem mais baixa em troca de uma taxa de quadros mais estável.</string>
+    <string name="panel_saver_hint">A cena a 60%, as duas escalas adaptativas ligadas, a geração de quadros a 30 fps, a resolução dinâmica com prioridade em qualidade com nitidez adaptativa e todos os shaders compilados na inicialização: uma imagem mais baixa em troca de uma taxa de quadros mais estável.</string>
     <string name="panel_restart_pending">Mudanças de imagem e desempenho estão aguardando para serem aplicadas.</string>
     <string name="panel_restart_note">Estas configurações são lidas quando uma partida começa, então valem a partir de uma reinicialização.</string>
     <string name="panel_live_note">Valem na hora.</string>
@@ -55,7 +55,7 @@
     <string name="testing_gpu_dynres">Resolução dinâmica pela GPU</string>
     <string name="testing_gpu_dynres_hint">Ligado, a escala da cena desce por passos rumo a 50% (mais alto com prioridade em qualidade abaixo) enquanto o tempo de GPU dos passes de renderização passa do quadro (30 fps com geração de quadros, senão o limite de FPS) e volta à sua escala de cena quando há folga; nunca passa do seu ajuste, e se a medição da GPU falhar deixa a escala fixa. Enquanto ligado, substitui a regra adaptativa por carga; a regra do calor continua valendo. Precisa reiniciar.</string>
     <string name="testing_dynres_quality">Resolução dinâmica com prioridade em qualidade</string>
-    <string name="testing_dynres_quality_hint">Ligado, a escala adaptativa da cena para a três passos da sua escala (nunca abaixo de 50%), uma queda breve é aguentada antes de descer, e volta a subir mais cedo quando há folga. A imagem fica mais nítida; um celular quente ou fraco pode ficar mais lento. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_dynres_quality_hint">Ligado, a escala adaptativa da cena para a três passos da sua escala (nunca abaixo de 50%), uma queda breve é aguentada antes de descer, e volta a subir mais cedo quando há folga. A imagem fica mais nítida; um celular quente ou fraco pode ficar mais lento. Desligado por padrão; as predefinições Mínimo e Baixa ligam. Precisa reiniciar.</string>
     <string name="testing_cpu_affinity">Afinidade de CPU</string>
     <string name="testing_cpu_affinity_hint">Ligado, as threads são fixadas nos grupos de núcleos lidos do telefone na abertura: a thread principal nos núcleos mais rápidos, as threads do jogo e de comandos no grupo de desempenho e a compilação em segundo plano nos núcleos de trabalho. Desligado não fixa nada e deixa a colocação para o sistema. Precisa reiniciar.</string>
     <string name="testing_display_pacing">Ritmo da tela</string>
@@ -69,7 +69,7 @@
     <string name="testing_lean_barriers">Barreiras de passe leves</string>
     <string name="testing_lean_barriers_hint">Ligado, um passe de renderização que começa logo depois que o anterior termina pula sua barreira inicial, que o passe anterior já cobriu: uma barreira global de GPU a menos na maioria das trocas de passe de um quadro de partida, sem mudar a imagem. Desligado por padrão. Precisa reiniciar.</string>
     <string name="testing_adaptive_sharpen">Nitidez FSR adaptativa</string>
-    <string name="testing_adaptive_sharpen_hint">Ligado, a nitidez do FSR acompanha a escala da cena e o esticamento para a tela: mais forte quando a resolução dinâmica baixou a cena, mais suave com a cena cheia ou esticamento perto de 1x, onde o esticamento comum é usado. Só age com o FSR ligado. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_adaptive_sharpen_hint">Ligado, a nitidez do FSR acompanha a escala da cena e o esticamento para a tela: mais forte quando a resolução dinâmica baixou a cena, mais suave com a cena cheia ou esticamento perto de 1x, onde o esticamento comum é usado. Só age com o FSR ligado. Desligado por padrão; as predefinições Mínimo e Baixa ligam. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>
@@ -333,7 +333,7 @@
     <string name="preset_potato">Mínimo</string>
     <string name="preset_maxed">Máximo</string>
     <string name="preset_custom">Personalizada</string>
-    <string name="preset_detected">Este celular parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Uma predefinição define a qualidade de renderização, as regras de calor e de carga da GPU, o multisampling, o FSR, o limite de quadros e o modo de pouca memória; mude qualquer um deles depois e a predefinição vira Personalizada.</string>
+    <string name="preset_detected">Este celular parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Uma predefinição define a qualidade de renderização, as regras de calor e de carga da GPU, o multisampling, o FSR, o limite de quadros e o modo de pouca memória, e as predefinições mais baixas também ligam a resolução dinâmica com prioridade em qualidade com nitidez adaptativa; mude qualquer um deles depois e a predefinição vira Personalizada.</string>
     <string name="preset_gpu_unknown">GPU desconhecida</string>
     <string name="section_sound">Som</string>
     <string name="section_controls">Controles</string>

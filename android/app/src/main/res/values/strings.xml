@@ -36,7 +36,7 @@
     <string name="panel_tab_cheats">Cheats</string>
     <string name="panel_tab_testing">Testing</string>
     <string name="panel_saver">Performance saver</string>
-    <string name="panel_saver_hint">The scene at 60%, both adaptive scales on, frame generation at 30 fps and every shader compiled at boot: a lower picture, traded for a steadier frame rate.</string>
+    <string name="panel_saver_hint">The scene at 60%, both adaptive scales on, frame generation at 30 fps, quality-first scaling with adaptive sharpening and every shader compiled at boot: a lower picture, traded for a steadier frame rate.</string>
     <string name="panel_restart_pending">Picture and performance changes are waiting to be applied.</string>
     <string name="panel_restart_note">These settings are read as a match starts, so they apply on a restart.</string>
     <string name="panel_live_note">These take effect straight away.</string>
@@ -55,7 +55,7 @@
     <string name="testing_gpu_dynres">GPU dynamic resolution</string>
     <string name="testing_gpu_dynres_hint">On, the scene scale steps down toward 50% (higher with quality-first below) while the render passes\' GPU time runs over the frame (30 fps with frame generation, else the FPS limit) and back up to your scene scale when there is room; it never goes above your setting, and if the GPU timing fails it leaves the scale fixed. It replaces the load-adaptive rule while on; the heat rule still applies. Needs a restart.</string>
     <string name="testing_dynres_quality">Quality-first dynamic resolution</string>
-    <string name="testing_dynres_quality_hint">On, the adaptive scene scale stops within three steps of your scene scale (never below 50%), a brief slowdown is ridden out before stepping down, and it steps back up sooner when there is room. The picture stays sharper; a hot or weak phone may run slower instead. Off by default. Needs a restart.</string>
+    <string name="testing_dynres_quality_hint">On, the adaptive scene scale stops within three steps of your scene scale (never below 50%), a brief slowdown is ridden out before stepping down, and it steps back up sooner when there is room. The picture stays sharper; a hot or weak phone may run slower instead. Off by default; the Potato and Low presets turn it on. Needs a restart.</string>
     <string name="testing_cpu_affinity">CPU affinity</string>
     <string name="testing_cpu_affinity_hint">On, threads are pinned to core clusters read from the phone at boot: the main thread on the fastest cores, the game and command threads on the performance cluster, background compiling on the worker cores. Off pins nothing and leaves placement to the system. Needs a restart.</string>
     <string name="testing_display_pacing">Display pacing</string>
@@ -69,7 +69,7 @@
     <string name="testing_lean_barriers">Lean pass barriers</string>
     <string name="testing_lean_barriers_hint">On, a render pass that begins right after the last one ended skips its opening barrier, which the ended pass already covered: one global GPU barrier fewer at most pass switches in a match frame, with the picture unchanged. Off by default. Needs a restart.</string>
     <string name="testing_adaptive_sharpen">Adaptive FSR sharpening</string>
-    <string name="testing_adaptive_sharpen_hint">On, FSR sharpening follows the scene scale and the stretch to the screen: stronger when dynamic resolution has stepped the scene down, gentler at full scene scale or a near-1x stretch, where the plain stretch is used instead. Only acts while FSR is on. Off by default. Needs a restart.</string>
+    <string name="testing_adaptive_sharpen_hint">On, FSR sharpening follows the scene scale and the stretch to the screen: stronger when dynamic resolution has stepped the scene down, gentler at full scene scale or a near-1x stretch, where the plain stretch is used instead. Only acts while FSR is on. Off by default; the Potato and Low presets turn it on. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>
@@ -339,7 +339,7 @@
     <string name="preset_potato">Potato</string>
     <string name="preset_maxed">Maxed</string>
     <string name="preset_custom">Custom</string>
-    <string name="preset_detected">This phone looks like %1$s (%2$s; %3$s, %4$d fast cores at %5$d MHz, %6$.1f GB). A preset sets render quality, the heat and GPU-load rules, multisampling, FSR, the frame-rate limit and low-memory mode; change any of them afterwards and the preset reads Custom.</string>
+    <string name="preset_detected">This phone looks like %1$s (%2$s; %3$s, %4$d fast cores at %5$d MHz, %6$.1f GB). A preset sets render quality, the heat and GPU-load rules, multisampling, FSR, the frame-rate limit and low-memory mode, and the lowest presets also turn on quality-first scaling with adaptive sharpening; change any of them afterwards and the preset reads Custom.</string>
     <string name="preset_gpu_unknown">GPU unknown</string>
     <string name="section_sound">Sound</string>
     <string name="section_controls">Controls</string>

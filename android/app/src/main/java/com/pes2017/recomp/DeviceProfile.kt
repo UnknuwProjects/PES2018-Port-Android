@@ -34,6 +34,22 @@ import java.io.File
  * that bundle on every GPU now, one step above Potato: the same helpers,
  * the scene a notch up from the slider's floor.
  *
+ * The weakest presets — Potato, Low, and Mali Medium, the three bundles
+ * that pair a 50-60% scene with FSR and frame generation — also turn on
+ * the Testing tab's quality-first scaling and adaptive sharpening, and
+ * put GPU dynamic resolution back on, since the quality timing acts
+ * through its rule. Neither can blur the picture further: at these
+ * ceilings (8/16 and 10/16) the quality floor is the ordinary 8/16
+ * floor unchanged, so only the patience changes — longer over budget
+ * before stepping down, sooner back up — and adaptive sharpening only
+ * moves RCAS's stop count, a quarter stop stronger at a 50% scene,
+ * clamped to the slider's own range, in passes FSR already runs. The
+ * scene itself is not cut below Potato's 50% floor; the work is cut
+ * instead (crowd off, multisampling off, 30 frames with generation).
+ * Lean pass barriers stay a Testing switch for now: the ordering
+ * argument holds on paper, but no phone has run it yet, and the weakest
+ * phones should not be its first test.
+ *
  * Nothing here is measured on a Low or Medium phone yet; the table is the
  * GPUs' relative throughput, not a benchmark.
  */
@@ -52,7 +68,12 @@ object DeviceProfile {
 
     data class Result(val tier: Tier, val specs: Specs, val reason: String)
 
-    /** The settings a tier starts from; everything else keeps its own default. */
+    /**
+     * The settings a tier starts from; everything else keeps its own default.
+     * The three Testing switches are nullable: null is no opinion, and the
+     * player's own Testing choice stands; only the weakest presets set them
+     * (see the note at the top).
+     */
     data class Preset(
         val sceneScalePercent: Int,
         val renderScale: Int = 1,
@@ -65,6 +86,9 @@ object DeviceProfile {
         val heatScale: Boolean,
         val loadScale: Boolean,
         val prewarmAllShaders: Boolean,
+        val gpuDynRes: Boolean? = null,
+        val dynResQuality: Boolean? = null,
+        val adaptiveSharpen: Boolean? = null,
     )
 
     /** Whether a GL renderer string names a Mali GPU. */
@@ -92,7 +116,7 @@ object DeviceProfile {
         val base = when (tier) {
             Tier.HIGH -> Preset(85, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
             Tier.MEDIUM -> Preset(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false)
-            Tier.LOW -> Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
+            Tier.LOW -> Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true, gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -101,10 +125,12 @@ object DeviceProfile {
         // Mali Medium and High also take the saver bundle (see the note at
         // the top): the scene down to 60% and 70%, the load rule on — a Mali GPU
         // has none of the headroom that made the rule idle on the
-        // Snapdragon — and every shader compiled at boot. Low already
+        // Snapdragon — and every shader compiled at boot. Mali Medium's
+        // bundle is Low's scene and pairing, so it takes the weakest
+        // presets' quality switches too. Low already
         // carries all of that on every GPU, so Mali changes nothing there.
         return when (tier) {
-            Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
+            Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true, gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
             Tier.HIGH -> base.copy(multisampling = false, sceneScalePercent = 70, loadScale = true, prewarmAllShaders = true)
             Tier.LOW -> base
         }
@@ -118,12 +144,15 @@ object DeviceProfile {
      * The two ends of the preset row, beyond the detected tiers. Potato
      * is everything at its smallest: the scene at the slider's 50% floor
      * with FSR sharpening it back, crowd, the vertex shadow buffer and
-     * multisampling cut, frame generation and both adaptive scales on.
+     * multisampling cut, frame generation and both adaptive scales on,
+     * and the weakest presets' quality switches (at the 50% ceiling the
+     * quality floor is the ceiling itself, so they only sharpen and
+     * keep the scaling patient if the scene is raised afterwards).
      * Maxed is the other end: the highest internal resolution the
      * renderer allows, every effect on, no adaptive lowering.
      */
     fun extremePreset(name: String): Preset = when (name) {
-        PRESET_POTATO -> Preset(50, renderScale = 1, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true)
+        PRESET_POTATO -> Preset(50, renderScale = 1, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true, gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
         else -> Preset(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false, prewarmAllShaders = true)
     }
 
@@ -141,6 +170,9 @@ object DeviceProfile {
         prefs.heatScale = p.heatScale
         prefs.loadScale = p.loadScale
         prefs.prewarmAllShaders = p.prewarmAllShaders
+        p.gpuDynRes?.let { prefs.testingGpuDynRes = it }
+        p.dynResQuality?.let { prefs.testingDynResQuality = it }
+        p.adaptiveSharpen?.let { prefs.testingAdaptiveSharpen = it }
         prefs.preset = name
     }
 

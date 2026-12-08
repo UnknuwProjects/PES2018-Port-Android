@@ -215,7 +215,8 @@ class Prefs(context: Context) {
 
     /**
      * The pause panel's Testing tab: quality-first dynamic resolution
-     * (PES17_TESTING_DYNRES_QUALITY). Off by default while it is tested:
+     * (PES17_TESTING_DYNRES_QUALITY). Off by default while it is tested,
+     * except the weakest presets turn it on (DeviceProfile):
      * on, the adaptive scene scale's floor is raised to within three
      * sixteenths of the player's scale, a step down needs a longer
      * sustained overrun, and the way back up needs a shorter calm, so a
@@ -228,7 +229,8 @@ class Prefs(context: Context) {
 
     /**
      * The pause panel's Testing tab: adaptive FSR sharpening
-     * (PES17_TESTING_ADAPTIVE_SHARPEN). Off by default while it is tested:
+     * (PES17_TESTING_ADAPTIVE_SHARPEN). Off by default while it is tested,
+     * except the weakest presets turn it on (DeviceProfile):
      * on, RCAS's stop count follows the scene scale behind the frame and
      * the stretch to the window, and a near-1x picture is left to the
      * plain blit. Stored and staged like the other Testing switches.

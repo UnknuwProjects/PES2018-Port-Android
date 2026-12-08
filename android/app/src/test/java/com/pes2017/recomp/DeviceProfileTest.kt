@@ -101,8 +101,40 @@ class DeviceProfileTest {
             DeviceProfile.preset(DeviceProfile.Tier.MEDIUM),
         )
         assertEquals(
-            DeviceProfile.Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true),
+            DeviceProfile.Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true, gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true),
             DeviceProfile.preset(DeviceProfile.Tier.LOW),
         )
+    }
+
+    /**
+     * The weakest bundles carry the quality switches; the rest have no
+     * opinion, so a player's own Testing choices stand there.
+     */
+    @Test
+    fun weakestPresetsCarryTheQualitySwitches() {
+        val weakest = listOf(
+            DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO),
+            DeviceProfile.preset(DeviceProfile.Tier.LOW),
+            DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true),
+            DeviceProfile.preset(DeviceProfile.Tier.MEDIUM, mali = true),
+        )
+        for (p in weakest) {
+            assertEquals(true, p.gpuDynRes)
+            assertEquals(true, p.dynResQuality)
+            assertEquals(true, p.adaptiveSharpen)
+            // The scene is not cut for them: Potato's 50% is the floor.
+            assertTrue(p.sceneScalePercent >= 50)
+        }
+        val rest = listOf(
+            DeviceProfile.preset(DeviceProfile.Tier.MEDIUM),
+            DeviceProfile.preset(DeviceProfile.Tier.HIGH),
+            DeviceProfile.preset(DeviceProfile.Tier.HIGH, mali = true),
+            DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED),
+        )
+        for (p in rest) {
+            assertEquals(null, p.gpuDynRes)
+            assertEquals(null, p.dynResQuality)
+            assertEquals(null, p.adaptiveSharpen)
+        }
     }
 }

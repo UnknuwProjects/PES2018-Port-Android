@@ -36,7 +36,7 @@
     <string name="panel_tab_cheats">Trucos</string>
     <string name="panel_tab_testing">Pruebas</string>
     <string name="panel_saver">Ahorro de rendimiento</string>
-    <string name="panel_saver_hint">La escena al 60%, las dos escalas adaptativas activadas, la generación de fotogramas a 30 fps y todos los shaders compilados al arrancar: una imagen más baja a cambio de una velocidad de fotogramas más estable.</string>
+    <string name="panel_saver_hint">La escena al 60%, las dos escalas adaptativas activadas, la generación de fotogramas a 30 fps, la resolución dinámica con prioridad en calidad con enfoque adaptativo y todos los shaders compilados al arrancar: una imagen más baja a cambio de una velocidad de fotogramas más estable.</string>
     <string name="panel_restart_pending">Hay cambios de imagen y rendimiento esperando a aplicarse.</string>
     <string name="panel_restart_note">Estos ajustes se leen al empezar un partido, así que se aplican al reiniciar.</string>
     <string name="panel_live_note">Se aplican al instante.</string>
@@ -55,7 +55,7 @@
     <string name="testing_gpu_dynres">Resolución dinámica por GPU</string>
     <string name="testing_gpu_dynres_hint">Activado, la escala de la escena baja por pasos hacia el 50% (más alto con prioridad en calidad abajo) mientras el tiempo de GPU de las pasadas de renderizado supera el fotograma (30 fps con generación de fotogramas, si no el límite de FPS) y vuelve a tu escala de escena cuando hay margen; nunca supera tu ajuste, y si la medición de la GPU falla deja la escala fija. Mientras está activado sustituye la regla adaptativa por carga; la regla del calor sigue aplicando. Necesita un reinicio.</string>
     <string name="testing_dynres_quality">Resolución dinámica con prioridad en calidad</string>
-    <string name="testing_dynres_quality_hint">Activado, la escala adaptativa de la escena se detiene a tres pasos de tu escala (nunca por debajo del 50%), una bajada breve se aguanta antes de bajar, y vuelve a subir antes cuando hay margen. La imagen se mantiene más nítida; un teléfono caliente o débil puede ir más lento. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_dynres_quality_hint">Activado, la escala adaptativa de la escena se detiene a tres pasos de tu escala (nunca por debajo del 50%), una bajada breve se aguanta antes de bajar, y vuelve a subir antes cuando hay margen. La imagen se mantiene más nítida; un teléfono caliente o débil puede ir más lento. Desactivado por defecto; los preajustes Mínimo y Bajo lo activan. Necesita un reinicio.</string>
     <string name="testing_cpu_affinity">Afinidad de CPU</string>
     <string name="testing_cpu_affinity_hint">Activado, los hilos se fijan a los grupos de núcleos leídos del teléfono al arrancar: el hilo principal en los núcleos más rápidos, los hilos del juego y de comandos en el grupo de rendimiento y la compilación en segundo plano en los núcleos de trabajo. Desactivado no fija nada y deja la colocación al sistema. Necesita un reinicio.</string>
     <string name="testing_display_pacing">Ritmo de pantalla</string>
@@ -69,7 +69,7 @@
     <string name="testing_lean_barriers">Barreras de pase ligeras</string>
     <string name="testing_lean_barriers_hint">Activado, un pase de renderizado que empieza justo después de terminar el anterior omite su barrera inicial, que el pase anterior ya cubrió: una barrera global de GPU menos en la mayoría de los cambios de pase de un fotograma de partido, sin cambiar la imagen. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="testing_adaptive_sharpen">Enfoque FSR adaptativo</string>
-    <string name="testing_adaptive_sharpen_hint">Activado, el enfoque de FSR sigue la escala de la escena y el estiramiento a la pantalla: más fuerte cuando la resolución dinámica ha bajado la escena, más suave con la escena completa o un estiramiento cercano a 1x, donde se usa el estiramiento normal. Solo actúa con FSR activado. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_adaptive_sharpen_hint">Activado, el enfoque de FSR sigue la escala de la escena y el estiramiento a la pantalla: más fuerte cuando la resolución dinámica ha bajado la escena, más suave con la escena completa o un estiramiento cercano a 1x, donde se usa el estiramiento normal. Solo actúa con FSR activado. Desactivado por defecto; los preajustes Mínimo y Bajo lo activan. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>
@@ -333,7 +333,7 @@
     <string name="preset_potato">Mínimo</string>
     <string name="preset_maxed">Máximo</string>
     <string name="preset_custom">Personalizado</string>
-    <string name="preset_detected">Este teléfono parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Un preajuste fija la calidad de renderizado, las reglas de calor y carga de GPU, el multisampling, FSR, el límite de fotogramas y el modo de memoria baja; cambia cualquiera después y el preajuste pasará a Personalizado.</string>
+    <string name="preset_detected">Este teléfono parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Un preajuste fija la calidad de renderizado, las reglas de calor y carga de GPU, el multisampling, FSR, el límite de fotogramas y el modo de memoria baja, y los preajustes más bajos también activan la resolución dinámica con prioridad en calidad con enfoque adaptativo; cambia cualquiera después y el preajuste pasará a Personalizado.</string>
     <string name="preset_gpu_unknown">GPU desconocida</string>
     <string name="section_sound">Sonido</string>
     <string name="section_controls">Controles</string>
