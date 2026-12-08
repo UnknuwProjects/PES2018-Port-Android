@@ -353,8 +353,13 @@ namespace
         for (uint32_t i = 0; i < SlotsInUse(); i++)
         {
             Slot& slot = g.slots[i];
+            // SAMPLED on RCAS too: the colour grade samples this output
+            // when it runs (color_grade.cpp); without the bit the driver
+            // may lay the image out for attachment and blit only, and a
+            // texture read of it comes back garbled.
             if (!MakeImage(device, physical, slot.easu, g.easuPass, width, height, VK_IMAGE_USAGE_SAMPLED_BIT) ||
-                !MakeImage(device, physical, slot.rcas, g.rcasPass, width, height, VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+                !MakeImage(device, physical, slot.rcas, g.rcasPass, width, height,
+                           VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
                 return false;
             VkDescriptorImageInfo image{ VK_NULL_HANDLE, slot.easu.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
             VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
