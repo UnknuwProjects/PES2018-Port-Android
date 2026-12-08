@@ -755,6 +755,11 @@ namespace vk::renderer::detail
     // must not arm the next frame. LogHudFitMode states the switch, the
     // correction and the coverage at boot.
     void LogHudFitMode();
+    // Ambient cull census (ambient_cull.h, renderer_draw.cpp): the Testing
+    // tab's switch (PES17_TESTING_AMBIENT_CULL, off by default) counts
+    // cameraman/staff/board/flag candidate draws; the verified table is
+    // empty, so nothing is culled yet. LogAmbientCullMode states it at boot.
+    void LogAmbientCullMode();
     void NoteHudResolve(uint32_t destination, uint32_t width, uint32_t height,
                         uint32_t destX, uint32_t destY, bool floatSource);
     void NoteHudSwap(uint32_t frontBuffer);

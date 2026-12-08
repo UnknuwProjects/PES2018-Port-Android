@@ -194,6 +194,17 @@ add_executable(hud-fit-test
 target_include_directories(hud-fit-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME hud-fit COMMAND hud-fit-test)
 
+# ---- ambient culling ---------------------------------------------------------
+# The stadium-dressing cull (runtime/gpu/vulkan/ambient_cull.h): exact-tuple
+# classification behind the ball/interface/crowd denylist, the small-target
+# and primitive guards, the census window and the per-frame cap -- and the
+# stage-A guarantee that the verified table is empty, so nothing culls yet.
+# Header-only arithmetic.
+add_executable(ambient-cull-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/ambient_cull_test.cpp")
+target_include_directories(ambient-cull-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME ambient-cull COMMAND ambient-cull-test)
+
 # ---- the disc table ----------------------------------------------------------
 # The root of the disc as one table from an image or an extracted folder
 # (runtime/kernel/disc_table.cpp), and the installer's source over it

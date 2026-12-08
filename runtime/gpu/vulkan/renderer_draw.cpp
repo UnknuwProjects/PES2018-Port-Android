@@ -12,6 +12,7 @@
 #include "../xe/memexport.h"
 #include "framegen.h"
 #include "hud_fit.h"
+#include "ambient_cull.h"
 #include <atomic>
 
 #include <algorithm>
@@ -107,6 +108,191 @@ namespace vk::renderer::detail
                (hash >> 40) == 0x4934ECull || (hash >> 32) == 0xAB28D67Aull;
     }
 
+    // Ambient culling (ambient_cull.h): cameramen, staff, boards and
+    // flags, dropped by exact verified fingerprint. Stage A the table is
+    // empty and nothing is culled; the switch (Testing tab, off by
+    // default) runs the census instead -- candidate scene draws counted
+    // by (vertex shader, pixel shader, index count), the top tuples
+    // logged every 600 swaps beside what was culled, so a fingerprint is
+    // admitted from a real run's numbers. Off, the draw path pays one
+    // cached bool check and nothing here runs.
+    bool AmbientCullOn()
+    {
+        static const bool on = env::Flag("PES17_TESTING_AMBIENT_CULL");
+        return on;
+    }
+    void LogAmbientCullMode()
+    {
+        const char* testing = env::Text("PES17_TESTING_AMBIENT_CULL");
+        LOGI("renderer: ambient cull (Testing) %s; testing ambient-cull switch %s; "
+             "%zu verified fingerprints%s",
+             AmbientCullOn() ? "on" : "off",
+             testing ? (AmbientCullOn() ? "on" : "off") : "unset",
+             ambientcull::kVerified.size(),
+             ambientcull::kVerified.empty() ? " (census only, nothing culled)" : "");
+    }
+    // One report window (600 swaps), reset as each line is printed, so a
+    // line describes the match it was taken in rather than the menus
+    // before it.
+    struct AmbientCensusKey
+    {
+        uint64_t vertexShader, pixelShader;
+        uint32_t indexCount;
+        bool operator==(const AmbientCensusKey&) const = default;
+    };
+    struct AmbientCensusHash
+    {
+        size_t operator()(const AmbientCensusKey& key) const
+        {
+            uint64_t hash = key.vertexShader * 0x9E3779B97F4A7C15ull;
+            hash ^= key.pixelShader + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            hash ^= uint64_t(key.indexCount) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            return size_t(hash);
+        }
+    };
+    struct AmbientCensusEntry
+    {
+        uint64_t draws = 0, colourDraws = 0, depthOnlyDraws = 0, indexedDraws = 0;
+    };
+    // The map is capped: a window that names more tuples than this is
+    // counting something that is not staff, and the overflow counter
+    // says so instead of the map growing under a match.
+    static constexpr size_t kAmbientCensusCap = 256;
+    static std::unordered_map<AmbientCensusKey, AmbientCensusEntry, AmbientCensusHash>
+        g_ambientCensus;
+    static uint64_t g_ambientSwaps = 0;
+    static uint64_t g_ambientCandidateUnculled = 0, g_ambientCensusOverflow = 0;
+    static uint64_t g_ambientCulledColour = 0, g_ambientCulledDepthOnly = 0;
+    static uint64_t g_ambientCulledIndices = 0, g_ambientCapRefused = 0;
+    static uint64_t g_ambientCulledByCategory[5] = {};
+    static uint32_t g_ambientMaxCulledPerFrame = 0, g_ambientCulledThisFrame = 0;
+    static uint64_t g_ambientFrame = UINT64_MAX;
+    static ambientcull::FrameBudget g_ambientBudget;
+
+    // True when this draw is culled. Beside the crowd drop, before the
+    // recorder or the GPU see it; the target's height is the scissor's
+    // reach, the same estimate the target sizing below starts from.
+    bool AmbientCullDraw(const gpu::RegisterFile& r, const DrawCall& call)
+    {
+        if (g_ambientFrame != g.frames)
+        {
+            g_ambientFrame = g.frames;
+            g_ambientMaxCulledPerFrame =
+                std::max(g_ambientMaxCulledPerFrame, g_ambientCulledThisFrame);
+            g_ambientCulledThisFrame = 0;
+            g_ambientBudget.Reset();
+        }
+        VkRect2D scissor{};
+        ScissorOf(r, scissor);
+        const ambientcull::Draw draw{
+            call.vertexHash, call.pixelHash, call.indexCount, call.primitive,
+            call.indexed,
+            std::min(gpu::SurfaceInfo{ r[gpu::RB_SURFACE_INFO] }.Pitch(), 2048u),
+            uint32_t(std::max(scissor.offset.y, 0)) + scissor.extent.height,
+            (r[gpu::RB_COLOR_MASK] & 0xFFFFu) != 0,
+            gpu::DepthControl{ r[gpu::RB_DEPTHCONTROL] }.ZWrite(),
+        };
+        const ambientcull::Category category = ambientcull::Classify(draw);
+        if (category != ambientcull::Category::None)
+        {
+            if (!g_ambientBudget.TryCull(draw.indexCount))
+            {
+                g_ambientCapRefused++;
+                g_ambientCandidateUnculled++;
+                return false;
+            }
+            if (draw.colourWrite) g_ambientCulledColour++;
+            else g_ambientCulledDepthOnly++;
+            g_ambientCulledIndices += draw.indexCount;
+            g_ambientCulledByCategory[size_t(category)]++;
+            g_ambientCulledThisFrame++;
+            return true;
+        }
+        if (!ambientcull::IsCandidate(draw)) return false;
+        g_ambientCandidateUnculled++;
+        const AmbientCensusKey key{ draw.vertexShader, draw.pixelShader, draw.indexCount };
+        auto found = g_ambientCensus.find(key);
+        if (found == g_ambientCensus.end())
+        {
+            if (g_ambientCensus.size() >= kAmbientCensusCap)
+            {
+                g_ambientCensusOverflow++;
+                return false;
+            }
+            found = g_ambientCensus.emplace(key, AmbientCensusEntry{}).first;
+        }
+        AmbientCensusEntry& entry = found->second;
+        entry.draws++;
+        if (draw.colourWrite) entry.colourDraws++;
+        else entry.depthOnlyDraws++;
+        if (draw.indexed) entry.indexedDraws++;
+        return false;
+    }
+
+    // The 600-swap report. Rides NoteHudSwap below -- the one swap hook
+    // this file already has -- rather than asking the resolve side for
+    // another.
+    void AmbientCullNoteSwap()
+    {
+        if (!AmbientCullOn() || ++g_ambientSwaps % 600) return;
+        g_ambientMaxCulledPerFrame =
+            std::max(g_ambientMaxCulledPerFrame, g_ambientCulledThisFrame);
+        LOGI("renderer: ambient cull last 600 swaps: culled %llu colour, %llu depth-only "
+             "(%llu indices; cameraman %llu, staff %llu, bill %llu, flag %llu; "
+             "max %u/frame, %llu refused by the frame cap); %llu candidate draws "
+             "unculled, %zu census tuples%s",
+             (unsigned long long)g_ambientCulledColour,
+             (unsigned long long)g_ambientCulledDepthOnly,
+             (unsigned long long)g_ambientCulledIndices,
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Cameraman)],
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Staff)],
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Bill)],
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Flag)],
+             g_ambientMaxCulledPerFrame,
+             (unsigned long long)g_ambientCapRefused,
+             (unsigned long long)g_ambientCandidateUnculled,
+             g_ambientCensus.size(),
+             g_ambientCensusOverflow ? " (census capped, overflow counted below)" : "");
+        if (g_ambientCensusOverflow)
+            LOGI("renderer: ambient census overflow: %llu candidate draws past the %zu-tuple cap",
+                 (unsigned long long)g_ambientCensusOverflow, kAmbientCensusCap);
+        // The candidates, most-drawn first: vs/ps/indexCount, draws in
+        // the window, and the colour/depth-only/indexed split that says
+        // which passes a fingerprint would have to name.
+        std::vector<std::pair<AmbientCensusKey, AmbientCensusEntry>> tuples(
+            g_ambientCensus.begin(), g_ambientCensus.end());
+        std::sort(tuples.begin(), tuples.end(),
+                  [](const auto& a, const auto& b) { return a.second.draws > b.second.draws; });
+        std::string top;
+        char item[112];
+        for (size_t i = 0; i < tuples.size() && i < 10; i++)
+        {
+            const AmbientCensusKey& key = tuples[i].first;
+            const AmbientCensusEntry& entry = tuples[i].second;
+            std::snprintf(item, sizeof item,
+                          " %016llX/%016llX/%u x%llu (c%llu d%llu i%llu)",
+                          (unsigned long long)key.vertexShader,
+                          (unsigned long long)key.pixelShader, key.indexCount,
+                          (unsigned long long)entry.draws,
+                          (unsigned long long)entry.colourDraws,
+                          (unsigned long long)entry.depthOnlyDraws,
+                          (unsigned long long)entry.indexedDraws);
+            top += item;
+        }
+        if (!top.empty())
+            LOGI("renderer: ambient census top tuples (vs/ps/indices):%s", top.c_str());
+        g_ambientCensus.clear();
+        g_ambientCandidateUnculled = g_ambientCensusOverflow = 0;
+        g_ambientCulledColour = g_ambientCulledDepthOnly = 0;
+        g_ambientCulledIndices = g_ambientCapRefused = 0;
+        for (uint64_t& count : g_ambientCulledByCategory) count = 0;
+        g_ambientMaxCulledPerFrame = 0;
+        // The swap is the frame boundary: the next frame starts with a
+        // fresh budget and count, not this window's last frame folded in.
+        g_ambientCulledThisFrame = 0;
+        g_ambientBudget.Reset();
+    }
+
     // Undistorted interface (hud_fit.h): classified interface draws are
     // pre-shrunk about the frame's centre so the presenter's relative
     // stretch under PES17_ASPECT -- a quarter wide on a 20:9 phone, a
@@ -168,6 +354,7 @@ namespace vk::renderer::detail
     }
     void NoteHudSwap(uint32_t frontBuffer)
     {
+        AmbientCullNoteSwap();
         g_hudFrontBuffer = frontBuffer & ~0xFFFu;
         g_hudArmed = false;
         if (!HudFitActive() || ++g_hudSwaps % 600) return;
@@ -1572,6 +1759,11 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // billboards and composite still draw, from the retained atlas copy.
     if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
     if (CrowdAtlasDrawDropped(call.pixelHash)) { Skip("crowd atlas reduced"); return; }
+    // Ambient culling (ambient_cull.h): a verified cameraman/staff/board/
+    // flag tuple is dropped here, before it costs the recorder or the
+    // GPU anything. Stage A's table is empty, so with the switch on this
+    // only censuses candidates; off, it is one cached bool check.
+    if (AmbientCullOn() && AmbientCullDraw(r, call)) { Skip("ambient cull"); return; }
     // Bisecting a frame (files/skip_ps: pixel shader hashes, one a line).
     for (uint64_t hash : g_skipPixelShaders)
         if (hash == call.pixelHash) { Skip("skip_ps"); return; }
