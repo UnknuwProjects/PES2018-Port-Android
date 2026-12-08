@@ -203,7 +203,7 @@ namespace replayprobe
             static std::atomic<int> announced{ 0 };
             if (announced++ == 0)
                 LOGI("replayprobe: active (widened edge, DEMO_SKIP forced for "
-                     "unremapped dive actions in match modes 2/3, remap/fill/push "
+                     "unremapped dive actions in match mode 2, remap/fill/push "
                      "counters; sampled, see pes_hooks.cpp)");
         }
         return on;
@@ -254,16 +254,20 @@ namespace replayprobe
     // loads, lis -31778 / lwz -1904 -- mode +4460, phase +5364, and the
     // mode-2 owner id +4524 (255 until a demo owner is registered).
     // Mode 1 is gameplay (sub_82A97400 maps commands itself there and
-    // never calls the remap); modes 2 and 3 are the demo states the
-    // remap exists for. The stock remap only produces DEMO_SKIP (kind
-    // 42, from dive-class kinds 8/9/10) in mode 2 phase 5 with the
-    // owner id matching the caller, and table kinds in mode 3 phases
-    // 1/5. On device (2026-12-08 log) a Master League match sampled
-    // modes/phases 0/0, 2/1, 3/1 and 1/0 at the ring fill and never
-    // 2/5, so that gate never opens in the replay and START/A do
-    // nothing. The assist therefore forces kind 42 in the remap hook
-    // below for a dive action the stock remap left unchanged in mode
-    // 2 or 3; a kind the stock remap did convert is left alone.
+    // never calls the remap). Mode 3 phase 1 is live match play too:
+    // the 2026-12-08 beta-2ce7ab8 log shows it sustained through a
+    // match with per-player actions (callers 10/13/22, kind 2 action
+    // 1 constantly, kind 9 from caller 10 forced to DEMO_SKIP 16
+    // times) and the player could not move -- forcing there was the
+    // bug. Only mode 2 is the demo state the remap exists for. The
+    // stock remap only produces its demo kinds (8->42, 9->41,
+    // 10->43) in mode 2 phase 5 with the owner id matching the
+    // caller; on device that gate never opens in a Master League
+    // replay (mode/phase sampled 2/1, owner 255, never 2/5), so
+    // START/A do nothing. The assist therefore applies the stock
+    // mapping in the remap hook below for a dive action the stock
+    // remap left unchanged in mode 2; a kind the stock remap did
+    // convert is left alone, and modes 1 and 3 are never touched.
     struct LockGate
     {
         uint32_t mode = 0xDEADDEADu;
@@ -281,7 +285,7 @@ namespace replayprobe
         gate.mode = Word(object + 4460);
         gate.phase = Word(object + 5364);
         gate.owner = Word(object + 4524);
-        gate.demo = gate.mode == 2 || gate.mode == 3;
+        gate.demo = gate.mode == 2;
         return gate;
     }
 }
@@ -440,13 +444,14 @@ GUEST_HOOK(82A8E6D8)
 // START/A produce). Stock converts 8->42, 9->41, 10->43 only in mode
 // 2 phase 5 with match+4524 == r3, and table kinds in mode 3; every
 // other state returns the kind unchanged, which is what a Master
-// League replay hits (mode/phase sampled 2/1 and 3/1 on device, never
-// 2/5). With the assist on, a dive kind the stock remap left
-// unchanged in demo mode 2 or 3 becomes 42 (DEMO_SKIP) here, so the
-// command layer downstream sends the replay-finish message the title
-// already handles. Gameplay (mode 1) never reaches this function --
-// sub_82A97400 maps those commands itself -- and a kind the stock
-// remap converted is never overridden. Every dive kind and a 2/s
+// League replay hits (mode/phase sampled 2/1 on device, never 2/5).
+// With the assist on, a dive kind the stock remap left unchanged in
+// demo mode 2 takes its stock mapping here (8->42 DEMO_SKIP, 9->41,
+// 10->43 -- never all 42: kind 9 forced to 42 in live mode 3 play
+// froze movement on device), so the command layer downstream sends
+// the replay-finish message the title already handles. Gameplay
+// (modes 1 and 3) is never forced, and a kind the stock remap
+// converted is never overridden. Every dive kind and a 2/s
 // sample of the rest are logged with mode/phase/owner, so one run
 // shows whether actions are generated during the replay at all.
 GUEST_HOOK(82A971B8)
@@ -466,8 +471,8 @@ GUEST_HOOK(82A971B8)
     bool forced = false;
     if (dive && kindOut == kindIn && gate.demo && EdgeReadable(kindPtr))
     {
-        *GuestPtr<be32>(kindPtr) = 42;
-        kindOut = 42;
+        kindOut = kindIn == 8 ? 42 : kindIn == 9 ? 41 : 43;
+        *GuestPtr<be32>(kindPtr) = kindOut;
         forced = true;
         replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
     }
