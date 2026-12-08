@@ -38,7 +38,7 @@ namespace vk::renderer::detail
         vk::record::Drain();
         // The queue is in order, so nothing is outstanding afterwards.
         vkDeviceWaitIdle(g.device);
-        for (State::Slot& slot : g.slots) slot.inFlight = false;
+        for (uint32_t i = 0; i < g.frameSlots; i++) g.slots[i].inFlight = false;
         if (wasRecording) BeginFrame();
     }
 
@@ -48,8 +48,9 @@ namespace vk::renderer::detail
 
         // Round to the next slot and wait only if the GPU has not finished with
         // it. With three of them and a wait at the present, that is normally
-        // already true and this costs nothing.
-        g.slot = (g.slot + 1) % kFrameSlots;
+        // already true and this costs nothing; the deep queue's six are the
+        // same ring, longer.
+        g.slot = (g.slot + 1) % g.frameSlots;
         State::Slot& slot = g.slots[g.slot];
         if (!WaitForSlot(slot, "a frame slot's fence")) return false;
         NoteCompleted();
@@ -278,7 +279,7 @@ namespace vk::renderer::detail
     // `wait` when the CPU is about to read what the submission produced -- a
     // frame read back, an occlusion query's count -- or free what it uses.
     // Otherwise it is queued and the caller carries straight on, with up to
-    // kFrameSlots submissions on the GPU at once. The window thread's copy of a
+    // frameSlots submissions on the GPU at once. The window thread's copy of a
     // finished frame goes into the same queue after it, and the frame's last
     // barrier orders the two.
     //
@@ -303,23 +304,43 @@ namespace vk::renderer::detail
         const VkDevice device = g.device;
         const VkQueue queue = g.queue;
         const VkFence fence = slot.fence;
+        // The queue counters, by pointer: the lambda runs on the recorder
+        // thread and must not read the consumer's state, but the atomics
+        // themselves never move and only ever grow.
+        auto* const submitNs = &g.queueSubmitNs;
+        auto* const submitCalls = &g.queueSubmitCalls;
+        auto* const mutexWaitNs = &g.queueMutexWaitNs;
+        auto* const mutexWaits = &g.queueMutexWaits;
         Record([=, buffers = std::move(buffers)](VkCommandBuffer command) {
             const bool ended = vkEndCommandBuffer(command) == VK_SUCCESS;
             if (!ended) LOGW("renderer: a frame's command buffer would not end");
             VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
             submit.commandBufferCount = uint32_t(buffers.size());
             submit.pCommandBuffers = buffers.data();
-            std::lock_guard lock(vk::pipeline::QueueMutex());
+            const auto nsSince = [](std::chrono::steady_clock::time_point from) {
+                return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                    std::chrono::steady_clock::now() - from).count());
+            };
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock lock(vk::pipeline::QueueMutex());
+            mutexWaitNs->fetch_add(nsSince(lockFrom), std::memory_order_relaxed);
+            mutexWaits->fetch_add(1, std::memory_order_relaxed);
             vkResetFences(device, 1, &fence);
             // Whatever happens the fence is signalled, or whoever waits for
-            // this slot waits for ever.
-            if (!ended || vk::pipeline::Failed(vkQueueSubmit(queue, 1, &submit, fence),
-                                               "a frame's submission"))
+            // this slot waits for ever. Timed as it stands: what the driver
+            // charges for the submission itself, empty one included.
+            const auto submitFrom = std::chrono::steady_clock::now();
+            const bool submitted = ended &&
+                !vk::pipeline::Failed(vkQueueSubmit(queue, 1, &submit, fence),
+                                      "a frame's submission");
+            if (!submitted)
             {
                 VkSubmitInfo emptySubmit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
                 vkQueueSubmit(queue, 1, &emptySubmit, fence);
             }
-            else
+            submitNs->fetch_add(nsSince(submitFrom), std::memory_order_relaxed);
+            submitCalls->fetch_add(1, std::memory_order_relaxed);
+            if (submitted)
             {
                 // Let the warmup thread know the GPU is being used for rendering
                 // so it can throttle pipeline compilation (backpressure).
@@ -327,6 +348,16 @@ namespace vk::renderer::detail
             }
         });
         slot.inFlight = true;
+        // How deep the queue stands with this one in it, for the report:
+        // the consumer owns inFlight, so the count is exact here.
+        {
+            uint32_t depth = 0;
+            for (uint32_t i = 0; i < g.frameSlots; i++) depth += g.slots[i].inFlight ? 1 : 0;
+            g.inFlightSum.fetch_add(depth, std::memory_order_relaxed);
+            g.inFlightSamples.fetch_add(1, std::memory_order_relaxed);
+            if (depth > g.inFlightMax.load(std::memory_order_relaxed))
+                g.inFlightMax.store(depth, std::memory_order_relaxed);
+        }
         slot.serial = ++g.submissionSerial;
         slot.queuedAt = vk::record::Position();
         g.submits++;
@@ -334,7 +365,7 @@ namespace vk::renderer::detail
 
         if (!WaitForSlot(slot, "a frame slot's fence")) return false;
         // One queue, submitted in order: this one being done says all of them are.
-        for (State::Slot& other : g.slots) other.inFlight = false;
+        for (uint32_t i = 0; i < g.frameSlots; i++) g.slots[i].inFlight = false;
         return true;
     }
 
@@ -343,7 +374,20 @@ namespace vk::renderer::detail
         if (!slot.inFlight) return true;
         Stopwatch waited(g.fenceNanoseconds);
         stutters::Timed timed(stutters::kGpuWaits);
+        // Split, always counted: waiting for the recorder to hand the
+        // submission to the queue is CPU behind, waiting for its fence is
+        // the GPU behind, and the deep queue trades one for the other.
+        const auto nsSince = [](std::chrono::steady_clock::time_point from) {
+            return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now() - from).count());
+        };
+        const auto recordFrom = std::chrono::steady_clock::now();
         vk::record::WaitFor(slot.queuedAt);
+        g.slotRecordWaitNs.fetch_add(nsSince(recordFrom), std::memory_order_relaxed);
+        g.slotWaits.fetch_add(1, std::memory_order_relaxed);
+        if (vkGetFenceStatus(g.device, slot.fence) != VK_SUCCESS)
+            g.slotBlocked.fetch_add(1, std::memory_order_relaxed);
+        const auto fenceFrom = std::chrono::steady_clock::now();
         report::Timed spent(report::kGpuWait);
         VkResult res = vkWaitForFences(g.device, 1, &slot.fence, VK_TRUE, 2000000000ull);
         if (res == VK_TIMEOUT)
@@ -351,6 +395,7 @@ namespace vk::renderer::detail
             LOGW("renderer: waiting for %s took >2 seconds; waiting up to 5s...", what);
             res = vkWaitForFences(g.device, 1, &slot.fence, VK_TRUE, 5000000000ull);
         }
+        g.slotFenceWaitNs.fetch_add(nsSince(fenceFrom), std::memory_order_relaxed);
         if (res == VK_TIMEOUT)
         {
             LOGE("renderer: fence wait timed out for %s; aborting wait to avoid permanent hang", what);
@@ -370,11 +415,14 @@ namespace vk::renderer::detail
     void NoteCompleted()
     {
         uint64_t oldestRunning = UINT64_MAX;
-        for (State::Slot& slot : g.slots)
+        for (uint32_t i = 0; i < g.frameSlots; i++)
+        {
+            State::Slot& slot = g.slots[i];
             if (slot.inFlight && slot.serial < oldestRunning &&
                 (!vk::record::Done(slot.queuedAt) ||
                  vkGetFenceStatus(g.device, slot.fence) != VK_SUCCESS))
                 oldestRunning = slot.serial;
+        }
         g.completedSerial = oldestRunning == UINT64_MAX ? g.submissionSerial : oldestRunning - 1;
     }
 

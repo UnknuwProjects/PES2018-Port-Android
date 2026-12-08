@@ -55,13 +55,20 @@ namespace vk::renderer::detail
     constexpr uint32_t kPresentImages = 4;
     // How many submissions the GPU may be holding while the CPU records the
     // next; a frame is about six. Each needs its own share of the arena, and a
-    // heavy MP submission copies 87 MB into it: at six slots the shares
-    // overflowed and draws were dropped, at three they never do.
-    constexpr uint32_t kFrameSlots = 3;
+    // heavy MP submission copies 87 MB into it: at six slots of the old arena
+    // the shares overflowed and draws were dropped, at three they never do.
+    // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
+    // default) asks for six and a 768 MB arena to feed them, and falls back
+    // to three when a share would come out under 96 MB; off, three exactly
+    // as before. The arrays are made for the most either way and
+    // State::frameSlots says how many of them this run uses: every ring,
+    // modulo and loop over slots is bounded by that, never by the array.
+    constexpr uint32_t kFrameSlots = 3;       // the depth with the switch off
+    constexpr uint32_t kMaxFrameSlots = 6;    // and with it on
     // Command buffers made for a slot at the start, and again each time a
     // submission needs more segments than it has: a frame has about twenty.
     constexpr uint32_t kSegmentBuffers = 32;
-    static_assert(kFrameSlots <= vk::textures::kUploadSlots, "a slot's uploads need a slot too");
+    static_assert(kMaxFrameSlots <= vk::textures::kUploadSlots, "a slot's uploads need a slot too");
     // The title's own occlusion queries. One of the title's brackets takes as
     // many of these as it covers render passes, because a Vulkan query has to
     // begin and end inside one of those, and their counts are summed. The pool
@@ -245,7 +252,7 @@ namespace vk::renderer::detail
     // must not land in a different image from the first.
     struct ResolveRing
     {
-        Resolved copies[kFrameSlots];
+        Resolved copies[kMaxFrameSlots];
         uint32_t newest = 0;        // the copy the last resolve wrote
         uint64_t frame = UINT64_MAX;  // and the frame it wrote it in
         // A fetch smaller than the surface: PES 2017 resolves its exposure into
@@ -255,7 +262,7 @@ namespace vk::renderer::detail
         // seen, and every resolve after that also copies the top-left corner
         // of that size into an image of its own, which such fetches sample.
         uint32_t fetchWidth = 0, fetchHeight = 0;
-        Resolved exact[kFrameSlots];
+        Resolved exact[kMaxFrameSlots];
     };
 
     // The surface each resolve destination is the start of, as
@@ -351,8 +358,15 @@ namespace vk::renderer::detail
             // and still says what it said about the one before.
             uint64_t queuedAt = 0;
         };
-        Slot slots[kFrameSlots];
+        Slot slots[kMaxFrameSlots];
         uint32_t slot = kFrameSlots - 1;   // BeginFrame moves on before it records
+        // The deep queue (PES17_TESTING_DEEP_QUEUE): the switch as stated,
+        // and how many of the slots above this run actually cycles through
+        // (kFrameSlots, or kMaxFrameSlots when the arena could feed them).
+        // Settled in Initialise before anything records; the boot line
+        // states both and the reason when they differ.
+        bool deepQueue = false;
+        uint32_t frameSlots = kFrameSlots;
         // The current segment's command buffer. Commands go into it through
         // Record, never directly: the recorder thread owns it (recorder.h).
         VkCommandBuffer command = VK_NULL_HANDLE;
@@ -419,7 +433,7 @@ namespace vk::renderer::detail
             uint32_t count = 0;               // passes stamped this frame
             uint32_t key[kTimedPasses]{};     // what each was: size, samples, depth
         };
-        PassTiming passTiming[kFrameSlots];
+        PassTiming passTiming[kMaxFrameSlots];
         bool timingOn = false;
         float timestampPeriod = 1.0f;         // ns a tick
         uint32_t timedPass = ~0u;             // the open pass's index, ~0 when not stamped
@@ -566,6 +580,22 @@ namespace vk::renderer::detail
         // unlatched.
         uint32_t syncAttempts = 0, syncOk = 0, syncTotalMs = 0, syncMaxMs = 0;
         bool syncBroken = false;
+
+        // ---- the queue, counted always (the deep queue's evidence) ----
+        // What the submission path actually costs, on or off: the recorder
+        // thread's vkQueueSubmit and its wait for the queue mutex, and
+        // WaitForSlot split into waiting for the recorder to hand the
+        // submission over and waiting for the GPU to finish it (blocked:
+        // the fence was not yet signalled when the second wait began). The
+        // depth is the submissions in flight just after each one is queued.
+        // Atomics: the submit pair is written on the recorder thread, the
+        // rest on the consumer, and the report reads them from either.
+        std::atomic<uint64_t> queueSubmitNs{ 0 }, queueSubmitCalls{ 0 };
+        std::atomic<uint64_t> queueMutexWaitNs{ 0 }, queueMutexWaits{ 0 };
+        std::atomic<uint64_t> slotRecordWaitNs{ 0 }, slotFenceWaitNs{ 0 };
+        std::atomic<uint64_t> slotWaits{ 0 }, slotBlocked{ 0 };
+        std::atomic<uint64_t> inFlightSum{ 0 }, inFlightSamples{ 0 };
+        std::atomic<uint32_t> inFlightMax{ 0 };
 
         // ---- counted for the report only; kept through Shutdown ----
         uint64_t resolves = 0, submits = 0;

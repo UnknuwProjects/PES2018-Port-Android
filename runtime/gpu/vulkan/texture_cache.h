@@ -109,7 +109,9 @@ namespace vk::textures
     // EndSubmission the last one; each returns the VkCommandBuffer to submit
     // ahead of the segment's draws, or null when nothing was uploaded. Outside
     // a submission, an upload is submitted and waited for on its own.
-    constexpr uint32_t kUploadSlots = 4;
+    // One per renderer submission slot at its deepest (the deep queue's
+    // six; three with the switch off, and the rest simply never open).
+    constexpr uint32_t kUploadSlots = 6;
     void BeginUploads(uint32_t slot);
     void* EndSegment();
     void* EndSubmission();

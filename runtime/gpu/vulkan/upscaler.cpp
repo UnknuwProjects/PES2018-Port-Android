@@ -59,7 +59,15 @@ namespace
 #include "ffx/guest_output_ffx_fsr_rcas_ps.h"
     }
 
-    constexpr uint32_t kSlots = 2;                       // the presenter's frames in flight
+    // The presenter's frames in flight at their deepest: two, or three
+    // under the deep queue (PES17_TESTING_DEEP_QUEUE). The descriptor sets
+    // are made for the most; the slots' images only for the depth in use.
+    constexpr uint32_t kSlots = 3;
+    uint32_t SlotsInUse()
+    {
+        static const uint32_t slots = env::Flag("PES17_TESTING_DEEP_QUEUE") ? kSlots : 2;
+        return slots;
+    }
     constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
     struct Rect { float x, y, width, height; };          // the vertex shader's push constants, in NDC
@@ -275,8 +283,9 @@ namespace
         g.easuPipeline = Pipeline(device, g.easuPs, g.easuLayout, g.easuPass);
         g.rcasPipeline = Pipeline(device, g.rcasPs, g.rcasLayout, g.rcasPass);
         if (!g.easuPipeline || !g.rcasPipeline) return false;
-        LOGI("upscaler: FSR 1 (EASU + RCAS, sharpness %.2f stops%s) for the window", stops,
-             vk::upscale::AdaptiveSharpen() ? ", adaptive (Testing)" : "");
+        LOGI("upscaler: FSR 1 (EASU + RCAS, sharpness %.2f stops%s, %u slots) for the window",
+             stops, vk::upscale::AdaptiveSharpen() ? ", adaptive (Testing)" : "",
+             SlotsInUse());
         return true;
     }
 
@@ -345,8 +354,9 @@ namespace
         vkDeviceWaitIdle(device);
         for (auto& slot : g.slots) { DestroyImage(device, slot.easu); DestroyImage(device, slot.rcas); }
         g.width = g.height = 0;
-        for (auto& slot : g.slots)
+        for (uint32_t i = 0; i < SlotsInUse(); i++)
         {
+            Slot& slot = g.slots[i];
             if (!MakeImage(device, physical, slot.easu, g.easuPass, width, height, VK_IMAGE_USAGE_SAMPLED_BIT) ||
                 !MakeImage(device, physical, slot.rcas, g.rcasPass, width, height, VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
                 return false;

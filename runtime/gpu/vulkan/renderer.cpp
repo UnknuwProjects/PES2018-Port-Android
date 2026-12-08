@@ -141,6 +141,16 @@ bool vk::renderer::Initialise()
     if (!g.device || !g.queue) { RollbackInitialise(); return false; }
     if (!vk::textures::Initialise()) { RollbackInitialise(); return false; }
 
+    // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
+    // default): six submission slots instead of three, settled for good
+    // once the arena below says whether it can feed them. The slots are
+    // made for the depth asked for; a fallback leaves the extra ones idle
+    // rather than unmaking them, and Shutdown still destroys the lot.
+    g.deepQueue = env::Flag("PES17_TESTING_DEEP_QUEUE");
+    g.frameSlots = g.deepQueue ? kMaxFrameSlots : kFrameSlots;
+    g.slot = g.frameSlots - 1;   // BeginFrame moves on before it records
+    const uint32_t requestedSlots = g.frameSlots;
+
     vkGetPhysicalDeviceMemoryProperties(g.physical, &g.memory);
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(g.physical, &properties);
@@ -330,8 +340,9 @@ bool vk::renderer::Initialise()
     allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocate.commandBufferCount = 1;
     // A pool each, because a slot is reset on its own while the others are busy.
-    for (State::Slot& slot : g.slots)
+    for (uint32_t i = 0; i < requestedSlots; i++)
     {
+        State::Slot& slot = g.slots[i];
         if (vkCreateCommandPool(g.device, &pool, nullptr, &slot.commands) != VK_SUCCESS)
         {
             RollbackInitialise();
@@ -406,9 +417,9 @@ bool vk::renderer::Initialise()
             timestamps.queryType = VK_QUERY_TYPE_TIMESTAMP;
             timestamps.queryCount = 2 * State::kTimedPasses;
             g.timingOn = true;
-            for (auto& timing : g.passTiming)
-                if (vkCreateQueryPool(g.device, &timestamps, nullptr, &timing.pool) != VK_SUCCESS)
-                    { timing.pool = VK_NULL_HANDLE; g.timingOn = false; }
+            for (uint32_t i = 0; i < requestedSlots; i++)
+                if (vkCreateQueryPool(g.device, &timestamps, nullptr, &g.passTiming[i].pool) != VK_SUCCESS)
+                    { g.passTiming[i].pool = VK_NULL_HANDLE; g.timingOn = false; }
             if (g.timingReport) LOGW("renderer: GPU timing of the render passes is on (%.2f ns a tick)", g.timestampPeriod);
         }
         if ((g.loadScale || g.gpuDynRes) && !g.timingOn)
@@ -451,8 +462,8 @@ bool vk::renderer::Initialise()
     }
 
     VkFenceCreateInfo fence{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-    for (State::Slot& slot : g.slots)
-        if (vkCreateFence(g.device, &fence, nullptr, &slot.fence) != VK_SUCCESS)
+    for (uint32_t i = 0; i < requestedSlots; i++)
+        if (vkCreateFence(g.device, &fence, nullptr, &g.slots[i].fence) != VK_SUCCESS)
         {
             RollbackInitialise();
             return false;
@@ -470,16 +481,20 @@ bool vk::renderer::Initialise()
     // largest size did not fit would be the wrong answer.
     // The arena is one buffer, but a shader sees one slot's share of it through a dynamic storage descriptor,
     // and what lies past maxStorageBufferRange of a binding reads as zero. So the arena may be as large as
-    // three ranges, and no more: a slot's share (a third of it) must fit the range. The Adreno 735's is 128 MB,
-    // so its arena stays 384 MB. The guest-memory shadow that used to sit behind the arena is gone: it was
+    // a range per slot, and no more: a slot's share must fit the range. The Adreno 735's is 128 MB,
+    // so its arena stays 384 MB at three slots. The guest-memory shadow that used to sit behind the arena is gone: it was
     // read only with files/vertex_shadow (off, it makes players draw wrong), and cost 512 MB of memory. Before
     // this the arena itself was held to the range, which kept it at 96 MB there and the frame 40% slower.
-    // PES17_IGNORE_STORAGE_RANGE=1 skips the check.
-    uint32_t wanted = uint32_t(env::Number("PES17_ARENA_MB", kArenaWanted >> 20)) << 20;
+    // PES17_IGNORE_STORAGE_RANGE=1 skips the check. The deep queue asks for 768 MB so six shares
+    // stay near what three had; PES17_ARENA_MB still overrules either default.
+    constexpr uint32_t kDeepArenaWanted = 768u << 20;
+    const uint32_t arenaWanted = g.deepQueue ? kDeepArenaWanted : kArenaWanted;
+    uint32_t wanted = uint32_t(env::Number("PES17_ARENA_MB", arenaWanted >> 20)) << 20;
+    const uint32_t wantedArena = wanted;
     const VkDeviceSize storageRange = env::Flag("PES17_IGNORE_STORAGE_RANGE") ? ~VkDeviceSize(0) : properties.limits.maxStorageBufferRange;
     for (; wanted >= kArenaLeast; wanted /= 2)
     {
-        if (VkDeviceSize(wanted / kFrameSlots) > storageRange) continue;
+        if (VkDeviceSize(wanted / requestedSlots) > storageRange) continue;
         VkBufferCreateInfo buffer{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
         buffer.size = wanted;
         buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
@@ -512,18 +527,39 @@ bool vk::renderer::Initialise()
     // A slot's share has to hold everything one submission copies -- a frame's
     // is about 50 MB here against the 512 MB asked for, so three shares fit with
     // room to spare. An overflow is reported rather than silently wrapping.
+    // The deep queue's six shares have to clear 96 MB each -- a heavy MP
+    // submission copies 87 MB -- or the depth falls back to three: a deeper
+    // queue that drops draws for want of arena is worse than a shallow one.
+    // The allocation is kept and only the part of it the three shares may
+    // use is: a share must still fit maxStorageBufferRange, which the six
+    // were sized against and three of the same arena might not.
+    const char* deepFallback = "";
+    if (g.deepQueue && g.arenaBytes / requestedSlots < (96u << 20))
+    {
+        g.frameSlots = kFrameSlots;
+        g.slot = g.frameSlots - 1;
+        deepFallback = " (fell back to three slots: a share of the arena that "
+                       "could be had came out under 96 MB)";
+        if (storageRange != ~VkDeviceSize(0) &&
+            VkDeviceSize(g.arenaBytes) > storageRange * kFrameSlots)
+            g.arenaBytes = uint32_t(storageRange * kFrameSlots);
+    }
     // A constant window is copied at the length its shader reads, but its
     // descriptor range is the full 256 vec4 either way, and Vulkan requires the
     // offset plus that range to stay inside the buffer. So every slot stops
     // 4 KB short of where its share ends.
     constexpr uint32_t kWindowHeadroom = bindings::kBlockBytes[bindings::kVertexFloats];
-    const uint32_t share = (g.arenaBytes / kFrameSlots) & ~(g.uniformAlignment - 1);
+    const uint32_t share = (g.arenaBytes / g.frameSlots) & ~(g.uniformAlignment - 1);
     g.arenaSlotBytes = share - kWindowHeadroom;
     g.arenaWindow = share;
-    for (uint32_t i = 0; i < kFrameSlots; i++) g.slots[i].arenaBase = i * share;
+    for (uint32_t i = 0; i < g.frameSlots; i++) g.slots[i].arenaBase = i * share;
     g.command = g.slots[g.slot].buffers[0];
     g.arenaBase = g.slots[g.slot].arenaBase;
-    LOGI("renderer: %u frame slots of %u KB of arena each", kFrameSlots, g.arenaSlotBytes / 1024);
+    LOGI("renderer: deep queue (Testing) %s (PES17_TESTING_DEEP_QUEUE=%d): submission "
+         "slots requested %u, actual %u; arena wanted %u MB, got %u MB%s",
+         g.deepQueue ? "on" : "off", g.deepQueue ? 1 : 0, requestedSlots, g.frameSlots,
+         wantedArena >> 20, g.arenaBytes >> 20, deepFallback);
+    LOGI("renderer: %u frame slots of %u KB of arena each", g.frameSlots, g.arenaSlotBytes / 1024);
     LOGI("renderer: arena %u MB, each slot seen through a %u MB storage window against maxStorageBufferRange %llu MB",
          g.arenaBytes >> 20, g.arenaWindow >> 20, (unsigned long long)(properties.limits.maxStorageBufferRange >> 20));
 
@@ -693,7 +729,7 @@ void vk::renderer::Shutdown()
     }
     for (auto& [address, ring] : g.resolvedTo)
         for (Resolved* list : { ring.copies, ring.exact })
-        for (uint32_t i = 0; i < kFrameSlots; i++)
+        for (uint32_t i = 0; i < g.frameSlots; i++)
         {
             Resolved& resolved = list[i];
             if (resolved.view) vkDestroyImageView(g.device, resolved.view, nullptr);
@@ -717,6 +753,8 @@ void vk::renderer::Shutdown()
     for (auto& timing : g.passTiming)
         if (timing.pool) { vkDestroyQueryPool(g.device, timing.pool, nullptr); timing.pool = VK_NULL_HANDLE; }
     g.timingOn = false;
+    // The whole array, not just the slots in use: a deep queue that fell
+    // back made pools and fences for six and cycled three.
     for (State::Slot& slot : g.slots)
     {
         if (slot.fence) vkDestroyFence(g.device, slot.fence, nullptr);

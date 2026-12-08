@@ -608,11 +608,11 @@ namespace vk::renderer::detail
             uint32_t ringSlot = 0, presentSlot = 0;
             int64_t age = 0;
             uint64_t frames = 0, black = 0, loggedBlack = 0;
-            uint64_t blackByRing[kFrameSlots]{}, framesByRing[kFrameSlots]{};
+            uint64_t blackByRing[kMaxFrameSlots]{}, framesByRing[kMaxFrameSlots]{};
             uint64_t blackByPresent[kPresentImages]{};
             uint64_t blackByAge[4]{}, framesByAge[4]{};   // age -1 (never), 0, 1, 2 or more
             uint64_t blackByMod3[3]{};
-            uint64_t blackBySlot[kFrameSlots]{}, framesBySlot[kFrameSlots]{};
+            uint64_t blackBySlot[kMaxFrameSlots]{}, framesBySlot[kMaxFrameSlots]{};
             uint64_t blackStage[2][3]{};   // [stage][never copied / had content / black], black frames only
         } g_probe;
 
@@ -645,12 +645,14 @@ namespace vk::renderer::detail
         if (!g.physical) return "renderer: not started\n";
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g.physical, &properties);
-        char line[512];
+        char line[640];
         std::snprintf(line, sizeof line,
                       "renderer arena: %u MB, storage window %u MB (dynamic offset per slot), shadow %s (base %u MB), slot share %u KB x %u\n"
+                      "deep queue: switch %s (PES17_TESTING_DEEP_QUEUE=%d), submission slots %u of %u made\n"
                       "limits: maxStorageBufferRange %llu MB, maxUniformBufferRange %llu KB, maxPerStageDescriptorStorageBuffers %u,"
                       " minStorageBufferOffsetAlignment %llu, robustBufferAccess in use unknown\n",
-                      g.arenaBytes >> 20, g.arenaWindow >> 20, g.shadowBase ? "on" : "off", g.shadowBase >> 20, g.arenaSlotBytes / 1024, kFrameSlots,
+                      g.arenaBytes >> 20, g.arenaWindow >> 20, g.shadowBase ? "on" : "off", g.shadowBase >> 20, g.arenaSlotBytes / 1024, g.frameSlots,
+                      g.deepQueue ? "on" : "off", g.deepQueue ? 1 : 0, g.frameSlots, kMaxFrameSlots,
                       (unsigned long long)(properties.limits.maxStorageBufferRange >> 20),
                       (unsigned long long)(properties.limits.maxUniformBufferRange >> 10),
                       properties.limits.maxPerStageDescriptorStorageBuffers,
@@ -806,16 +808,16 @@ namespace vk::renderer::detail
         const uint64_t drawsThisFrame = g.drawsRecorded - lastDraws, resolvesThisFrame = g.resolves - lastResolves;
         lastDraws = g.drawsRecorded; lastResolves = g.resolves;
         p.frames++;
-        if (black) p.blackBySlot[g.slot % kFrameSlots]++;
-        p.framesBySlot[g.slot % kFrameSlots]++;
+        if (black) p.blackBySlot[g.slot % g.frameSlots]++;
+        p.framesBySlot[g.slot % g.frameSlots]++;
         if (black) { p.blackStage[0][g_probeStage[0] + 1 > 0 ? g_probeStage[0] + 1 : 0]++; p.blackStage[1][g_probeStage[1] + 1 > 0 ? g_probeStage[1] + 1 : 0]++; }
         g_probeStage[0] = g_probeStage[1] = -1;
-        p.framesByRing[p.ringSlot % kFrameSlots]++;
+        p.framesByRing[p.ringSlot % g.frameSlots]++;
         p.framesByAge[AgeBucket(p.age)]++;
         if (black)
         {
             p.black++;
-            p.blackByRing[p.ringSlot % kFrameSlots]++;
+            p.blackByRing[p.ringSlot % g.frameSlots]++;
             p.blackByAge[AgeBucket(p.age)]++;
             p.blackByPresent[p.presentSlot % kPresentImages]++;
             p.blackByMod3[g.frames % 3]++;
@@ -830,23 +832,36 @@ namespace vk::renderer::detail
                      g_probeStage[1] < 0 ? "?" : g_probeStage[1] ? "BLACK" : "ok");
         }
         if (p.frames % 300 == 0)
-            LOGI("probe: %llu of the last %llu frames black; by ring slot %llu/%llu/%llu of %llu/%llu/%llu; by source age"
+        {
+            // One entry per slot in use: three with the deep queue off,
+            // six with it on, the arrays behind them made for the most.
+            const auto bySlot = [](const uint64_t* counts) {
+                std::string joined;
+                for (uint32_t i = 0; i < g.frameSlots; i++)
+                {
+                    char entry[32];
+                    std::snprintf(entry, sizeof entry, "%s%llu", i ? "/" : "",
+                                  (unsigned long long)counts[i]);
+                    joined += entry;
+                }
+                return joined;
+            };
+            LOGI("probe: %llu of the last %llu frames black; by ring slot %s of %s; by source age"
                  " (never/0/1/2+) %llu/%llu/%llu/%llu of %llu/%llu/%llu/%llu; by present image %llu/%llu/%llu/%llu;"
-                 " by frame mod 3 %llu/%llu/%llu; by command slot %llu/%llu/%llu of %llu/%llu/%llu;"
+                 " by frame mod 3 %llu/%llu/%llu; by command slot %s of %s;"
                  " among the black: source ok/BLACK %llu/%llu, after the blit ok/BLACK %llu/%llu",
                  (unsigned long long)p.black, (unsigned long long)p.frames,
-                 (unsigned long long)p.blackByRing[0], (unsigned long long)p.blackByRing[1], (unsigned long long)p.blackByRing[2],
-                 (unsigned long long)p.framesByRing[0], (unsigned long long)p.framesByRing[1], (unsigned long long)p.framesByRing[2],
+                 bySlot(p.blackByRing).c_str(), bySlot(p.framesByRing).c_str(),
                  (unsigned long long)p.blackByAge[0], (unsigned long long)p.blackByAge[1], (unsigned long long)p.blackByAge[2],
                  (unsigned long long)p.blackByAge[3], (unsigned long long)p.framesByAge[0], (unsigned long long)p.framesByAge[1],
                  (unsigned long long)p.framesByAge[2], (unsigned long long)p.framesByAge[3],
                  (unsigned long long)p.blackByPresent[0], (unsigned long long)p.blackByPresent[1],
                  (unsigned long long)p.blackByPresent[2], (unsigned long long)p.blackByPresent[3],
                  (unsigned long long)p.blackByMod3[0], (unsigned long long)p.blackByMod3[1], (unsigned long long)p.blackByMod3[2],
-                 (unsigned long long)p.blackBySlot[0], (unsigned long long)p.blackBySlot[1], (unsigned long long)p.blackBySlot[2],
-                 (unsigned long long)p.framesBySlot[0], (unsigned long long)p.framesBySlot[1], (unsigned long long)p.framesBySlot[2],
+                 bySlot(p.blackBySlot).c_str(), bySlot(p.framesBySlot).c_str(),
                  (unsigned long long)p.blackStage[0][1], (unsigned long long)p.blackStage[0][2],
                  (unsigned long long)p.blackStage[1][1], (unsigned long long)p.blackStage[1][2]);
+        }
     }
 
     FrameReadBacks PlanReadBacks()
@@ -881,8 +896,60 @@ namespace vk::renderer::detail
         });
     }
 
+    // The queue counters (renderer_state.h) beside the 600-swap perf line,
+    // as that window's means: what a submission costs the recorder, what
+    // waiting for a slot costs the consumer and which side it waited on,
+    // and how deep the submissions stood. Always counted, on or off, so a
+    // deep-queue run and a plain one read the same way.
+    void NoteQueueWindow()
+    {
+        struct Snapshot
+        {
+            uint64_t submitNs, submitCalls, mutexNs, mutexWaits;
+            uint64_t recordNs, fenceNs, waits, blocked;
+            uint64_t depthSum, depthSamples;
+        };
+        const auto take = [] {
+            return Snapshot{ g.queueSubmitNs.load(std::memory_order_relaxed),
+                             g.queueSubmitCalls.load(std::memory_order_relaxed),
+                             g.queueMutexWaitNs.load(std::memory_order_relaxed),
+                             g.queueMutexWaits.load(std::memory_order_relaxed),
+                             g.slotRecordWaitNs.load(std::memory_order_relaxed),
+                             g.slotFenceWaitNs.load(std::memory_order_relaxed),
+                             g.slotWaits.load(std::memory_order_relaxed),
+                             g.slotBlocked.load(std::memory_order_relaxed),
+                             g.inFlightSum.load(std::memory_order_relaxed),
+                             g.inFlightSamples.load(std::memory_order_relaxed) };
+        };
+        static Snapshot last = take();
+        if (!g.frames || g.frames % 600) return;
+        const Snapshot now = take();
+        const auto meanMs = [](uint64_t ns, uint64_t calls) {
+            return calls ? double(ns) / double(calls) / 1e6 : 0.0;
+        };
+        LOGI("queue: deep %s, %u submission slots; vkQueueSubmit %.3f ms a call (%llu), "
+             "queue mutex wait %.3f ms; slot wait %.2f ms for the recorder + %.2f ms for "
+             "the fence a wait (%llu waits, %llu blocked); submissions in flight mean "
+             "%.2f, most %u",
+             g.deepQueue ? "on" : "off", g.frameSlots,
+             meanMs(now.submitNs - last.submitNs, now.submitCalls - last.submitCalls),
+             (unsigned long long)(now.submitCalls - last.submitCalls),
+             meanMs(now.mutexNs - last.mutexNs, now.mutexWaits - last.mutexWaits),
+             meanMs(now.recordNs - last.recordNs, now.waits - last.waits),
+             meanMs(now.fenceNs - last.fenceNs, now.waits - last.waits),
+             (unsigned long long)(now.waits - last.waits),
+             (unsigned long long)(now.blocked - last.blocked),
+             now.depthSamples > last.depthSamples
+                 ? double(now.depthSum - last.depthSum) /
+                       double(now.depthSamples - last.depthSamples)
+                 : 0.0,
+             g.inFlightMax.load(std::memory_order_relaxed));
+        last = now;
+    }
+
     void ExamineFrame(bool worldDrawn, const FrameReadBacks& plan)
     {
+        NoteQueueWindow();
         if (TracePasses() && DiagnoseHere()) g.passFrames++;
         std::vector<uint8_t> frame;
         if (plan.Any() && g.readBackMapped)
@@ -1278,6 +1345,31 @@ void vk::renderer::Report()
              (unsigned long long)g.segments,
              (unsigned long long)(g.segments - g.streamWriteSegments),
              (unsigned long long)g.completions, (unsigned long long)g.streamWriteSegments);
+    if (g.queueSubmitCalls.load(std::memory_order_relaxed))
+    {
+        const auto meanMs = [](const std::atomic<uint64_t>& ns,
+                               const std::atomic<uint64_t>& calls) {
+            const uint64_t n = calls.load(std::memory_order_relaxed);
+            return n ? double(ns.load(std::memory_order_relaxed)) / double(n) / 1e6 : 0.0;
+        };
+        const uint64_t depthSamples = g.inFlightSamples.load(std::memory_order_relaxed);
+        LOGI("renderer queue: deep %s, %u submission slots; vkQueueSubmit %.3f ms a call "
+             "(%llu), queue mutex wait %.3f ms; slot wait %.2f ms for the recorder + "
+             "%.2f ms for the fence a wait (%llu waits, %llu blocked); submissions in "
+             "flight mean %.2f, most %u",
+             g.deepQueue ? "on" : "off", g.frameSlots,
+             meanMs(g.queueSubmitNs, g.queueSubmitCalls),
+             (unsigned long long)g.queueSubmitCalls.load(std::memory_order_relaxed),
+             meanMs(g.queueMutexWaitNs, g.queueMutexWaits),
+             meanMs(g.slotRecordWaitNs, g.slotWaits),
+             meanMs(g.slotFenceWaitNs, g.slotWaits),
+             (unsigned long long)g.slotWaits.load(std::memory_order_relaxed),
+             (unsigned long long)g.slotBlocked.load(std::memory_order_relaxed),
+             depthSamples ? double(g.inFlightSum.load(std::memory_order_relaxed)) /
+                                double(depthSamples)
+                          : 0.0,
+             g.inFlightMax.load(std::memory_order_relaxed));
+    }
     vk::record::Report();
     if (g.prewarmWanted)
         LOGI("renderer: %u of %u pipelines were ready before the first draw (%llu us)",

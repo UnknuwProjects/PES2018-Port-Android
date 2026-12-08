@@ -68,7 +68,14 @@ namespace
 {
     constexpr uint32_t kWidth = 1280;
     constexpr uint32_t kHeight = 720;
+    // Frames in flight: two, or three under the deep queue
+    // (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by default) -- the
+    // array is made for the most and Presenter::framesInFlight says how
+    // many of them this run cycles through. Frame generation keeps two
+    // either way: its made/real pair already occupies the queue a blank
+    // deep, and a third slot only lets the real frame sit longer.
     constexpr uint32_t kFramesInFlight = 2;
+    constexpr uint32_t kMaxFramesInFlight = 3;
 
     struct Frame
     {
@@ -115,8 +122,10 @@ namespace
         uint64_t swapchainsMade = 0;
 
         VkCommandPool pool = VK_NULL_HANDLE;
-        Frame frames[kFramesInFlight]{};
+        Frame frames[kMaxFramesInFlight]{};
+        uint32_t framesInFlight = kFramesInFlight;   // of the array above, in use
         uint32_t frameIndex = 0;
+        uint32_t swapchainMinImages = 0;   // what the last swapchain asked for
 
         // The sign-in screen (signin.h), laid over the frame while it is open:
         // its picture, the image it is copied to and the buffer it goes by.
@@ -152,6 +161,19 @@ namespace
         // What each present showed, for PresenterReport: the frame through the upscaler, the frame
         // through the plain blit, a present with nothing to show, and frames let go unshown.
         std::atomic<uint64_t> upscaledPresents{ 0 }, blitPresents{ 0 }, emptyPresents{ 0 }, droppedFrames{ 0 };
+        // The queue, counted always (the deep queue's evidence, as in the
+        // renderer): the presenter's vkQueueSubmit and its wait for the
+        // queue mutex, Acquire split into the frame slot's fence and the
+        // acquire itself blocking on the display, how deep frameQueue
+        // stood as each frame joined it, the deep queue's latency drops,
+        // and how long WaitUntilTaken actually blocked the renderer.
+        std::atomic<uint64_t> queueSubmitNs{ 0 }, queueSubmitCalls{ 0 };
+        std::atomic<uint64_t> queueMutexWaitNs{ 0 }, queueMutexWaits{ 0 };
+        std::atomic<uint64_t> acquireFenceNs{ 0 }, acquireBlockNs{ 0 }, acquires{ 0 };
+        std::atomic<uint64_t> frameQueueSum{ 0 }, frameQueueSamples{ 0 };
+        std::atomic<uint32_t> frameQueueMax{ 0 };
+        std::atomic<uint64_t> deepDrops{ 0 };
+        std::atomic<uint64_t> takenWaitNs{ 0 }, takenWaits{ 0 };
 
         // The frames the renderer has finished and the window has not shown
         // yet, oldest first. Each is shown once, in order: the window used to
@@ -225,6 +247,35 @@ namespace
             return !value || env::Flag("PES17_TESTING_DISPLAY_PACING");
         }();
         return on;
+    }
+
+    // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
+    // default). The renderer reads the same switch for its submission
+    // slots; here it is the frames in flight, the swapchain's minimum
+    // images and the latency drop in DrawOneFrame.
+    bool DeepQueueOn()
+    {
+        static const bool on = env::Flag("PES17_TESTING_DEEP_QUEUE");
+        return on;
+    }
+
+    // How many frames in flight this run cycles: three deep, two plain,
+    // and two deep with frame generation asked for (see kMaxFramesInFlight).
+    // Asked-for rather than Wanted(limit, period): the frames are made
+    // before the display's period is known, and standing down when frame
+    // generation turns out not to run costs only the third slot.
+    uint32_t FramesInFlightWanted()
+    {
+        static const uint32_t wanted =
+            DeepQueueOn() && !vk::framegen::WantsBall() ? kMaxFramesInFlight
+                                                       : kFramesInFlight;
+        return wanted;
+    }
+
+    uint64_t NsSince(std::chrono::steady_clock::time_point from)
+    {
+        return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now() - from).count());
     }
 
     bool Check(VkResult r, const char* what)
@@ -499,7 +550,31 @@ namespace
 
         VkSwapchainCreateInfoKHR info{ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
         info.surface = g.surface;
-        info.minImageCount = std::max(caps.minImageCount, 2u);
+        // Two images plain, three deep so a third frame in flight has one
+        // to land in, held inside what the surface allows either way
+        // (maxImageCount 0 is no limit).
+        const uint32_t wantedImages = DeepQueueOn() ? 3u : 2u;
+        info.minImageCount = std::max(caps.minImageCount, wantedImages);
+        if (caps.maxImageCount)
+            info.minImageCount = std::min(info.minImageCount, caps.maxImageCount);
+        g.swapchainMinImages = info.minImageCount;
+        {
+            // Once, at the first swapchain: the switch, the depth asked
+            // for against the depth this run gets, and why they differ.
+            static bool told = false;
+            if (!std::exchange(told, true))
+                LOGI("deep queue (Testing) %s (PES17_TESTING_DEEP_QUEUE=%d): presenter "
+                     "frames in flight requested %u, actual %u%s; swapchain min images "
+                     "%u (surface allows %u..%u)",
+                     DeepQueueOn() ? "on" : "off", DeepQueueOn() ? 1 : 0,
+                     DeepQueueOn() ? kMaxFramesInFlight : kFramesInFlight,
+                     FramesInFlightWanted(),
+                     DeepQueueOn() && FramesInFlightWanted() == kFramesInFlight
+                         ? " (frame generation is asked for, so the presenter stays "
+                           "at two)"
+                         : "",
+                     info.minImageCount, caps.minImageCount, caps.maxImageCount);
+        }
         info.imageFormat = chosen.format;
         info.imageColorSpace = chosen.colorSpace;
         info.imageExtent = g.extent;
@@ -564,7 +639,8 @@ namespace
         vkGetSwapchainImagesKHR(g.device, g.swapchain, &imageCount, nullptr);
         g.images.resize(imageCount);
         vkGetSwapchainImagesKHR(g.device, g.swapchain, &imageCount, g.images.data());
-        LOGI("vulkan: swapchain %ux%u, %u images", g.extent.width, g.extent.height, imageCount);
+        LOGI("vulkan: swapchain %ux%u, %u images (min %u asked)", g.extent.width,
+             g.extent.height, imageCount, g.swapchainMinImages);
         return true;
     }
 
@@ -576,8 +652,10 @@ namespace
         if (!Check(vkCreateCommandPool(g.device, &poolInfo, nullptr, &g.pool), "vkCreateCommandPool"))
             return false;
 
-        for (auto& frame : g.frames)
+        g.framesInFlight = FramesInFlightWanted();
+        for (uint32_t i = 0; i < g.framesInFlight; i++)
         {
+            Frame& frame = g.frames[i];
             VkCommandBufferAllocateInfo allocate{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
             allocate.commandPool = g.pool;
             allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -597,14 +675,14 @@ namespace
     }
 
     // Only the presenter's own command buffers touch the swapchain images, so
-    // waiting for its two fences is enough to replace it; the renderer's queue
+    // waiting for its fences is enough to replace it; the renderer's queue
     // work carries on. A window without a size keeps the old swapchain, which
     // stays unusable, and every frame until it has one is skipped.
     void RemakeSwapchain()
     {
-        VkFence fences[kFramesInFlight];
-        for (uint32_t i = 0; i < kFramesInFlight; i++) fences[i] = g.frames[i].inFlight;
-        vk::pipeline::Failed(vkWaitForFences(g.device, kFramesInFlight, fences, VK_TRUE, UINT64_MAX),
+        VkFence fences[kMaxFramesInFlight];
+        for (uint32_t i = 0; i < g.framesInFlight; i++) fences[i] = g.frames[i].inFlight;
+        vk::pipeline::Failed(vkWaitForFences(g.device, g.framesInFlight, fences, VK_TRUE, UINT64_MAX),
                              "the presenter's fences before a resize");
         if (CreateSwapchain()) g.remakeSwapchain = false;
     }
@@ -880,8 +958,9 @@ namespace
         {
             // The other frames' commands may still be reading the image and
             // the buffer; this happens at a press of a button, not per frame.
-            for (const Frame& other : g.frames)
-                if (&other != &frame) vkWaitForFences(g.device, 1, &other.inFlight, VK_TRUE, UINT64_MAX);
+            for (uint32_t i = 0; i < g.framesInFlight; i++)
+                if (&g.frames[i] != &frame)
+                    vkWaitForFences(g.device, 1, &g.frames[i].inFlight, VK_TRUE, UINT64_MAX);
             if (resized)
             {
                 DestroyOverlay();
@@ -926,15 +1005,24 @@ namespace
     bool Acquire(Frame*& slot, uint32_t& imageIndex)
     {
         Frame& frame = g.frames[g.frameIndex];
-        if (vk::pipeline::Failed(vkWaitForFences(g.device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX),
-                                 "the presenter's fence"))
-            return false;
+        // Split, always counted: the slot's fence is the GPU behind, the
+        // acquire below is the display behind, and a deeper queue moves
+        // the wait from one to the other.
+        const auto fenceFrom = std::chrono::steady_clock::now();
+        const bool fenceFailed = vk::pipeline::Failed(
+            vkWaitForFences(g.device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX),
+            "the presenter's fence");
+        g.acquireFenceNs.fetch_add(NsSince(fenceFrom), std::memory_order_relaxed);
+        if (fenceFailed) return false;
 
         // FIFO: this is where the window waits for the display, with the
         // frame it will show still in the queue, so the queue's length is
         // how far the renderer is ahead of the screen.
+        const auto acquireFrom = std::chrono::steady_clock::now();
         VkResult acquired = vkAcquireNextImageKHR(g.device, g.swapchain, UINT64_MAX,
                                                   frame.acquired, VK_NULL_HANDLE, &imageIndex);
+        g.acquireBlockNs.fetch_add(NsSince(acquireFrom), std::memory_order_relaxed);
+        g.acquires.fetch_add(1, std::memory_order_relaxed);
         // Out of date: nothing was acquired, and the semaphore is untouched;
         // remade next frame. Suboptimal: an image was acquired and is shown,
         // since the semaphore it signals has to be waited on, and then remade.
@@ -1147,15 +1235,27 @@ namespace
         // between them.
         VkResult submitRes = VK_SUCCESS;
         {
-            std::lock_guard queueLock(vk::pipeline::QueueMutex());
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
+            g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
+            const auto submitFrom = std::chrono::steady_clock::now();
             submitRes = vkQueueSubmit(g.queue, 1, &submit, frame.inFlight);
+            g.queueSubmitNs.fetch_add(NsSince(submitFrom), std::memory_order_relaxed);
+            g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
         }
         if (submitRes != VK_SUCCESS)
         {
             vk::pipeline::Failed(submitRes, "the presenter's submission");
             VkSubmitInfo emptySubmit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-            std::lock_guard queueLock(vk::pipeline::QueueMutex());
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
+            g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
+            const auto submitFrom = std::chrono::steady_clock::now();
             vkQueueSubmit(g.queue, 1, &emptySubmit, frame.inFlight);
+            g.queueSubmitNs.fetch_add(NsSince(submitFrom), std::memory_order_relaxed);
+            g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
         // The copy is in the queue ahead of anything the renderer submits from
@@ -1183,7 +1283,10 @@ namespace
         // present: the swapchain is remade before the next frame. Only a lost
         // device is a failure.
         const VkResult presented = [&] {
-            std::lock_guard queueLock(vk::pipeline::QueueMutex());
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
+            g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
             return vkQueuePresentKHR(g.queue, &present);
         }();
         if (presented == VK_ERROR_OUT_OF_DATE_KHR ||
@@ -1199,7 +1302,7 @@ namespace
             g.waitWake.notify_one();
         }
 
-        g.frameIndex = (g.frameIndex + 1) % kFramesInFlight;
+        g.frameIndex = (g.frameIndex + 1) % g.framesInFlight;
         g.presented.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
@@ -1260,12 +1363,20 @@ namespace
             std::lock_guard lock(g.lock);
             // Off the blank (PES17_FPS_LIMIT) the title finishes frames whenever
             // it likes, and the display still takes one a blank: the newest is
-            // shown and the ones before it are let go.
-            while (!frame_rate::Console() && g.frameQueue.size() > 1)
+            // shown and the ones before it are let go. On the blank every frame
+            // is shown in turn -- except deep, where more than two waiting is
+            // latency a stall built up and the oldest are let go rather than
+            // shown late: the depth is there to absorb a slow frame, not to
+            // bank finished ones.
+            const size_t keep = !frame_rate::Console() ? 1
+                                : DeepQueueOn()        ? 2
+                                                       : g.frameQueue.size();
+            while (g.frameQueue.size() > keep)
             {
                 g.taken = std::max(g.taken, g.frameQueue.front().serial);
                 g.frameQueue.pop_front();
-                g.droppedFrames.fetch_add(1, std::memory_order_relaxed);
+                (frame_rate::Console() ? g.deepDrops : g.droppedFrames)
+                    .fetch_add(1, std::memory_order_relaxed);
                 g.takenWake.notify_all();
             }
             if (!g.frameQueue.empty())
@@ -1325,6 +1436,8 @@ namespace
             DestroyBlack();
             vk::upscale::Destroy(g.device);
             vk::framegen::Destroy(g.device);
+            // The whole array: only framesInFlight of them were made, and
+            // the rest are null handles the checks below pass over.
             for (auto& frame : g.frames)
             {
                 if (frame.acquired) vkDestroySemaphore(g.device, frame.acquired, nullptr);
@@ -1662,6 +1775,12 @@ void vk::ShowImage(void* image, uint32_t width, uint32_t height, uint64_t serial
     if (!g.running.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g.lock);
     g.frameQueue.push_back({ static_cast<VkImage>(image), width, height, serial });
+    // How far ahead of the screen the renderer stands, as each frame joins.
+    const uint32_t depth = uint32_t(g.frameQueue.size());
+    g.frameQueueSum.fetch_add(depth, std::memory_order_relaxed);
+    g.frameQueueSamples.fetch_add(1, std::memory_order_relaxed);
+    if (depth > g.frameQueueMax.load(std::memory_order_relaxed))
+        g.frameQueueMax.store(depth, std::memory_order_relaxed);
     g.lastQueued.store(serial, std::memory_order_relaxed);
     g.wake.notify_one();
 }
@@ -1683,9 +1802,16 @@ void vk::WaitUntilTaken(uint64_t serial)
     }
 #endif
     std::unique_lock lock(g.lock);
-    if (g.takenWake.wait_for(lock, std::chrono::milliseconds(250),
-                             [&] { return g.taken >= serial || !g.running; }))
-        return;
+    if (g.taken >= serial || !g.running.load(std::memory_order_relaxed)) return;
+    // Counted only when it actually blocks: a frame already taken is the
+    // queue working, not a wait.
+    const auto waitFrom = std::chrono::steady_clock::now();
+    const bool taken = g.takenWake.wait_for(
+        lock, std::chrono::milliseconds(250),
+        [&] { return g.taken >= serial || !g.running; });
+    g.takenWaitNs.fetch_add(NsSince(waitFrom), std::memory_order_relaxed);
+    g.takenWaits.fetch_add(1, std::memory_order_relaxed);
+    if (taken) return;
     // A quarter of a second without the window taking a frame: it is hidden
     // or its display has stopped. The game does not wait on a window.
     while (!g.frameQueue.empty() && g.frameQueue.front().serial <= serial) g.frameQueue.pop_front();
@@ -1748,8 +1874,37 @@ std::string vk::PresenterReport()
     };
     add("presenter: running %d, swapchains made %llu, %zu swapchain images, %ux%u, present mode FIFO\n",
         int(g.running.load()), (unsigned long long)g.swapchainsMade, g.images.size(), g.extent.width, g.extent.height);
-    add("presenter: %u frames in flight, present_wait %d, suboptimal expected %d, fullscreen %d\n",
-        kFramesInFlight, int(g.presentWait), int(g.suboptimalIsExpected), int(g.fullscreen));
+    add("presenter: %u frames in flight (deep queue %s, PES17_TESTING_DEEP_QUEUE=%d%s), "
+        "swapchain min images %u, present_wait %d, suboptimal expected %d, fullscreen %d\n",
+        g.framesInFlight, DeepQueueOn() ? "on" : "off", DeepQueueOn() ? 1 : 0,
+        DeepQueueOn() && g.framesInFlight == kFramesInFlight
+            ? ", held at two by frame generation" : "",
+        g.swapchainMinImages, int(g.presentWait), int(g.suboptimalIsExpected),
+        int(g.fullscreen));
+    {
+        const auto meanMs = [](const std::atomic<uint64_t>& ns,
+                               const std::atomic<uint64_t>& calls) {
+            const uint64_t n = calls.load(std::memory_order_relaxed);
+            return n ? double(ns.load(std::memory_order_relaxed)) / double(n) / 1e6 : 0.0;
+        };
+        const uint64_t queueSamples = g.frameQueueSamples.load(std::memory_order_relaxed);
+        add("presenter queue: vkQueueSubmit %.3f ms a call (%llu), queue mutex wait "
+            "%.3f ms; acquire fence %.2f ms + acquire block %.2f ms (%llu acquires); "
+            "frame queue mean %.2f, most %u, deep latency drops %llu; WaitUntilTaken "
+            "blocked %.2f ms a wait (%llu waits)\n",
+            meanMs(g.queueSubmitNs, g.queueSubmitCalls),
+            (unsigned long long)g.queueSubmitCalls.load(std::memory_order_relaxed),
+            meanMs(g.queueMutexWaitNs, g.queueMutexWaits),
+            meanMs(g.acquireFenceNs, g.acquires), meanMs(g.acquireBlockNs, g.acquires),
+            (unsigned long long)g.acquires.load(std::memory_order_relaxed),
+            queueSamples ? double(g.frameQueueSum.load(std::memory_order_relaxed)) /
+                               double(queueSamples)
+                         : 0.0,
+            g.frameQueueMax.load(std::memory_order_relaxed),
+            (unsigned long long)g.deepDrops.load(std::memory_order_relaxed),
+            meanMs(g.takenWaitNs, g.takenWaits),
+            (unsigned long long)g.takenWaits.load(std::memory_order_relaxed));
+    }
     add("presents: %llu total, %llu through the upscaler, %llu through the plain blit, %llu with nothing to show, "
         "%llu frames let go unshown (newest-wins when the title is off the blank)\n",
         (unsigned long long)g.presented.load(), (unsigned long long)g.upscaledPresents.load(),

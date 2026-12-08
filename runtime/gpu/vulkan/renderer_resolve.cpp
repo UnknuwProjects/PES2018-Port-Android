@@ -60,7 +60,7 @@ namespace vk::renderer::detail
         if (ring.frame != g.frames)
         {
             ring.frame = g.frames;
-            ring.newest = (ring.newest + 1) % kFrameSlots;
+            ring.newest = (ring.newest + 1) % g.frameSlots;
         }
         return ring.copies[ring.newest];
     }
