@@ -103,6 +103,16 @@ object NativeBridge {
     external fun nativeSurfaceChanged(surface: Any?, width: Int, height: Int, refreshHz: Float)
     external fun nativeSurfaceDestroyed()
     external fun nativeSetPaused(paused: Boolean)
+
+    /**
+     * The colour grade, live (color_grade.h's normalised units): the
+     * next presented frame carries it, and a repaint shows it behind
+     * the panel while the match is paused.
+     */
+    external fun nativeSetColorGrade(
+        brightness: Float, contrast: Float, saturation: Float, temperature: Float,
+        tint: Float, gamma: Float, sharpness: Float,
+    )
     external fun nativeTrimMemory(level: Int)
 
     /** Give back what a trim took away, once the run is in front again. */

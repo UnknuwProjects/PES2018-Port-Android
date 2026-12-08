@@ -21,6 +21,8 @@ void     vk::WaitUntilTaken(uint64_t) {}
 uint64_t vk::GuestBlankPeriod() { return 0; }
 bool     vk::Running()         { return false; }
 uint64_t vk::PresentedFrames() { return 0; }
+void     vk::RequestGradeRepaint() {}
+void     vk::SetPaused(bool) {}
 std::string vk::PresenterReport() { return "presenter: none (headless build)\n"; }
 #else
 
@@ -63,6 +65,7 @@ std::string vk::PresenterReport() { return "presenter: none (headless build)\n";
 #include "util.h"
 #include "upscaler.h"
 #include "framegen.h"
+#include "color_grade.h"
 
 namespace
 {
@@ -162,6 +165,23 @@ namespace
         // What each present showed, for PresenterReport: the frame through the upscaler, the frame
         // through the plain blit, a present with nothing to show, and frames let go unshown.
         std::atomic<uint64_t> upscaledPresents{ 0 }, blitPresents{ 0 }, emptyPresents{ 0 }, droppedFrames{ 0 };
+        std::atomic<uint64_t> gradedPresents{ 0 };
+
+        // The last picture shown, retained for a colour-grade repaint
+        // while the match is paused (RequestGradeRepaint): the image
+        // the grade sampled (the upscaler's output, or the renderer's
+        // frame), its size, and where it landed in the window. Only
+        // the presenter thread touches it; while paused its owner is
+        // not drawing into it, and a repaint stands down the moment a
+        // frame queues or the match resumes.
+        struct Retained
+        {
+            VkImage image = VK_NULL_HANDLE;
+            uint32_t width = 0, height = 0;
+            VkOffset3D from{}, to{};
+        } retained;
+        std::atomic<bool> paused{ false };
+        std::atomic<bool> gradeRepaint{ false };
         // The queue, counted always (the deep queue's evidence, as in the
         // renderer): the presenter's vkQueueSubmit and its wait for the
         // queue mutex, Acquire split into the frame slot's fence and the
@@ -1130,61 +1150,21 @@ namespace
         return true;
     }
 
-    // A picture of `width` x `height` in TRANSFER_SRC layout, scaled to the window at its own
-    // proportions, into swapchain image `image` (TRANSFER_DST).
-    void DrawPicture(Frame& frame, VkImage image, VkImage picture, uint32_t width, uint32_t height)
+    // The bars right of and below the picture, painted black over the
+    // blit that landed it. The clear before the blit should already
+    // have done it, but on the Mali system driver the blit's tile
+    // writeback spills stale contents into the first tile column past
+    // the picture's right edge -- a 16-pixel strip of garbled blocks
+    // in the black bar, seen with widescreen off on a 2400x1080 phone
+    // (picture ending at x=2160, garbage at 2160..2175). The left and
+    // top bars stay clean, and a picture that fills the window has no
+    // bars to repaint, so widescreen-on and fill-screen presents are
+    // untouched. The repaint blits end at the window's edge, where
+    // any tile rounding of their own is clipped away.
+    void PaintBars(Frame& frame, VkImage image, VkOffset3D from, VkOffset3D to)
     {
-        // The bars are cleared first; the clear covers the whole image and the blit
-        // paints over the middle, which is cheaper than working out the bars.
-        VkImageBlit blit{};
-        blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        blit.srcOffsets[1] = { int32_t(width), int32_t(height), 1 };
-        blit.dstSubresource = blit.srcSubresource;
-        Letterbox(width, height, blit.dstOffsets[0], blit.dstOffsets[1]);
-        const bool bars = blit.dstOffsets[0].x || blit.dstOffsets[0].y;
-        if (bars)
-        {
-            VkClearColorValue black{};
-            VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-            vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                 &black, 1, &range);
-            vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        }
-        // FSR 1 to the picture's size, then a 1:1 copy into place; the bilinear blit when it
-        // is off or cannot run.
-        const uint32_t pictureWidth = uint32_t(blit.dstOffsets[1].x - blit.dstOffsets[0].x);
-        const uint32_t pictureHeight = uint32_t(blit.dstOffsets[1].y - blit.dstOffsets[0].y);
-        const VkImage upscaled = vk::upscale::Enabled()
-            ? vk::upscale::Record(g.device, g.physical, frame.commands, g.frameIndex, picture,
-                                  width, height, pictureWidth, pictureHeight)
-            : VK_NULL_HANDLE;
-        (upscaled ? g.upscaledPresents : g.blitPresents).fetch_add(1, std::memory_order_relaxed);
-        if (upscaled)
-        {
-            blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
-            vkCmdBlitImage(frame.commands, upscaled, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
-        }
-        else
-            vkCmdBlitImage(frame.commands, picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-
-        // The bars right of and below the picture are painted black again,
-        // over the blit. The clear above should already have done it, but
-        // on the Mali system driver the blit's tile writeback spills stale
-        // contents into the first tile column past the picture's right
-        // edge -- a 16-pixel strip of garbled blocks in the black bar,
-        // seen with widescreen off on a 2400x1080 phone (picture ending
-        // at x=2160, garbage at 2160..2175). The left and top bars stay
-        // clean, and a picture that fills the window has no bars to
-        // repaint, so widescreen-on and fill-screen presents are
-        // untouched. The repaint blits end at the window's edge, where
-        // any tile rounding of their own is clipped away.
-        const int32_t right = blit.dstOffsets[1].x, bottom = blit.dstOffsets[1].y;
+        (void)from;
+        const int32_t right = to.x, bottom = to.y;
         const bool repaint = right < int32_t(g.extent.width) ||
                              bottom < int32_t(g.extent.height);
         if (repaint && !EnsureBlack(frame))
@@ -1222,6 +1202,77 @@ namespace
                                image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bar, VK_FILTER_NEAREST);
             }
         }
+    }
+
+    // A picture of `width` x `height` in TRANSFER_SRC layout, scaled to the window at its own
+    // proportions, into swapchain image `image` (TRANSFER_DST).
+    void DrawPicture(Frame& frame, VkImage image, VkImage picture, uint32_t width, uint32_t height)
+    {
+        // The bars are cleared first; the clear covers the whole image and the blit
+        // paints over the middle, which is cheaper than working out the bars.
+        VkImageBlit blit{};
+        blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        blit.srcOffsets[1] = { int32_t(width), int32_t(height), 1 };
+        blit.dstSubresource = blit.srcSubresource;
+        Letterbox(width, height, blit.dstOffsets[0], blit.dstOffsets[1]);
+        const bool bars = blit.dstOffsets[0].x || blit.dstOffsets[0].y;
+        if (bars)
+        {
+            VkClearColorValue black{};
+            VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 &black, 1, &range);
+            vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        }
+        // FSR 1 to the picture's size, then a 1:1 copy into place; the bilinear blit when it
+        // is off or cannot run.
+        const uint32_t pictureWidth = uint32_t(blit.dstOffsets[1].x - blit.dstOffsets[0].x);
+        const uint32_t pictureHeight = uint32_t(blit.dstOffsets[1].y - blit.dstOffsets[0].y);
+        const VkImage upscaled = vk::upscale::Enabled()
+            ? vk::upscale::Record(g.device, g.physical, frame.commands, g.frameIndex, picture,
+                                  width, height, pictureWidth, pictureHeight)
+            : VK_NULL_HANDLE;
+        (upscaled ? g.upscaledPresents : g.blitPresents).fetch_add(1, std::memory_order_relaxed);
+
+        // The colour grade (color_grade.h), when the panel has moved
+        // it off neutral: one fullscreen pass sampling the picture --
+        // the upscaler's output when FSR ran, the renderer's frame
+        // otherwise, scaled by the sampler either way -- at the
+        // picture's window size, then a 1:1 copy into place. Neutral
+        // never runs it, so the default picture is the plain blit's,
+        // byte for byte. The sampled image is retained either way, so
+        // a slider moved while the match is paused repaints this
+        // picture with the new grade (DrawGradeRepaint).
+        const VkImage source = upscaled ? upscaled : picture;
+        const uint32_t sourceWidth = upscaled ? pictureWidth : width;
+        const uint32_t sourceHeight = upscaled ? pictureHeight : height;
+        g.retained = { source, sourceWidth, sourceHeight, blit.dstOffsets[0], blit.dstOffsets[1] };
+        const VkImage graded = vk::grade::Active()
+            ? vk::grade::Record(g.device, g.physical, frame.commands, g.frameIndex, source,
+                                pictureWidth, pictureHeight)
+            : VK_NULL_HANDLE;
+        if (graded)
+        {
+            g.gradedPresents.fetch_add(1, std::memory_order_relaxed);
+            blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
+            vkCmdBlitImage(frame.commands, graded, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        }
+        else if (upscaled)
+        {
+            blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
+            vkCmdBlitImage(frame.commands, upscaled, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        }
+        else
+            vkCmdBlitImage(frame.commands, picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+        PaintBars(frame, image, blit.dstOffsets[0], blit.dstOffsets[1]);
     }
 
     // Ends `frame`'s commands, submits them, lets the renderer have frame `taken` back (0 for none)
@@ -1452,6 +1503,74 @@ namespace
         SubmitAndPresent(*slot, imageIndex, 0, shown.serial);
     }
 
+    // A colour-grade slider moved while the match is paused: nothing
+    // presents then, so the retained picture is shown again through
+    // the new grade and the change is visible behind the panel at
+    // once. Stands down unless paused with no frame queued -- a
+    // queued frame carries the new grade itself, and the retained
+    // picture's owner may be drawing into it again once play resumes.
+    void DrawGradeRepaint()
+    {
+        if (!g.paused.load(std::memory_order_relaxed) || !g.retained.image) return;
+        {
+            std::lock_guard lock(g.lock);
+            if (!g.frameQueue.empty()) return;
+        }
+        if (g.remakeSwapchain) RemakeSwapchain();
+        if (g.remakeSwapchain || !g.swapchain) return;
+        // The window may have changed shape since the picture landed.
+        if (g.retained.to.x > int32_t(g.extent.width) ||
+            g.retained.to.y > int32_t(g.extent.height))
+            return;
+
+        Frame* slot = nullptr;
+        uint32_t imageIndex = 0;
+        if (!Acquire(slot, imageIndex)) return;
+        Frame& frame = *slot;
+        VkImage image = g.images[imageIndex];
+        Begin(frame, image);
+
+        const auto& kept = g.retained;
+        if (kept.from.x || kept.from.y)
+        {
+            VkClearColorValue black{};
+            VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 &black, 1, &range);
+            vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        }
+        const uint32_t pictureWidth = uint32_t(kept.to.x - kept.from.x);
+        const uint32_t pictureHeight = uint32_t(kept.to.y - kept.from.y);
+        const VkImage graded = vk::grade::Active()
+            ? vk::grade::Record(g.device, g.physical, frame.commands, g.frameIndex, kept.image,
+                                pictureWidth, pictureHeight)
+            : VK_NULL_HANDLE;
+        VkImageBlit blit{};
+        blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        blit.dstSubresource = blit.srcSubresource;
+        blit.dstOffsets[0] = kept.from;
+        blit.dstOffsets[1] = kept.to;
+        if (graded)
+        {
+            g.gradedPresents.fetch_add(1, std::memory_order_relaxed);
+            blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
+            vkCmdBlitImage(frame.commands, graded, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        }
+        else
+        {
+            blit.srcOffsets[1] = { int32_t(kept.width), int32_t(kept.height), 1 };
+            vkCmdBlitImage(frame.commands, kept.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+        }
+        PaintBars(frame, image, kept.from, kept.to);
+        SubmitAndPresent(frame, imageIndex, 0, 0);
+    }
+
     void Teardown()
     {
         if (g.device)
@@ -1461,6 +1580,8 @@ namespace
             DestroyBlack();
             vk::upscale::Destroy(g.device);
             vk::framegen::Destroy(g.device);
+            vk::grade::Destroy(g.device);
+            g.retained = Presenter::Retained{};
             // The whole array: only framesInFlight of them were made, and
             // the rest are null handles the checks below pass over.
             for (auto& frame : g.frames)
@@ -1769,11 +1890,14 @@ namespace
             {
                 std::unique_lock lock(g.lock);
                 g.wake.wait_for(lock, std::chrono::milliseconds(16),
-                                [] { return !g.frameQueue.empty() || !g.running; });
+                                [] { return !g.frameQueue.empty() || !g.running ||
+                                            g.gradeRepaint.load(std::memory_order_relaxed); });
                 queued = !g.frameQueue.empty();
             }
             if (!g.running) break;
             if (queued) DrawOneFrame(false);
+            else if (g.gradeRepaint.exchange(false, std::memory_order_relaxed))
+                DrawGradeRepaint();
             else if (!g.presented.load(std::memory_order_relaxed)) DrawOneFrame(true);
         }
         LOGI("vulkan: presenter stopped after %llu frames, %llu swapchains",
@@ -1889,6 +2013,18 @@ void vk::Stop()
 bool vk::Running() { return g.running.load(); }
 uint64_t vk::PresentedFrames() { return g.presented.load(); }
 
+void vk::RequestGradeRepaint()
+{
+    g.gradeRepaint.store(true, std::memory_order_relaxed);
+    std::lock_guard lock(g.lock);
+    g.wake.notify_all();
+}
+
+void vk::SetPaused(bool paused)
+{
+    g.paused.store(paused, std::memory_order_relaxed);
+}
+
 std::string vk::PresenterReport()
 {
     std::string out;
@@ -1941,6 +2077,14 @@ std::string vk::PresenterReport()
         (unsigned long long)g.stretched, (unsigned long long)g.behindCount[0], (unsigned long long)g.behindCount[1],
         (unsigned long long)g.behindCount[2], (unsigned long long)g.behindCount[3]);
     add("upscaler: %s now\n", vk::upscale::Enabled() ? "on" : "off");
+    {
+        const vk::grade::Params p = vk::grade::Current();
+        add("colour grade: %s, %llu presents graded (brightness %.2f, contrast %.2f, "
+            "saturation %.2f, temperature %.2f, tint %.2f, gamma %.2f, sharpness %.2f)\n",
+            vk::grade::Active() ? "on" : "neutral",
+            (unsigned long long)g.gradedPresents.load(std::memory_order_relaxed),
+            p.brightness, p.contrast, p.saturation, p.temperature, p.tint, p.gamma, p.sharpness);
+    }
     {
         const vk::framegen::Stats stats = vk::framegen::GetStats();
         add("framegen: %s now, lite %s, %llu frames made, pairs stood down: menu %llu, late %llu, gap %llu\n",

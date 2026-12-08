@@ -27,6 +27,15 @@ namespace vk
 
     bool Running();
     uint64_t PresentedFrames();
+
+    // The colour grade (color_grade.h) is set live from the panel.
+    // While the match runs the next presented frame carries it; while
+    // it is paused nothing presents, so the panel asks for a repaint
+    // of the retained picture and the change shows behind it at once.
+    // A repaint only runs while paused with no frame queued -- the
+    // retained picture's owner is not drawing into it then.
+    void RequestGradeRepaint();
+    void SetPaused(bool paused);
     // The window thread's state for a bug report: swapchain, present counts (upscaled, plain, empty,
     // let go), the display's clock, and the device (Vulkan version, driver, features, extensions).
     std::string PresenterReport();

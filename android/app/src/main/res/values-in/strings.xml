@@ -377,6 +377,16 @@
     <string name="frame_gen">Frame generation (30 ke 60)</string>
     <string name="frame_gen_hint">Game menggambar 30 frame per detik dan satu frame buatan di antara tiap dua frame mengisi celahnya, jadi layar 60 Hz tetap mulus dengan kira-kira separuh kerja dan panas. Gerakan cepat bisa terlihat lembut. Mengatur batas 30 fps selama menyala.</string>
     <string name="fsr_sharp">Kelembutan penajaman FSR: %1$.1f (0 = terkuat)</string>
+    <string name="grade_section">Warna gambar</string>
+    <string name="grade_brightness">Kecerahan: %1$s</string>
+    <string name="grade_contrast">Kontras: %1$d%%</string>
+    <string name="grade_saturation">Saturasi: %1$d%%</string>
+    <string name="grade_temperature">Suhu warna: %1$s</string>
+    <string name="grade_tint">Tint: %1$s</string>
+    <string name="grade_gamma">Gamma: %1$d%%</string>
+    <string name="grade_sharpness">Ketajaman: %1$d%%</string>
+    <string name="grade_reset">BAWAAN</string>
+    <string name="grade_hint">Berlaku seketika, tanpa mulai ulang. Bawaan adalah gambar seperti digambar game; preset tidak mengubah warna gambar.</string>
     <string name="widescreen">Kamera mengikuti bentuk layar (HP lebar, tablet)</string>
     <string name="fill_screen">Regangkan isi layar (layar sempit)</string>
     <string name="fill_screen_hint">Meregangkan game ke seluruh layar pada layar yang lebih sempit dari 16:9, seperti tablet, bukan menampilkan bar hitam di atas dan bawah. Gambarnya teregang tidak proporsional; kamera mengikuti bentuk layar mengisi tablet tanpa mengubah proporsi gambar. Berlaku saat game berikutnya dimulai.</string>

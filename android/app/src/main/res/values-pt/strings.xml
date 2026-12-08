@@ -377,6 +377,16 @@
     <string name="frame_gen">Geração de quadros (30 para 60)</string>
     <string name="frame_gen_hint">O jogo desenha 30 quadros por segundo e um quadro gerado entre cada dois preenche as lacunas, então a tela de 60 Hz fica suave com cerca de metade do trabalho e do calor. Movimento rápido pode parecer macio. Define o limite de 30 fps enquanto estiver ligado.</string>
     <string name="fsr_sharp">Suavidade da nitidez FSR: %1$.1f (0 = mais forte)</string>
+    <string name="grade_section">Cor da imagem</string>
+    <string name="grade_brightness">Brilho: %1$s</string>
+    <string name="grade_contrast">Contraste: %1$d%%</string>
+    <string name="grade_saturation">Saturação: %1$d%%</string>
+    <string name="grade_temperature">Temperatura de cor: %1$s</string>
+    <string name="grade_tint">Matiz: %1$s</string>
+    <string name="grade_gamma">Gama: %1$d%%</string>
+    <string name="grade_sharpness">Nitidez: %1$d%%</string>
+    <string name="grade_reset">PADRÃO</string>
+    <string name="grade_hint">Vale na hora, sem reiniciar. O padrão é a imagem como o jogo a desenha; os predefinidos não mudam a cor.</string>
     <string name="widescreen">Câmera conforme a tela (celulares largos, tablets)</string>
     <string name="fill_screen">Esticar para preencher (telas estreitas)</string>
     <string name="fill_screen_hint">Estica o jogo por toda a tela numa tela mais estreita que 16:9, como um tablet, em vez de mostrar faixas pretas em cima e embaixo. A imagem fica esticada fora de forma; a câmera conforme a tela preenche um tablet sem deformar a imagem. Vale no próximo início.</string>

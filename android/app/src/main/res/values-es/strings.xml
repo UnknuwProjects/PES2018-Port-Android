@@ -377,6 +377,16 @@
     <string name="frame_gen">Generación de fotogramas (30 a 60)</string>
     <string name="frame_gen_hint">El juego dibuja 30 fotogramas por segundo y un fotograma generado entre cada dos rellena los huecos, así que la pantalla de 60 Hz se mantiene fluida con cerca de la mitad de trabajo y calor. El movimiento rápido puede verse suave. Fija el límite de 30 fps mientras está activo.</string>
     <string name="fsr_sharp">Suavidad del enfoque FSR: %1$.1f (0 = más fuerte)</string>
+    <string name="grade_section">Color de la imagen</string>
+    <string name="grade_brightness">Brillo: %1$s</string>
+    <string name="grade_contrast">Contraste: %1$d%%</string>
+    <string name="grade_saturation">Saturación: %1$d%%</string>
+    <string name="grade_temperature">Temperatura de color: %1$s</string>
+    <string name="grade_tint">Tinte: %1$s</string>
+    <string name="grade_gamma">Gamma: %1$d%%</string>
+    <string name="grade_sharpness">Nitidez: %1$d%%</string>
+    <string name="grade_reset">PREDETERMINADO</string>
+    <string name="grade_hint">Se aplica al instante, sin reiniciar. El valor predeterminado es la imagen tal como la dibuja el juego; los ajustes preestablecidos no cambian el color.</string>
     <string name="widescreen">Cámara según la pantalla (móviles anchos, tabletas)</string>
     <string name="fill_screen">Estirar para llenar (pantallas estrechas)</string>
     <string name="fill_screen_hint">Estira el juego sobre toda la pantalla en una pantalla más estrecha que 16:9, como una tableta, en lugar de mostrar bandas negras arriba y abajo. La imagen se deforma; la cámara según la pantalla llena una tableta sin deformarla. Surte efecto en el próximo arranque.</string>

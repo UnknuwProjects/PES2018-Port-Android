@@ -28,9 +28,10 @@ import kotlin.math.roundToInt
  * the deep navy of its menus, white flat rows, and the cyan bar it draws
  * under a chosen entry. It replaces the old pause list of dialogs.
  *
- * Two kinds of setting live here, and the panel keeps them apart. Controls
- * and the HUD level act at once, through the host. Everything on the
- * Graphics, Performance, Cheats and Testing pages is staged in a
+ * Two kinds of setting live here, and the panel keeps them apart. Controls,
+ * the HUD level and the colour grade act at once, through the host.
+ * Everything else on the Graphics, Performance, Cheats and Testing pages
+ * is staged in a
  * [QuickGraphics.Values] and only leaves the panel through the footer's
  * "Apply & restart", because the renderer reads those settings once as a
  * run starts — the footer appears only while something staged differs.
@@ -72,6 +73,9 @@ class PausePanel(
 
         /** The HUD level changed; its readout follows at once. */
         fun panelHudLevelChanged()
+
+        /** A colour-grade slider moved; the picture follows at once. */
+        fun panelColorGradeChanged()
 
         /** Play a macro, or stop the one playing (developer tools). */
         fun panelMacroPressed()
@@ -151,6 +155,11 @@ class PausePanel(
     private lateinit var widescreenSwitch: SwitchCompat
     private lateinit var fillSwitch: SwitchCompat
     private lateinit var force60Switch: SwitchCompat
+
+    // Live colour-grade widgets (Graphics page): stored and pushed to
+    // the presenter the moment a slider moves, never staged.
+    private lateinit var gradeBars: List<SeekBar>
+    private lateinit var gradeLabels: List<TextView>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
     private val crowdIds = listOf(
@@ -718,6 +727,91 @@ class PausePanel(
 
         panel.findViewById<Button>(R.id.panel_driver_open).setOnClickListener { host.panelOpenDriver() }
         panel.findViewById<Button>(R.id.panel_gamepad_mapping).setOnClickListener { host.panelOpenGamepadMapping() }
+
+        bindGrade(panel)
+    }
+
+    // ---- colour grade (live, Graphics page) --------------------------------
+    //
+    // Seven sliders, stored and pushed to the presenter as they move:
+    // the next presented frame carries the grade, and a repaint shows
+    // it behind the panel while the match is paused. No preset decides
+    // it and moving one is not a preset change, like the screen shape.
+    // The bars register through bindBar, so the pad steps them with
+    // left/right and the right stick like every other slider.
+
+    private fun signed(value: Int): String = if (value > 0) "+$value" else "$value"
+
+    private fun gradeLabelText(index: Int): String = when (index) {
+        0 -> activity.getString(R.string.grade_brightness, signed(prefs.gradeBrightness))
+        1 -> activity.getString(R.string.grade_contrast, prefs.gradeContrast)
+        2 -> activity.getString(R.string.grade_saturation, prefs.gradeSaturation)
+        3 -> activity.getString(R.string.grade_temperature, signed(prefs.gradeTemperature))
+        4 -> activity.getString(R.string.grade_tint, signed(prefs.gradeTint))
+        5 -> activity.getString(R.string.grade_gamma, prefs.gradeGamma)
+        else -> activity.getString(R.string.grade_sharpness, prefs.gradeSharpness)
+    }
+
+    private fun gradeProgress(index: Int): Int = when (index) {
+        0 -> prefs.gradeBrightness + 50
+        1 -> prefs.gradeContrast - 50
+        2 -> prefs.gradeSaturation
+        3 -> prefs.gradeTemperature + 50
+        4 -> prefs.gradeTint + 50
+        5 -> prefs.gradeGamma - 50
+        else -> prefs.gradeSharpness
+    }
+
+    private fun bindGrade(panel: View) {
+        gradeBars = listOf(
+            panel.findViewById(R.id.panel_grade_brightness),
+            panel.findViewById(R.id.panel_grade_contrast),
+            panel.findViewById(R.id.panel_grade_saturation),
+            panel.findViewById(R.id.panel_grade_temperature),
+            panel.findViewById(R.id.panel_grade_tint),
+            panel.findViewById(R.id.panel_grade_gamma),
+            panel.findViewById(R.id.panel_grade_sharpness),
+        )
+        gradeLabels = listOf(
+            panel.findViewById(R.id.panel_grade_brightness_label),
+            panel.findViewById(R.id.panel_grade_contrast_label),
+            panel.findViewById(R.id.panel_grade_saturation_label),
+            panel.findViewById(R.id.panel_grade_temperature_label),
+            panel.findViewById(R.id.panel_grade_tint_label),
+            panel.findViewById(R.id.panel_grade_gamma_label),
+            panel.findViewById(R.id.panel_grade_sharpness_label),
+        )
+        gradeBars.forEachIndexed { index, bar ->
+            bindBar(bar) { progress ->
+                when (index) {
+                    0 -> prefs.gradeBrightness = progress - 50
+                    1 -> prefs.gradeContrast = progress + 50
+                    2 -> prefs.gradeSaturation = progress
+                    3 -> prefs.gradeTemperature = progress - 50
+                    4 -> prefs.gradeTint = progress - 50
+                    5 -> prefs.gradeGamma = progress + 50
+                    else -> prefs.gradeSharpness = progress
+                }
+                gradeLabels[index].text = gradeLabelText(index)
+                host.panelColorGradeChanged()
+            }
+        }
+        panel.findViewById<Button>(R.id.panel_grade_reset).setOnClickListener {
+            prefs.resetColorGrade()
+            refreshGrade()
+            host.panelColorGradeChanged()
+        }
+    }
+
+    /** The grade widgets read the stored values again, quietly. */
+    private fun refreshGrade() {
+        val wasQuiet = quiet
+        quiet = true
+        gradeBars.forEachIndexed { index, bar ->
+            bar.progress = gradeProgress(index)
+            gradeLabels[index].text = gradeLabelText(index)
+        }
+        quiet = wasQuiet
     }
 
     /** Live widgets read the stored values again each time the panel opens. */
@@ -735,6 +829,7 @@ class PausePanel(
             if (prefs.developerTools || Macro.recording || Macro.playing) View.VISIBLE else View.GONE
         macro.setText(if (Macro.playing) R.string.macro_stop_play else R.string.macro_play)
         quiet = false
+        refreshGrade()
 
         // The driver in use, named the way the driver screen names it.
         val current = panel.findViewById<TextView>(R.id.panel_driver_current)

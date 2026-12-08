@@ -318,6 +318,57 @@ class Prefs(context: Context) {
         set(value) = store.edit().putFloat(KEY_FSR_SHARP, value.coerceIn(0f, 2f)).apply()
 
     /**
+     * The colour grade (color_grade.h): seven sliders on the panel's
+     * Graphics page, live -- the next presented frame carries them,
+     * no restart. A picture preference like the screen shape, so no
+     * preset decides or resets it and moving one is not a preset
+     * change. Neutral is every default below, and the neutral grade
+     * runs no pass at all.
+     */
+    var gradeBrightness: Int
+        get() = store.getInt(KEY_GRADE_BRIGHTNESS, 0).coerceIn(-50, 50)
+        set(value) = store.edit().putInt(KEY_GRADE_BRIGHTNESS, value.coerceIn(-50, 50)).apply()
+
+    var gradeContrast: Int
+        get() = store.getInt(KEY_GRADE_CONTRAST, 100).coerceIn(50, 150)
+        set(value) = store.edit().putInt(KEY_GRADE_CONTRAST, value.coerceIn(50, 150)).apply()
+
+    var gradeSaturation: Int
+        get() = store.getInt(KEY_GRADE_SATURATION, 100).coerceIn(0, 200)
+        set(value) = store.edit().putInt(KEY_GRADE_SATURATION, value.coerceIn(0, 200)).apply()
+
+    /** Colour temperature: warm positive, cool negative. */
+    var gradeTemperature: Int
+        get() = store.getInt(KEY_GRADE_TEMPERATURE, 0).coerceIn(-50, 50)
+        set(value) = store.edit().putInt(KEY_GRADE_TEMPERATURE, value.coerceIn(-50, 50)).apply()
+
+    /** Tint: magenta positive, green negative. */
+    var gradeTint: Int
+        get() = store.getInt(KEY_GRADE_TINT, 0).coerceIn(-50, 50)
+        set(value) = store.edit().putInt(KEY_GRADE_TINT, value.coerceIn(-50, 50)).apply()
+
+    var gradeGamma: Int
+        get() = store.getInt(KEY_GRADE_GAMMA, 100).coerceIn(50, 150)
+        set(value) = store.edit().putInt(KEY_GRADE_GAMMA, value.coerceIn(50, 150)).apply()
+
+    var gradeSharpness: Int
+        get() = store.getInt(KEY_GRADE_SHARPNESS, 0).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_GRADE_SHARPNESS, value.coerceIn(0, 100)).apply()
+
+    /** The grade's BAWAAN button: every slider back to neutral. */
+    fun resetColorGrade() {
+        store.edit()
+            .putInt(KEY_GRADE_BRIGHTNESS, 0)
+            .putInt(KEY_GRADE_CONTRAST, 100)
+            .putInt(KEY_GRADE_SATURATION, 100)
+            .putInt(KEY_GRADE_TEMPERATURE, 0)
+            .putInt(KEY_GRADE_TINT, 0)
+            .putInt(KEY_GRADE_GAMMA, 100)
+            .putInt(KEY_GRADE_SHARPNESS, 0)
+            .apply()
+    }
+
+    /**
      * Fill a screen of another shape than 16:9 (PES17_ASPECT): the game's cameras are
      * composed for the screen's shape and the frame is fitted at it, instead of black
      * bars -- a wider view on a wide phone, a narrower one on a tablet.
@@ -659,6 +710,13 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_CONST_TRIM = "testingConstTrim"
         private const val KEY_TESTING_UPLOAD_TRIM = "testingUploadTrim"
         private const val KEY_FSR_SHARP = "fsrSharpness"
+        private const val KEY_GRADE_BRIGHTNESS = "gradeBrightness"
+        private const val KEY_GRADE_CONTRAST = "gradeContrast"
+        private const val KEY_GRADE_SATURATION = "gradeSaturation"
+        private const val KEY_GRADE_TEMPERATURE = "gradeTemperature"
+        private const val KEY_GRADE_TINT = "gradeTint"
+        private const val KEY_GRADE_GAMMA = "gradeGamma"
+        private const val KEY_GRADE_SHARPNESS = "gradeSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
         private const val KEY_FORCE_60 = "force60Fps"

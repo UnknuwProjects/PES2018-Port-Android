@@ -283,3 +283,12 @@ add_executable(framegen-policy-test
     "${CMAKE_CURRENT_SOURCE_DIR}/framegen_policy_test.cpp")
 target_include_directories(framegen-policy-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME framegen-policy COMMAND framegen-policy-test)
+
+# ---- the colour grade -------------------------------------------------------
+# Neutral is the identity, each slider moves the picture as labelled,
+# ranges clamp (runtime/gpu/vulkan/color_grade.h). Header-only
+# arithmetic, mirrored by the fragment shader.
+add_executable(color-grade-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/color_grade_test.cpp")
+target_include_directories(color-grade-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME color-grade COMMAND color-grade-test)

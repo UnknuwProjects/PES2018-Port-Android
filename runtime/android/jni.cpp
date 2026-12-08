@@ -23,6 +23,7 @@
 #include "../install/crypto.h"
 #include "../kernel/disc_table.h"
 #include "../gpu/vulkan/presenter.h"
+#include "../gpu/vulkan/color_grade.h"
 #include "../gpu/vulkan/texture_cache.h"
 #include "../gpu/vulkan/pipeline.h"
 #include "../gpu/vulkan/renderer_state.h"
@@ -530,9 +531,22 @@ PES17_NATIVE(void, nativeSurfaceDestroyed)(JNIEnv*, jobject)
     android::detail::DestroyWindow();
 }
 
+// The panel's colour grade, live: the next presented frame carries
+// it, and a repaint shows it behind the panel while the match is
+// paused. Values are color_grade.h's normalised units.
+PES17_NATIVE(void, nativeSetColorGrade)(JNIEnv*, jobject, jfloat brightness, jfloat contrast,
+                                        jfloat saturation, jfloat temperature, jfloat tint,
+                                        jfloat gamma, jfloat sharpness)
+{
+    vk::grade::SetParams({ brightness, contrast, saturation, temperature, tint, gamma,
+                           sharpness });
+    vk::RequestGradeRepaint();
+}
+
 PES17_NATIVE(void, nativeSetPaused)(JNIEnv*, jobject, jboolean paused)
 {
     android::detail::SetPaused(paused == JNI_TRUE);
+    vk::SetPaused(paused == JNI_TRUE);
     android::audio::SetMuted(paused == JNI_TRUE);
     // Leaving the game may mean it is killed (it often is): the caches' writes are
     // throttled while it runs, so what is pending is written now.

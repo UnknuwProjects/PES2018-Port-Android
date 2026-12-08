@@ -383,6 +383,16 @@
     <string name="frame_gen">Frame generation (30 to 60)</string>
     <string name="frame_gen_hint">The game draws 30 frames a second and a frame made between each two fills the gaps, so the 60 Hz screen stays smooth for about half the work and heat. Fast movement can look soft. Sets the 30 fps limit while on.</string>
     <string name="fsr_sharp">FSR sharpening softness: %1$.1f (0 = strongest)</string>
+    <string name="grade_section">Colour grade</string>
+    <string name="grade_brightness">Brightness: %1$s</string>
+    <string name="grade_contrast">Contrast: %1$d%%</string>
+    <string name="grade_saturation">Saturation: %1$d%%</string>
+    <string name="grade_temperature">Colour temperature: %1$s</string>
+    <string name="grade_tint">Tint: %1$s</string>
+    <string name="grade_gamma">Gamma: %1$d%%</string>
+    <string name="grade_sharpness">Sharpness: %1$d%%</string>
+    <string name="grade_reset">DEFAULT</string>
+    <string name="grade_hint">Applies at once, no restart. Default is the picture as the game draws it; presets leave the grade alone.</string>
     <string name="widescreen">Screen-shape camera (wide phones, tablets)</string>
     <string name="fill_screen">Stretch to fill (narrow screens)</string>
     <string name="fill_screen_hint">Stretches the game over the whole screen on a screen narrower than 16:9, such as a tablet, instead of showing black bars above and below. The picture is stretched out of shape; the screen-shape camera fills a tablet without deforming it. Takes effect on the next start.</string>
