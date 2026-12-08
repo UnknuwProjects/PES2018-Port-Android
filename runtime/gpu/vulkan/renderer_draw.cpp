@@ -47,10 +47,35 @@ namespace vk::renderer::detail
     // that lights them. Only the composite's prefix was ever written down, so all four are
     // matched on their high bits.
     static bool g_crowdFlipped = false;
+    // Live (the pause panel): the mode can change mid-match, so both crowd
+    // switches are loaded where they already run per draw / per resolve.
+    // A live mode change drops the atlas readiness below -- the retained
+    // copy is from before the change, and the first reduced frame after
+    // it must draw and resolve in full rather than sample that stale copy
+    // (or suppress the resolve that would refresh it). The
+    // PES17_CROWD_ALTERNATE flip is not a mode change for this: it is the
+    // A/B measurement itself, and clearing under it would change what it
+    // measures, so only the two live switches are tracked.
+    static bool g_crowdAtlasReady[2] = {};
+    static int g_crowdModeSeen = -1;   // 0 full, 1 reduced, 2 off
+    static void NoteCrowdMode(bool off, bool reduced)
+    {
+        const int mode = off ? 2 : reduced ? 1 : 0;
+        if (mode == g_crowdModeSeen) return;
+        const bool changed = g_crowdModeSeen >= 0;
+        g_crowdModeSeen = mode;
+        if (!changed) return;
+        g_crowdAtlasReady[0] = g_crowdAtlasReady[1] = false;
+        LOGI("renderer: crowd mode changed live to %s; atlas readiness cleared",
+             off ? "off" : reduced ? "reduced" : "full");
+    }
     bool CrowdOff()
     {
-        static const bool base = env::Flag("PES17_NO_CROWD");
-        return base != g_crowdFlipped;
+        static env::LiveValue& base = env::Live("PES17_NO_CROWD");
+        static env::LiveValue& reduced = env::Live("PES17_CROWD_REDUCED");
+        const bool baseOff = env::LiveFlag(base);
+        NoteCrowdMode(baseOff, env::LiveFlag(reduced));
+        return baseOff != g_crowdFlipped;
     }
     // Reduced crowd (PES17_CROWD_REDUCED, Settings > Graphics > Stadium crowd,
     // master switch on the pause panel's Testing tab): only the person-sprite
@@ -62,8 +87,11 @@ namespace vk::renderer::detail
     // G-buffers and stencil mask are rebuilt each frame), which flickered.
     bool CrowdReduced()
     {
-        static const bool reduced = env::Flag("PES17_CROWD_REDUCED");
-        return reduced;
+        static env::LiveValue& base = env::Live("PES17_NO_CROWD");
+        static env::LiveValue& reduced = env::Live("PES17_CROWD_REDUCED");
+        const bool on = env::LiveFlag(reduced);
+        NoteCrowdMode(env::LiveFlag(base), on);
+        return on;
     }
     // The atlas resolves to these guest addresses (docs/PORTING.md "Crowd,
     // second pass"). Each address keeps its own retained copy, so readiness
@@ -79,8 +107,8 @@ namespace vk::renderer::detail
     // a not-ready address's resolve -- which is let through to make it
     // ready -- copies freshly drawn sprites, never the bare clear, over
     // whatever it held. A crowd first appearing on an odd frame therefore
-    // still draws and resolves in full.
-    static bool g_crowdAtlasReady[2] = {};
+    // still draws and resolves in full. (g_crowdAtlasReady is declared
+    // with the mode switches above, which clear it on a live change.)
     int CrowdAtlasIndex(uint32_t destination)
     {
         return destination == 0x06C50000u ? 0 : destination == 0x06EA0000u ? 1 : -1;
@@ -88,8 +116,11 @@ namespace vk::renderer::detail
     bool SuppressCrowdAtlasResolve(uint32_t destination)
     {
         const int index = CrowdAtlasIndex(destination);
-        if (index < 0 || !g_crowdAtlasReady[index]) return false;
-        if (CrowdReduced() && (g.frames & 1))
+        if (index < 0) return false;
+        // CrowdReduced() first, ready second: the call is what notices a
+        // live mode change and clears readiness, so it must run even
+        // when this address is not ready yet.
+        if (CrowdReduced() && (g.frames & 1) && g_crowdAtlasReady[index])
         {
             static bool told = false;
             if (!told) { told = true; LOGI("renderer: crowd atlas retained on odd frames"); }
@@ -110,10 +141,10 @@ namespace vk::renderer::detail
     }
     void LogCrowdMode()
     {
-        const char* testing = env::Text("PES17_TESTING_CROWD_REDUCED");
+        const int testing = env::LiveState("PES17_TESTING_CROWD_REDUCED");
         LOGI("renderer: crowd %s; testing reduced-crowd switch %s",
              CrowdOff() ? "off" : CrowdReduced() ? "reduced (sprite atlas every other frame)" : "full",
-             testing ? (env::Flag("PES17_TESTING_CROWD_REDUCED") ? "on" : "off") : "unset");
+             testing == 0 ? "unset" : testing == 2 ? "on" : "off");
     }
     void FlipCrowdEvery()
     {
@@ -134,19 +165,22 @@ namespace vk::renderer::detail
     // by (vertex shader, pixel shader, index count), the top tuples
     // logged every 600 swaps beside what was culled, so a fingerprint is
     // admitted from a real run's numbers. Off, the draw path pays one
-    // cached bool check and nothing here runs.
+    // live-flag load and nothing here runs.
     bool AmbientCullOn()
     {
-        static const bool on = env::Flag("PES17_TESTING_AMBIENT_CULL");
-        return on;
+        // Live (the pause panel's Testing tab): loaded per draw, so the
+        // census / cull starts or stops on the next draw. The counters
+        // simply pause while it is off.
+        static env::LiveValue& on = env::Live("PES17_TESTING_AMBIENT_CULL");
+        return env::LiveFlag(on);
     }
     void LogAmbientCullMode()
     {
-        const char* testing = env::Text("PES17_TESTING_AMBIENT_CULL");
+        const int testing = env::LiveState("PES17_TESTING_AMBIENT_CULL");
         LOGI("renderer: ambient cull (Testing) %s; testing ambient-cull switch %s; "
              "%zu verified fingerprints%s",
              AmbientCullOn() ? "on" : "off",
-             testing ? (AmbientCullOn() ? "on" : "off") : "unset",
+             testing == 0 ? "unset" : testing == 2 ? "on" : "off",
              ambientcull::kVerified.size(),
              ambientcull::kVerified.empty() ? " (census only, nothing culled)" : "");
     }
@@ -334,13 +368,26 @@ namespace vk::renderer::detail
     // run rather than claimed.
     bool HudFitOn()
     {
-        static const bool on = env::Flag("PES17_TESTING_HUD_FIT");
-        return on;
+        // Live (the pause panel's Testing tab), loaded per draw.
+        static env::LiveValue& on = env::Live("PES17_TESTING_HUD_FIT");
+        return env::LiveFlag(on);
     }
     const hudfit::Correction& HudFitCorrection()
     {
-        static const hudfit::Correction correction = hudfit::CorrectionFor(
-            env::Real("PES17_ASPECT"), env::Flag("PES17_FILL_SCREEN"));
+        // The aspect is a boot value (the cameras are composed for it);
+        // fill-screen is live in the presenter, so the correction is
+        // recomputed when its live value moves -- fill on stands the
+        // correction down, fill off brings it back, next draw either way.
+        static const double aspect = env::Real("PES17_ASPECT");
+        static env::LiveValue& fill = env::Live("PES17_FILL_SCREEN");
+        static hudfit::Correction correction;
+        static int fillSeen = -1;
+        const int fillNow = env::LiveFlag(fill) ? 1 : 0;
+        if (fillNow != fillSeen)
+        {
+            fillSeen = fillNow;
+            correction = hudfit::CorrectionFor(aspect, fillNow != 0);
+        }
         return correction;
     }
     bool HudFitActive() { return HudFitOn() && HudFitCorrection().active; }
@@ -361,7 +408,7 @@ namespace vk::renderer::detail
              "correction x%.3f y%.3f%s; coverage: interface sprite, stencil-panel and line draws "
              "after the pre-interface resolve only, full-screen draws untouched",
              HudFitOn() ? "on" : "off", HudFitOn() ? 1 : 0, env::Real("PES17_ASPECT"),
-             env::Flag("PES17_FILL_SCREEN") ? "on" : "off",
+             env::LiveFlag("PES17_FILL_SCREEN") ? "on" : "off",
              correction.scaleX, correction.scaleY,
              HudFitOn() && !correction.active ? " (inactive: no aspect pair to compensate)" : "");
     }
@@ -1797,7 +1844,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // Ambient culling (ambient_cull.h): a verified cameraman/staff/board/
     // flag tuple is dropped here, before it costs the recorder or the
     // GPU anything. Stage A's table is empty, so with the switch on this
-    // only censuses candidates; off, it is one cached bool check.
+    // only censuses candidates; off, it is one live-flag load.
     if (AmbientCullOn() && AmbientCullDraw(r, call)) { Skip("ambient cull"); return; }
     // Bisecting a frame (files/skip_ps: pixel shader hashes, one a line).
     for (uint64_t hash : g_skipPixelShaders)

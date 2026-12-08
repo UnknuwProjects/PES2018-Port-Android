@@ -368,24 +368,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         Trail.note(this, "game: sustained performance mode ${if (noSustained) "off" else "on"}")
         watchThermalStatus()
         // Frame generation pairs a 30 fps game with a 60 Hz screen (PES17_FRAMEGEN).
-        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.force60Fps) {
-            val attributes = window.attributes
-            attributes.preferredRefreshRate = 60f
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
-                else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                if (displayObj != null) {
-                    val mode60 = displayObj.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
-                    if (mode60 != null) {
-                        attributes.preferredDisplayModeId = mode60.modeId
-                    }
-                }
-            }
-            window.attributes = attributes
-        }
+        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.force60Fps) request60Hz()
 
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -989,6 +972,85 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     override fun panelApplyRestart(values: QuickGraphics.Values) {
         startActivity(QuickGraphics.relaunchIntent(this, values))
         quit()
+    }
+
+    /** Ask the display for its 60 Hz mode, at boot or when framegen turns on live. */
+    private fun request60Hz() {
+        val attributes = window.attributes
+        attributes.preferredRefreshRate = 60f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
+            else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            if (displayObj != null) {
+                val mode60 = displayObj.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
+                if (mode60 != null) {
+                    attributes.preferredDisplayModeId = mode60.modeId
+                }
+            }
+        }
+        window.attributes = attributes
+    }
+
+    /**
+     * The panel's live settings into the running match: the same switches
+     * applyOptions sends at boot, for the settings whose consumers read
+     * them per frame. Frame generation, the FPS limit and force 60 move
+     * together, as one effective pair, so the presenter never sees a
+     * mismatched frame of either.
+     */
+    override fun panelLivePreview(values: QuickGraphics.Values) {
+        if (!NativeBridge.isLoaded()) return
+        fun send(key: String, value: String) = NativeBridge.nativeSetOption(key, value)
+        fun flag(key: String, on: Boolean) = send(key, if (on) "1" else "0")
+        send("PES17_SCENE_SCALE", String.format(Locale.US, "%.4f", values.scene / 100.0))
+        send("PES17_BALL_SCALE", String.format(Locale.US, "%.2f", values.ballScale / 100.0))
+        flag("PES17_HEAT_SCALE", values.heat)
+        flag("PES17_LOAD_SCALE", values.loadScale)
+        send("PES17_NO_CROWD", if (values.crowd == CrowdMode.OFF) "1" else "")
+        send(
+            "PES17_CROWD_REDUCED",
+            if (values.crowd == CrowdMode.REDUCED && values.testingCrowdReduced) "1" else "",
+        )
+        flag("PES17_TESTING_CROWD_REDUCED", values.testingCrowdReduced)
+        flag("PES17_TESTING_GPU_DYNRES", values.testingGpuDynRes)
+        flag("PES17_TESTING_DISPLAY_PACING", values.testingDisplayPacing)
+        flag("PES17_TESTING_HUD_FIT", values.testingHudFit)
+        flag("PES17_TESTING_LEAN_BARRIERS", values.testingLeanBarriers)
+        flag("PES17_TESTING_DYNRES_QUALITY", values.testingDynResQuality)
+        flag("PES17_TESTING_ADAPTIVE_SHARPEN", values.testingAdaptiveSharpen)
+        flag("PES17_TESTING_FRAMEGEN_LITE", values.testingFramegenLite)
+        flag("PES17_TESTING_AMBIENT_CULL", values.testingAmbientCull)
+        flag("PES17_TESTING_CONST_TRIM", values.testingConstTrim)
+        flag("PES17_TESTING_UPLOAD_TRIM", values.testingUploadTrim)
+        send("PES17_UPSCALER", if (values.fsr) "fsr" else "")
+        send("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", values.fsrSharpness))
+        val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
+            values.force60Fps, values.fps, values.frameGeneration,
+        )
+        if (effectiveFrameGen || values.force60Fps) request60Hz()
+        send("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
+        send(
+            "PES17_FPS_LIMIT",
+            when {
+                effectiveFrameGen -> "30"
+                effectiveFps < 60 -> effectiveFps.toString()
+                else -> ""
+            },
+        )
+        send("PES17_FILL_SCREEN", if (values.fillScreen) "1" else "")
+        send(
+            "PES17_TEXTURE_BUDGET_MB",
+            if (values.textureBudgetMB > 0) values.textureBudgetMB.toString() else "",
+        )
+    }
+
+    /** The footer's Save: store the live settings, nothing restarts. */
+    override fun panelSaveLive(values: QuickGraphics.Values) {
+        values.storeLive(prefs)
+        Trail.note(this, "game: live settings saved from the panel")
     }
 
     override fun panelSetTouchControls(on: Boolean) = setTouchControls(on)

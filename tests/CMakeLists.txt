@@ -292,3 +292,11 @@ add_executable(color-grade-test
     "${CMAKE_CURRENT_SOURCE_DIR}/color_grade_test.cpp")
 target_include_directories(color-grade-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME color-grade COMMAND color-grade-test)
+
+# ---- live panel settings -----------------------------------------------------
+# The switch registry a mid-match panel change travels through (runtime/env.h):
+# seeded from the environment, unset apart from off, updated in place.
+add_executable(live-settings-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/live_settings_test.cpp")
+target_include_directories(live-settings-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME live-settings COMMAND live-settings-test)

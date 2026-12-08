@@ -190,7 +190,15 @@ namespace replayprobe
 {
     bool On()
     {
-        static const bool on = env::Flag("PES17_REPLAY_EDGE_WIDE");
+        // Live (Settings > Controls, via the pause panel): loaded on
+        // every hook call, so flipping it mid-match arms or disarms the
+        // widened edge, the input-lock unlock and the probes together
+        // from the next call. The fired-edge memory is left as it is
+        // across a flip -- remembering an edge while off cannot happen
+        // (the hooks pass through), and stale entries age out of the
+        // half-turn window on their own.
+        static env::LiveValue& live = env::Live("PES17_REPLAY_EDGE_WIDE");
+        const bool on = env::LiveFlag(live);
         if (on)
         {
             static std::atomic<int> announced{ 0 };
@@ -244,8 +252,9 @@ namespace replayprobe
 
 GUEST_HOOK(82A92210)
 {
-    static const bool wide = replayprobe::On();
-    if (!wide)
+    // No static of its own: On() is the live load, like every other
+    // replay hook, so this edge widens and narrows with the switch.
+    if (!replayprobe::On())
     {
         GUEST_ORIG(82A92210)(ctx, base);
         return;

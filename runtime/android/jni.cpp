@@ -369,8 +369,8 @@ PES17_NATIVE(jboolean, nativeInit)(JNIEnv* env, jobject, jstring filesDir, jstri
     return JNI_TRUE;
 }
 
-// A setting from the app, as one of the runtime's PES17_* switches. Set before
-// the run starts; nothing reads them again afterwards.
+// A setting from the app, as one of the runtime's PES17_* switches. Most are
+// set before the run starts; the live ones are sent again from the panel.
 PES17_NATIVE(void, nativeKeyboardResult)(JNIEnv* env, jobject, jboolean ok, jstring text)
 {
     std::function<void(bool, const std::string&)> done;
@@ -389,6 +389,10 @@ PES17_NATIVE(void, nativeSetOption)(JNIEnv* env, jobject, jstring key, jstring v
     if (name.empty()) return;
     if (text.empty()) unsetenv(name.c_str());
     else setenv(name.c_str(), text.c_str(), 1);
+    // The panel sends live settings through here mid-match too: the
+    // registry is what their consumers read per frame (env.h). A switch
+    // with no live consumer only remembers the value.
+    env::SetLive(name.c_str(), text.c_str());
 
     // The app sends its settings one call at a time -- forty of them in a
     // row before the first frame, half of them cache paths -- so each line

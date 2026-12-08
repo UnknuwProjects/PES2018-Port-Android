@@ -356,7 +356,8 @@ namespace
 
 bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
 {
-    static const bool asked = env::Flag("PES17_FRAMEGEN");
+    static env::LiveValue& askedValue = env::Live("PES17_FRAMEGEN");
+    const bool asked = env::LiveFlag(askedValue);
     if (!asked || (g.tried && !g.ready)) return false;
 #ifdef PES17_ANDROID
     // `files/framegen_off`: live, looked at twice a second, for A/B runs.
@@ -375,14 +376,14 @@ bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
 
 bool vk::framegen::WantsBall()
 {
-    static const bool asked = env::Flag("PES17_FRAMEGEN");
-    return asked;
+    static env::LiveValue& askedValue = env::Live("PES17_FRAMEGEN");
+    return env::LiveFlag(askedValue);
 }
 
 bool vk::framegen::Lite()
 {
-    static const bool asked = env::Flag("PES17_TESTING_FRAMEGEN_LITE");
-    return asked;
+    static env::LiveValue& askedValue = env::Live("PES17_TESTING_FRAMEGEN_LITE");
+    return env::LiveFlag(askedValue);
 }
 
 void vk::framegen::NoteBall(uint64_t serial, bool seen, float x, float y, float radius)

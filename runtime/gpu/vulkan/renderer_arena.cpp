@@ -3,6 +3,7 @@
 #include "renderer_state.h"
 #include "../memory_watch.h"
 #include "../../guest.h"
+#include "../../env.h"
 #include "../../kernel/physical.h"
 
 #include <algorithm>
@@ -64,8 +65,16 @@ namespace vk::renderer::detail
         // first. Off, every window is the full 256 vec4, as before.
         bool ConstTrimOn()
         {
-            static const bool on = env::Flag("PES17_TESTING_CONST_TRIM");
-            return on;
+            // Live (the pause panel's Testing tab). WriteConstants loads
+            // it once per draw and passes the answer down, so the two
+            // windows, the scaled-model copy and the fetch block of one
+            // draw cannot disagree if the panel flips it mid-draw; the
+            // next draw takes the new value whole. Either answer is
+            // safe to switch between: the window caches key on the stamp
+            // over the vec4 actually copied, and the fetch block's bytes
+            // are the same assembled either way.
+            static env::LiveValue& on = env::Live("PES17_TESTING_CONST_TRIM");
+            return env::LiveFlag(on);
         }
 
         // The window copies the trim saves, counted for the 600-frame line.
@@ -134,13 +143,12 @@ namespace vk::renderer::detail
     // full window, so the descriptor's range never leaves it; the tail
     // holds whatever the arena held, unread by a program that names less.
     uint32_t WriteConstantWindow(const gpu::RegisterFile& r, uint32_t windowRegister,
-                                 uint32_t slot, uint32_t needed)
+                                 uint32_t slot, uint32_t needed, bool trim)
     {
         const gpu::ConstantWindow window{ r[windowRegister] };
         const uint32_t base = std::min(window.Base(), 256u);
         const uint32_t first = gpu::kConstantBaseAlu + base * 4;
         constexpr uint32_t kWindowCount = 256;
-        const bool trim = ConstTrimOn();
         // One vec4 at least, so a program reading no constants still gets an
         // offset inside the arena rather than its end.
         const uint32_t count = trim ? std::clamp(needed, 1u, kWindowCount) : kWindowCount;
@@ -248,8 +256,10 @@ namespace vk::renderer::detail
         MaybeLogArenaCounters();
         const uint32_t vertexNeeded = ConstantsNeeded(program);
         const uint32_t pixelNeeded = ConstantsNeeded(pixelProgram);
+        // One live load for the whole draw (see ConstTrimOn).
+        const bool trim = ConstTrimOn();
 
-        out.vertexFloats = WriteConstantWindow(r, gpu::SQ_VS_CONST, 0, vertexNeeded);
+        out.vertexFloats = WriteConstantWindow(r, gpu::SQ_VS_CONST, 0, vertexNeeded, trim);
         if (out.vertexFloats == UINT32_MAX) return out;
         if (modelScale != 1.0f)
         {
@@ -257,7 +267,7 @@ namespace vk::renderer::detail
             // rotation part scaled grows the model about its own centre. The shared
             // window is cached for other draws, so the scaled one is a copy. Under
             // the trim the copy is only what the window copy holds.
-            const uint32_t copied = ConstTrimOn()
+            const uint32_t copied = trim
                                         ? std::clamp(vertexNeeded, 1u, 256u)
                                         : bindings::kFloatConstants;
             const uint32_t bytes = copied * 16;
@@ -270,7 +280,7 @@ namespace vk::renderer::detail
                 for (uint32_t k = 0; k < 3; k++) rows[row * 4 + k] *= modelScale;
             out.vertexFloats = at;
         }
-        out.pixelFloats = WriteConstantWindow(r, gpu::SQ_PS_CONST, 1, pixelNeeded);
+        out.pixelFloats = WriteConstantWindow(r, gpu::SQ_PS_CONST, 1, pixelNeeded, trim);
         if (out.pixelFloats == UINT32_MAX) return out;
         if (g.drawRecord)
             NoteConstantWindows(r, vertexNeeded, pixelNeeded);
@@ -308,7 +318,6 @@ namespace vk::renderer::detail
         // two padding dwords -- the only part the loop below does not write
         // -- are zeroed in the loop, so the assembled bytes are the same.
         alignas(64) uint32_t fetch[96 * 4];
-        const bool trim = ConstTrimOn();
         if (!trim) std::memset(fetch, 0, sizeof fetch);
         for (uint32_t group = 0; group < 32; group++)
         {

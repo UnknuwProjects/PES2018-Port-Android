@@ -126,8 +126,78 @@ namespace
     // freeing one each time. Off, all of it is as before.
     bool UploadTrimOn()
     {
-        static const bool on = env::Flag("PES17_TESTING_UPLOAD_TRIM");
-        return on;
+        // Live (the pause panel's Testing tab), loaded per upload. Each
+        // read chooses between two ways of doing the same upload (stack
+        // regions or a vector, the shared staging buffer or a local
+        // one, batched descriptor arrays or heap ones), so a flip
+        // landing between two reads of one upload is still one correct
+        // upload; the next upload takes the new answer throughout.
+        static env::LiveValue& on = env::Live("PES17_TESTING_UPLOAD_TRIM");
+        return env::LiveFlag(on);
+    }
+
+    // The texture budget, live (Settings > Graphics, via the pause
+    // panel): PES17_TEXTURE_BUDGET_MB is checked once a frame in
+    // NewFrame, beside the sweep that evicts down to it, and a change
+    // goes through SetBudget -- the same door onTrimMemory uses, floor
+    // and decode-scratch release included. Unset is auto: it restores
+    // the budget captured at the first Initialise (the value the run
+    // booted with, perf's device-sized default or the player's own
+    // boot choice). An explicit 0 reads as auto too, as it does at
+    // boot, where a zero budget falls back to the default.
+    //
+    // What this does not coordinate: perf.cpp's g_fullTextureBudget,
+    // captured at the first onTrimMemory and never updated. A trim or
+    // a resume after a live change still SetBudgets from that stale
+    // full value (a quarter / a half / the whole of it), overwriting
+    // the player's live choice until they change it again; the check
+    // below only fires on a change, so it does not fight back. Fixing
+    // that means perf.cpp learning the live value, which is outside
+    // this file.
+    uint64_t g_bootTextureBudget = 0;
+    int g_budgetStateSeen = -1;      // -1: nothing seen yet
+    double g_budgetMBSeen = 0.0;
+
+    void NoteBootTextureBudget(uint64_t bytes)
+    {
+        if (g_bootTextureBudget)
+        {
+            // A re-initialise after Shutdown reset g.budget from the
+            // environment; forget what was seen so the next NewFrame
+            // re-applies the live value over it, whatever it now is.
+            g_budgetStateSeen = -1;
+            return;
+        }
+        g_bootTextureBudget = bytes;
+        // Seed the seen pair from the live entry (itself seeded from
+        // the environment), so the boot value is not re-applied -- and
+        // re-logged -- on the first frame.
+        env::LiveValue& live = env::Live("PES17_TEXTURE_BUDGET_MB");
+        g_budgetStateSeen = live.state.load(std::memory_order_relaxed);
+        g_budgetMBSeen = g_budgetStateSeen == 0
+            ? 0.0 : live.real.load(std::memory_order_relaxed);
+    }
+
+    void ApplyLiveTextureBudget()
+    {
+        if (!g_bootTextureBudget) return;
+        static env::LiveValue& live = env::Live("PES17_TEXTURE_BUDGET_MB");
+        const int state = live.state.load(std::memory_order_relaxed);
+        // Normalised, so the unset pair is stable however the two
+        // atomic stores of a SetLive interleave with these loads; an
+        // explicit value caught mid-store simply differs again next
+        // frame and is applied then.
+        const double mb = state == 0 ? 0.0 : live.real.load(std::memory_order_relaxed);
+        if (state == g_budgetStateSeen && mb == g_budgetMBSeen) return;
+        g_budgetStateSeen = state;
+        g_budgetMBSeen = mb;
+        const uint64_t bytes = (state == 0 || mb <= 0.0)
+            ? g_bootTextureBudget
+            : (std::min<uint64_t>(uint64_t(mb), 16384) << 20);
+        vk::textures::SetBudget(bytes);
+        LOGI("textures: budget %llu MB (live setting%s)",
+             (unsigned long long)(vk::textures::Budget() >> 20),
+             state == 0 || mb <= 0.0 ? ", auto: the boot default" : "");
     }
 
     // Counted for the 600-frame line in NewFrame: the bindless last-draw
@@ -1355,6 +1425,9 @@ bool vk::textures::Initialise()
         g.budget = std::clamp<uint64_t>(deviceLocal / 2, 256ull << 20, 2048ull << 20);
 #endif
     }
+    // The boot budget, for the live setting's auto to restore
+    // (ApplyLiveTextureBudget, checked in NewFrame).
+    NoteBootTextureBudget(g.budget.load(std::memory_order_relaxed));
 
     VkCommandPoolCreateInfo pool{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
     pool.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
@@ -2201,6 +2274,9 @@ void vk::textures::NewFrame()
         lastBindlessFallbacks = g.bindlessFallbacks;
         lastTex = g_texCounters;
     }
+    // A live budget change lands before the sweep, so a lowered budget
+    // starts evicting in this frame's pass rather than the next.
+    ApplyLiveTextureBudget();
     if (g.frame % kSweepFrames == 0)
     {
         SweepSets();

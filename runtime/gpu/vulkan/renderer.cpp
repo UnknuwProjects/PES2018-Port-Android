@@ -103,6 +103,9 @@ static void RollbackInitialise()
         vkDestroyQueryPool(g.device, g.guestQueries, nullptr);
         g.guestQueries = VK_NULL_HANDLE;
     }
+    for (auto& timing : g.passTiming)
+        if (timing.pool) { vkDestroyQueryPool(g.device, timing.pool, nullptr); timing.pool = VK_NULL_HANDLE; }
+    g.timingOn = false;
     if (g.setupCommands)
     {
         vkDestroyCommandPool(g.device, g.setupCommands, nullptr);
@@ -236,7 +239,7 @@ bool vk::renderer::Initialise()
             LOGI("renderer: drawing at %ux the title's sizes, a %ux%u frame", g.scale,
                  g.presentWidth, g.presentHeight);
         // PES17_BALL_SCALE: the ball model drawn this many times larger (1 = off).
-        double ballAsked = env::Real("PES17_BALL_SCALE", 1.0);
+        double ballAsked = env::LiveReal("PES17_BALL_SCALE", 1.0);
 #ifdef PES17_ANDROID
         // files/ball_scale overrides it, for debugging (a huge ball shows whether the draw is the right one).
         if (FILE* f = std::fopen((android::GetPaths().external + "/ball_scale").c_str(), "r"))
@@ -253,7 +256,7 @@ bool vk::renderer::Initialise()
         g.sceneScale = 1.0f;
         if (g.scale == 1)
         {
-            double asked = env::Real("PES17_SCENE_SCALE", 1.0);
+            double asked = env::LiveReal("PES17_SCENE_SCALE", 1.0);
 #ifdef PES17_ANDROID
             // files/scene_scale overrides it, for measuring.
             if (FILE* f = std::fopen((android::GetPaths().external + "/scene_scale").c_str(), "r"))
@@ -276,18 +279,18 @@ bool vk::renderer::Initialise()
             // timestamps and the same bounds; on, it replaces the load rule (dynamic_scale.h),
             // and the heat rule keeps its ceiling either way. The rate held to is frame
             // generation's 30 when that is on, else the FPS limit, else the console's 60.
-            const bool both = env::Flag("PES17_DYNAMIC_SCALE");
-            g.heatScale = both || env::Flag("PES17_HEAT_SCALE");
-            g.loadScale = both || env::Flag("PES17_LOAD_SCALE");
-            g.dynResQuality = env::Flag("PES17_TESTING_DYNRES_QUALITY");
-            g.gpuDynResWanted = env::Flag("PES17_TESTING_GPU_DYNRES");
+            const bool both = env::LiveFlag("PES17_DYNAMIC_SCALE");
+            g.heatScale = both || env::LiveFlag("PES17_HEAT_SCALE");
+            g.loadScale = both || env::LiveFlag("PES17_LOAD_SCALE");
+            g.dynResQuality = env::LiveFlag("PES17_TESTING_DYNRES_QUALITY");
+            g.gpuDynResWanted = env::LiveFlag("PES17_TESTING_GPU_DYNRES");
             g.gpuDynRes = g.gpuDynResWanted;
             g.gpuDynResFailedLogged = false;
             g.dynamicScale = g.heatScale || g.loadScale || g.gpuDynRes;
             {
                 const uint32_t limit = frame_rate::Limit();
                 uint32_t target = limit ? std::min(limit, 240u) : 60u;
-                if (env::Flag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+                if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
                 g.gpuDynResTargetFps = target;
                 g.gpuDynResCeiling = uint32_t(std::lround(g.sceneScale * 16.0f));
                 // Quality-first raises the floor toward the player's scale
@@ -320,12 +323,13 @@ bool vk::renderer::Initialise()
             // The scene scale is only read at internal scale 1, so every rule
             // that moves it is inert here; the switch is still stated for the
             // boot line below.
-            g.gpuDynResWanted = env::Flag("PES17_TESTING_GPU_DYNRES");
-            g.dynResQuality = env::Flag("PES17_TESTING_DYNRES_QUALITY");
+            g.gpuDynResWanted = env::LiveFlag("PES17_TESTING_GPU_DYNRES");
+            g.dynResQuality = env::LiveFlag("PES17_TESTING_DYNRES_QUALITY");
             g.gpuDynRes = false;
+            g.heatScale = g.loadScale = g.dynamicScale = false;
             const uint32_t limit = frame_rate::Limit();
             uint32_t target = limit ? std::min(limit, 240u) : 60u;
-            if (env::Flag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+            if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
             g.gpuDynResTargetFps = target;
             g.gpuDynResCeiling = 16;
             g.gpuDynResFloor = g.dynResQuality
@@ -411,17 +415,25 @@ bool vk::renderer::Initialise()
         g.timingReport = wanted;
         // The load rule and the GPU-ms rule read the passes' times, so they need them taken.
         if (g.loadScale || g.gpuDynRes) wanted = true;
-        if (wanted && props.limits.timestampComputeAndGraphics)
+        // The pools are made whenever the device can timestamp, wanted or
+        // not: they are 256 timestamps a slot, and having them is what lets
+        // the load and GPU-ms rules be switched on live from the panel
+        // (renderer_frame.cpp). Recording into them -- the per-pass stamps
+        // and the readback -- stays gated on timingOn, so an idle pool
+        // costs nothing a frame.
+        bool poolsMade = false;
+        if (props.limits.timestampComputeAndGraphics)
         {
             VkQueryPoolCreateInfo timestamps{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
             timestamps.queryType = VK_QUERY_TYPE_TIMESTAMP;
             timestamps.queryCount = 2 * State::kTimedPasses;
-            g.timingOn = true;
+            poolsMade = true;
             for (uint32_t i = 0; i < requestedSlots; i++)
                 if (vkCreateQueryPool(g.device, &timestamps, nullptr, &g.passTiming[i].pool) != VK_SUCCESS)
-                    { g.passTiming[i].pool = VK_NULL_HANDLE; g.timingOn = false; }
-            if (g.timingReport) LOGW("renderer: GPU timing of the render passes is on (%.2f ns a tick)", g.timestampPeriod);
+                    { g.passTiming[i].pool = VK_NULL_HANDLE; poolsMade = false; }
+            if (g.timingReport && poolsMade) LOGW("renderer: GPU timing of the render passes is on (%.2f ns a tick)", g.timestampPeriod);
         }
+        g.timingOn = wanted && poolsMade;
         if ((g.loadScale || g.gpuDynRes) && !g.timingOn)
         {
             // No timestamps, no steering: the scale stays where the player put

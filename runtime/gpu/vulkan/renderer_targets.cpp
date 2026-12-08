@@ -3,6 +3,7 @@
 #include "renderer_state.h"
 #include "upscaler.h"
 #include "../../log.h"
+#include "../../env.h"
 
 #include <algorithm>
 #include <atomic>
@@ -535,9 +536,14 @@ namespace vk::renderer::detail
         return &stored;
     }
 
-    void ApplySceneScale()
+    // `force` is the player's own move (renderer_frame.cpp's live settings):
+    // a scene scale they just chose, or the ceiling restored when every rule
+    // went off, applies even with no rule steering. Above internal scale 1
+    // the scene scale is inert either way (SceneScaleFor), so nothing moves.
+    void ApplySceneScale(bool force)
     {
-        if (!g.dynamicScale) return;
+        if (g.scale != 1) return;
+        if (!g.dynamicScale && !force) return;
         const float wanted = float(g.dynScale.Current()) / 16.0f;
         // The GPU-ms rule's steps are logged with the numbers that caused them,
         // at most one line every few seconds: a step inside that window is
@@ -597,6 +603,8 @@ namespace vk::renderer::detail
         LOGI("renderer: the scene scale is now %.4g of 1280x720 (%ux%u), was %.4g (heat status %d)", wanted,
              HostOf(1280, wanted), HostOf(720, wanted), was, g.thermalStatus.load(std::memory_order_relaxed));
     }
+
+    void ApplySceneScale() { ApplySceneScale(false); }
 
     VkRenderPass GetRenderPass(VkFormat colourFormat, VkFormat depthFormat, VkSampleCountFlagBits samples)
     {
@@ -817,9 +825,15 @@ namespace vk::renderer::detail
         g.timedPass = timed;
         // Lean barriers (Testing tab, off by default): with nothing recorded
         // since the last pass ended, its barrier already ordered everything
-        // this one would (pass_trim.h), so it is left out.
+        // this one would (pass_trim.h), so it is left out. Live (the pause
+        // panel): loaded per pass, so a flip lands on the next pass begun;
+        // g.leanBarriers keeps the boot value for the boot log. Turning it
+        // on mid-frame is sound -- the covered-generation test still has
+        // to hold before any barrier is skipped -- and turning it off
+        // simply resumes keeping every barrier.
+        static env::LiveValue& leanBarriers = env::Live("PES17_TESTING_LEAN_BARRIERS");
         const bool skipBarrier = vk::passtrim::SkipBeginBarrier(
-            g.leanBarriers, g.barrierCovered, g.recordGeneration);
+            env::LiveFlag(leanBarriers), g.barrierCovered, g.recordGeneration);
         if (skipBarrier) g.beginBarriersSkipped++;
         else g.beginBarriersKept++;
         Record([=](VkCommandBuffer command) {

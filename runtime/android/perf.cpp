@@ -147,6 +147,20 @@ namespace
 
     uint64_t g_fullTextureBudget = 0;
 
+    // The budget a trim gives back to. The panel can change the texture
+    // budget live, so an explicit live value is the full budget now --
+    // restoring the boot capture over it would silently undo the player.
+    uint64_t FullTextureBudget()
+    {
+        if (env::LiveState("PES17_TEXTURE_BUDGET_MB") == 2)
+        {
+            const double mb = env::LiveReal("PES17_TEXTURE_BUDGET_MB", 0.0);
+            if (mb > 0.0)
+                g_fullTextureBudget = uint64_t(std::min(mb, 16384.0)) << 20;
+        }
+        return g_fullTextureBudget;
+    }
+
     // ---- the performance hint session (APerformanceHint, API 33 in the NDK; looked up
     // by name so a phone with Android 8 to 12 loads this library all the same) ----------
     struct Hint
@@ -462,11 +476,12 @@ void android::perf::ApplyMemoryDefaults()
 // permanent and every texture is uploaded again on every draw.
 void android::perf::RestoreMemory()
 {
-    if (!g_fullTextureBudget) return;
-    if (vk::textures::Budget() >= g_fullTextureBudget) return;
-    vk::textures::SetBudget(g_fullTextureBudget);
+    const uint64_t full = FullTextureBudget();
+    if (!full) return;
+    if (vk::textures::Budget() >= full) return;
+    vk::textures::SetBudget(full);
     LOGI("perf: the texture budget is back to %llu MB",
-         (unsigned long long)(g_fullTextureBudget >> 20));
+         (unsigned long long)(full >> 20));
 }
 
 void android::perf::TrimMemory(int level)
@@ -495,17 +510,17 @@ void android::perf::TrimMemory(int level)
         // The system is about to start killing processes. A quarter of the
         // budget is enough for what is on screen; the rest is uploaded again
         // when it is next drawn.
-        if (g_fullTextureBudget) vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 4, 64ull << 20));
+        if (FullTextureBudget()) vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 4, 64ull << 20));
         LOGW("perf: the system asked for memory back (level %d); the texture budget is now %llu MB",
              level, (unsigned long long)(vk::textures::Budget() >> 20));
     }
     else if (level >= 10)
     {
-        if (g_fullTextureBudget) vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 2, 96ull << 20));
+        if (FullTextureBudget()) vk::textures::SetBudget(std::max<uint64_t>(g_fullTextureBudget / 2, 96ull << 20));
         LOGI("perf: memory is short (level %d); the texture budget is now %llu MB", level,
              (unsigned long long)(vk::textures::Budget() >> 20));
     }
-    else if (g_fullTextureBudget)
+    else if (FullTextureBudget())
     {
         vk::textures::SetBudget(g_fullTextureBudget);
     }

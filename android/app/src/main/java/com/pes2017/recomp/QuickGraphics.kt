@@ -4,18 +4,19 @@ import android.app.Activity
 import android.content.Intent
 
 /**
- * The staged picture and performance values, and the road they travel.
+ * The picture and performance values, and the two roads they travel.
  *
- * The renderer reads these settings once as a run starts, so changing them
- * mid-match means a new run. The pause panel edits a [Values] in memory;
- * "Apply & restart" hands it to the launcher in an intent, and the launcher
- * — the one process that writes the settings — stores it ([takeRelaunch])
- * and starts the match again. Nothing here writes [Prefs] in the game
- * process, so the two processes' copies of the settings cannot drift.
- *
- * The language rides the same road: it is the app's one global choice, and
- * the run is where a player may want to change it, but it is still only
- * ever stored by the launcher.
+ * Most settings act at once: the panel previews them in the running match
+ * (GameActivity sends them through the runtime's live switches) and the
+ * footer's Save stores them. The rest are read once as a run starts —
+ * internal resolution, MSAA, the bindless table, the deep queue, the
+ * camera aspect, affinity, the sampler, prewarm, low memory, the perf
+ * hint, the surface scale and the language — so they stay staged behind
+ * "Apply & restart", which hands the whole [Values] to the launcher in an
+ * intent; the launcher stores it ([takeRelaunch]) and starts the match
+ * again. [Values.liveSameAs] and [Values.restartSameAs] keep the two
+ * apart, so a live change never asks for a restart and a restart change
+ * is never silently saved as if it had applied.
  */
 object QuickGraphics {
 
@@ -139,6 +140,71 @@ object QuickGraphics {
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
                 testingUploadTrim == prefs.testingUploadTrim
+
+        /** True while every live setting is exactly what is already stored. */
+        fun liveSameAs(prefs: Prefs): Boolean =
+            scene == prefs.sceneScalePercent && fsr == prefs.fsr &&
+                fsrSharpness == prefs.fsrSharpness && fps == prefs.fpsLimit &&
+                heat == prefs.heatScale && loadScale == prefs.loadScale &&
+                crowd == prefs.crowd && frameGeneration == prefs.frameGeneration &&
+                fillScreen == prefs.fillScreen && textureBudgetMB == prefs.textureBudgetMB &&
+                ballScale == prefs.ballScalePercent && force60Fps == prefs.force60Fps &&
+                testingCrowdReduced == prefs.testingCrowdReduced &&
+                testingGpuDynRes == prefs.testingGpuDynRes &&
+                testingDisplayPacing == prefs.testingDisplayPacing &&
+                testingHudFit == prefs.testingHudFit &&
+                testingLeanBarriers == prefs.testingLeanBarriers &&
+                testingDynResQuality == prefs.testingDynResQuality &&
+                testingAdaptiveSharpen == prefs.testingAdaptiveSharpen &&
+                testingFramegenLite == prefs.testingFramegenLite &&
+                testingAmbientCull == prefs.testingAmbientCull &&
+                testingConstTrim == prefs.testingConstTrim &&
+                testingUploadTrim == prefs.testingUploadTrim
+
+        /** True while every restart-only setting is exactly what is stored. */
+        fun restartSameAs(prefs: Prefs): Boolean =
+            scale == prefs.renderScale && msaa == prefs.multisampling &&
+                lowMemory == prefs.lowMemory && widescreen == prefs.widescreen &&
+                perfHint == prefs.perfHint && prewarm == prefs.prewarmAllShaders &&
+                language == prefs.appLanguage.stored &&
+                testingCpuAffinity == prefs.testingCpuAffinity &&
+                testingBindless == prefs.testingBindless &&
+                testingGuestCpu == prefs.testingGuestCpu &&
+                testingDeepQueue == prefs.testingDeepQueue &&
+                resolutionScale == prefs.resolutionScale
+
+        /**
+         * Store the live settings (the panel's Save). The preset name is
+         * stored only when nothing restart-only is waiting: until then the
+         * stored name still describes the stored restart settings, and the
+         * panel's staged name takes over through the restart road.
+         */
+        fun storeLive(prefs: Prefs) {
+            prefs.sceneScalePercent = scene
+            prefs.fsr = fsr
+            prefs.fsrSharpness = fsrSharpness
+            prefs.fpsLimit = fps
+            prefs.heatScale = heat
+            prefs.loadScale = loadScale
+            prefs.crowd = crowd
+            prefs.frameGeneration = frameGeneration
+            prefs.fillScreen = fillScreen
+            prefs.textureBudgetMB = textureBudgetMB
+            prefs.ballScalePercent = ballScale
+            prefs.force60Fps = force60Fps
+            prefs.testingCrowdReduced = testingCrowdReduced
+            prefs.testingGpuDynRes = testingGpuDynRes
+            prefs.testingDisplayPacing = testingDisplayPacing
+            prefs.testingHudFit = testingHudFit
+            prefs.testingLeanBarriers = testingLeanBarriers
+            prefs.testingDynResQuality = testingDynResQuality
+            prefs.testingAdaptiveSharpen = testingAdaptiveSharpen
+            prefs.testingFramegenLite = testingFramegenLite
+            prefs.testingAmbientCull = testingAmbientCull
+            prefs.testingConstTrim = testingConstTrim
+            prefs.testingUploadTrim = testingUploadTrim
+            if (restartSameAs(prefs)) prefs.preset = preset
+        }
 
         companion object {
             fun from(prefs: Prefs) = Values(

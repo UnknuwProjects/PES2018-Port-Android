@@ -2,6 +2,7 @@
 // and the title's occlusion queries, which live and die with the render passes.
 #include "renderer_state.h"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <vector>
 #include "capture.h"
@@ -13,6 +14,7 @@
 #include "../../report.h"
 #include "../../telemetry.h"
 #include "../../match_state.h"
+#include "../../frame_rate.h"
 #ifdef PES17_ANDROID
 #include "../../android/android.h"
 #endif
@@ -428,6 +430,163 @@ namespace vk::renderer::detail
 
     uint64_t CompletedSerial() { return g.completedSerial; }
 
+    void ApplySceneScale(bool force);   // renderer_targets.cpp
+
+    // The pause panel's live scene settings, consumed at the frame boundary
+    // (FinishFrame, before ApplySceneScale): the scene scale the player
+    // chose, the heat/load/GPU-ms rules and quality-first, the dynres budget's
+    // target rate (the FPS limit and frame generation move it), and the ball
+    // scale. Returns true when the scene configuration changed, so the caller
+    // applies the scale even on a frame that drew no world and even with
+    // every rule off -- the player's own move is not gated on either.
+    //
+    // The first call only seeds what counts as applied: Initialise already
+    // applied the boot values, and a files/scene_scale or files/ball_scale
+    // override standing over them is left alone until the panel actually
+    // moves the switch.
+    bool ConsumeLiveSettings()
+    {
+        static env::LiveValue& sceneValue = env::Live("PES17_SCENE_SCALE");
+        static env::LiveValue& ballValue = env::Live("PES17_BALL_SCALE");
+        static env::LiveValue& dynamicValue = env::Live("PES17_DYNAMIC_SCALE");
+        static env::LiveValue& heatValue = env::Live("PES17_HEAT_SCALE");
+        static env::LiveValue& loadValue = env::Live("PES17_LOAD_SCALE");
+        static env::LiveValue& gpuValue = env::Live("PES17_TESTING_GPU_DYNRES");
+        static env::LiveValue& qualityValue = env::Live("PES17_TESTING_DYNRES_QUALITY");
+        static env::LiveValue& framegenValue = env::Live("PES17_FRAMEGEN");
+
+        struct Applied
+        {
+            bool seeded = false;
+            int scene16 = 16;
+            bool heat = false, load = false, gpu = false, quality = false;
+            uint32_t targetFps = 60;
+            float ball = 1.0f;
+        };
+        static Applied applied;
+
+        const int scene16 = int(std::lround(
+            std::clamp(env::LiveReal(sceneValue, 1.0), 0.5, 1.0) * 16.0));
+        const bool both = env::LiveFlag(dynamicValue);
+        const bool heat = both || env::LiveFlag(heatValue);
+        const bool load = both || env::LiveFlag(loadValue);
+        const bool gpuWanted = env::LiveFlag(gpuValue);
+        const bool quality = env::LiveFlag(qualityValue);
+        const uint32_t limit = frame_rate::Limit();
+        uint32_t targetFps = limit ? std::min(limit, 240u) : 60u;
+        if (env::LiveFlag(framegenValue)) targetFps = std::min(targetFps, 30u);
+        const float ball = float(std::clamp(env::LiveReal(ballValue, 1.0), 1.0, 10.0));
+
+        if (!applied.seeded)
+        {
+            applied = { true, scene16, heat, load, gpuWanted, quality, targetFps, ball };
+            return false;
+        }
+
+        if (ball != applied.ball)
+        {
+            applied.ball = ball;
+            g.ballScale = ball;
+            LOGI("renderer: the ball is drawn %.2gx larger (live)", g.ballScale);
+        }
+
+        if (scene16 == applied.scene16 && heat == applied.heat && load == applied.load &&
+            gpuWanted == applied.gpu && quality == applied.quality &&
+            targetFps == applied.targetFps)
+            return false;
+        const bool explicitScene = scene16 != applied.scene16;
+        applied.scene16 = scene16;
+        applied.heat = heat;
+        applied.load = load;
+        applied.gpu = gpuWanted;
+        applied.quality = quality;
+        applied.targetFps = targetFps;
+
+        if (g.scale != 1)
+        {
+            // Above internal scale 1 the scene scale is never read
+            // (SceneScaleFor), so the whole configuration is inert until a
+            // restart at scale 1; only the stated switches are kept current.
+            g.gpuDynResWanted = gpuWanted;
+            g.dynResQuality = quality;
+            g.gpuDynResTargetFps = targetFps;
+            LOGI("renderer: live scene settings noted, inert above internal scale 1 "
+                 "(scene %d/16, heat %d, load %d, GPU dynamic resolution %d, quality-first %d)",
+                 scene16, heat ? 1 : 0, load ? 1 : 0, gpuWanted ? 1 : 0, quality ? 1 : 0);
+            return false;
+        }
+
+        // The load and GPU-ms rules steer by the pass timestamps; the pools
+        // were made at Initialise whenever the device supports them, so this
+        // only fails on a device that cannot timestamp at all.
+        bool timingAvailable = true;
+        for (uint32_t i = 0; i < g.frameSlots; i++)
+            if (!g.passTiming[i].pool) timingAvailable = false;
+        const bool loadOn = load && timingAvailable;
+        const bool gpuOn = gpuWanted && timingAvailable;
+        if ((load || gpuWanted) && !timingAvailable)
+            LOGW("renderer: the device cannot timestamp render passes, so the scene scale "
+                 "cannot follow the GPU time (live switch noted)");
+
+        const int floor = quality
+            ? vk::dynscale::Controller::QualityFloor(scene16) : 8;
+        const double budget = 1000.0 / double(targetFps) * 0.78;
+        const bool wasDynamic = g.dynamicScale;
+        const bool nowDynamic = heat || loadOn || gpuOn;
+
+        if (!wasDynamic && nowDynamic)
+        {
+            // Enabling from all-off is the one Configure: a fresh average and
+            // learned floor. The standing scale is kept, though -- enabling a
+            // rule is not itself a move of the picture.
+            const int standing = int(std::lround(g.sceneScale * 16.0f));
+            g.dynScale.Configure(scene16, floor, budget);
+            g.dynScale.SetCurrent(explicitScene ? scene16 : standing);
+            g.gpuDynResFailedLogged = false;
+        }
+        else
+        {
+            // Every other change preserves the controller's state: bounds and
+            // budget move under it, and only the player's own scene change
+            // (or every rule going off, below) moves the standing scale.
+            g.dynScale.SetFloor(floor);
+            g.dynScale.SetCeiling(scene16);
+            g.dynScale.SetBudget(budget);
+            if (explicitScene) g.dynScale.SetCurrent(scene16);
+        }
+        if (!nowDynamic) g.dynScale.SetCurrent(scene16);   // the ceiling, restored
+        g.dynScale.SetRules(heat, loadOn);
+        g.dynScale.SetGpuMs(gpuOn);
+        g.dynScale.SetQualityFirst(quality);
+        g.dynScale.SetThermal(g.thermalStatus.load(std::memory_order_relaxed));
+
+        g.heatScale = heat;
+        g.loadScale = loadOn;
+        g.gpuDynRes = gpuOn;
+        g.gpuDynResWanted = gpuWanted;
+        g.dynResQuality = quality;
+        g.gpuDynResCeiling = uint32_t(scene16);
+        g.gpuDynResFloor = uint32_t(floor);
+        g.gpuDynResTargetFps = targetFps;
+        g.dynamicScale = nowDynamic;
+
+        // Recording the pass timestamps follows the rules that read them.
+        // Counts are cleared either way: results stamped under the old
+        // setting must not be collected as the new one's first samples.
+        const bool wantTiming = g.timingReport || loadOn || gpuOn;
+        if (wantTiming != g.timingOn)
+        {
+            g.timingOn = wantTiming && timingAvailable;
+            for (auto& timing : g.passTiming) timing.count = 0;
+        }
+
+        LOGI("renderer: live scene settings: scene %d/16, heat %d, load %d, GPU dynamic "
+             "resolution %d, quality-first %d, floor %d/16, target %u fps, passes under %.1f ms",
+             scene16, heat ? 1 : 0, loadOn ? 1 : 0, gpuOn ? 1 : 0, quality ? 1 : 0,
+             floor, targetFps, budget);
+        return true;
+    }
+
     // The frame's image is complete in `present`: submit it, move the frame
     // counters on, look at it if asked to, and hand it to the window.
     void FinishFrame(VkImage present)
@@ -471,14 +630,19 @@ namespace vk::renderer::detail
                 worldDrawn = true;
             target.colourDrawsThisFrame = 0;
         }
+        // The panel's live scene settings land here, at the frame boundary.
+        const bool liveChanged = ConsumeLiveSettings();
         // The scale moves after a frame that drew the world, so the next one draws it again into
-        // the surfaces made at the new size rather than showing them empty.
+        // the surfaces made at the new size rather than showing them empty. A
+        // live change is the exception: the player's own move applies on this
+        // frame whether or not the world was drawn, and whether or not any
+        // rule is left steering.
         if (g.heatScale)
         {
             g.dynScale.SetThermal(g.thermalStatus.load(std::memory_order_relaxed));
             g.dynScale.Frame();
         }
-        if (worldDrawn) ApplySceneScale();
+        if (worldDrawn || liveChanged) ApplySceneScale(liveChanged);
         pacing::Note(pacing::kFrame, worldDrawn ? 1 : 0);
         // The CSV's per-frame half. The draws are the difference of the renderer's
         // running count: g_frameDraw is cleared at the start of the swap this ends,

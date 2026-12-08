@@ -1,15 +1,15 @@
 #include "upscaler.h"
+#include "../../env.h"
 
 #ifndef PES17_HAVE_VULKAN
 bool vk::upscale::Enabled()
 {
     // Off unless asked for: the two passes cost about 5 fps (2.3 ms a frame) on the Snapdragon 865 once it
     // has throttled, for a picture only a little sharper than the blit at the window's 1.25x scale.
-    // PES17_UPSCALER=fsr, or `touch files/upscaler_on`, turns it on.
-    static const bool wanted = [] {
-        const char* mode = std::getenv("PES17_UPSCALER");
-        return mode && std::strcmp(mode, "fsr") == 0;
-    }();
+    // PES17_UPSCALER=fsr, or `touch files/upscaler_on`, turns it on. The
+    // switch is live (env::Live): the panel sends "fsr" or unsets it.
+    static env::LiveValue& wantedValue = env::Live("PES17_UPSCALER");
+    const bool wanted = env::LiveFlag(wantedValue);
     if (g.tried && !g.ready) return false;
 #ifdef PES17_ANDROID
     // `files/upscaler_on` / `files/upscaler_off`: live, looked at twice a second.
@@ -101,8 +101,8 @@ namespace
         Slot slots[kSlots];
         uint32_t width = 0, height = 0;                  // the size the slots' images were made for
         std::map<VkImage, VkImageView> sourceViews;      // the renderer's present images, viewed once
-        float sharpness = 1.0f;
-        float userStops = 0.2f;                          // PES17_FSR_SHARPNESS, before any adapting
+        // PES17_FSR_SHARPNESS is not cached here: it is live, and Destroy
+        // resets this state, so Record reads it from the registry each frame.
         float loggedStops = -1.0f;                       // the last adaptive stop count logged
         bool loggedSkip = false;                         // the near-1x skip, logged once
     } g;
@@ -230,11 +230,7 @@ namespace
     bool Setup(VkDevice device)
     {
         g.tried = true;
-        const double stops = std::clamp(
-            std::getenv("PES17_FSR_SHARPNESS") ? std::atof(std::getenv("PES17_FSR_SHARPNESS")) : 0.2,
-            0.0, 2.0);
-        g.userStops = float(stops);
-        g.sharpness = std::exp2f(-float(stops));          // FsrRcasCon's const0.x
+        const double stops = std::clamp(env::LiveReal("PES17_FSR_SHARPNESS", 0.2), 0.0, 2.0);
 
         VkSamplerCreateInfo sampler{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
         sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
@@ -401,10 +397,10 @@ bool vk::upscale::Enabled()
 {
     // Off unless asked for, as in the header: the Settings switch sends PES17_UPSCALER=fsr when it is
     // on and leaves it unset when it is off (nativeSetOption unsets an empty value), so unset is off.
-    static const bool wanted = [] {
-        const char* mode = std::getenv("PES17_UPSCALER");
-        return mode && std::strcmp(mode, "fsr") == 0;
-    }();
+    // Live (env::Live), so the panel switch lands on the next present; the
+    // files below still overrule it for A/B runs, as before.
+    static env::LiveValue& wantedValue = env::Live("PES17_UPSCALER");
+    const bool wanted = env::LiveFlag(wantedValue);
     if (g.tried && !g.ready) return false;
 #ifdef PES17_ANDROID
     // `files/upscaler_on` / `files/upscaler_off`: live, looked at twice a second.
@@ -424,8 +420,8 @@ bool vk::upscale::Enabled()
 
 bool vk::upscale::AdaptiveSharpen()
 {
-    static const bool on = env::Flag("PES17_TESTING_ADAPTIVE_SHARPEN");
-    return on;
+    static env::LiveValue& onValue = env::Live("PES17_TESTING_ADAPTIVE_SHARPEN");
+    return env::LiveFlag(onValue);
 }
 
 void vk::upscale::SetSceneScale(float scale)
@@ -454,18 +450,22 @@ VkImage vk::upscale::Record(VkDevice device, VkPhysicalDevice physical, VkComman
     }
     if (!g.tried) g.ready = Setup(device);
     if (!g.ready || slot >= kSlots || !source) return VK_NULL_HANDLE;
-    // The stop count follows the scene scale and the stretch (sharpen.h).
-    float sharpness = g.sharpness;
+    // The slider's stop count, read live each frame (Destroy resets the
+    // state, so it cannot live there); adaptive sharpening then moves it
+    // with the scene scale and the stretch (sharpen.h).
+    static env::LiveValue& sharpnessValue = env::Live("PES17_FSR_SHARPNESS");
+    const float userStops = float(std::clamp(env::LiveReal(sharpnessValue, 0.2), 0.0, 2.0));
+    float sharpness = std::exp2f(-userStops);            // FsrRcasCon's const0.x
     if (AdaptiveSharpen())
     {
         const float scene = gSceneScale.load(std::memory_order_relaxed);
-        const float stops = vk::sharpen::AdaptiveStops(g.userStops, scene, stretchX);
+        const float stops = vk::sharpen::AdaptiveStops(userStops, scene, stretchX);
         sharpness = std::exp2f(-stops);
         if (g.loggedStops < 0.0f || std::fabs(stops - g.loggedStops) >= 0.05f)
         {
             g.loggedStops = stops;
             LOGI("upscaler: adaptive sharpening (Testing) %.2f stops (slider %.2f, scene %.4g, "
-                 "stretch %.2fx)", stops, g.userStops, scene, stretchX);
+                 "stretch %.2fx)", stops, userStops, scene, stretchX);
         }
     }
     if (!Resize(device, physical, width, height)) { g.ready = false; return VK_NULL_HANDLE; }

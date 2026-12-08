@@ -110,6 +110,27 @@ namespace vk::dynscale
             learned_ = ceiling_; gpuDroveDown_ = false;
         }
 
+        // The bounds and budget, moved live (the pause panel) without
+        // Configure's reset: the average, the learned floor and the counters
+        // carry over, and the standing scale is only clamped into the new
+        // bounds. SetCurrent is the player's own move -- a new chosen scale,
+        // or the ceiling restored when every rule goes off.
+        void SetCeiling(int ceiling)
+        {
+            ceiling_ = std::clamp(ceiling, 4, 16);
+            if (floor_ > ceiling_) floor_ = ceiling_;
+            current_ = std::clamp(current_, floor_, ceiling_);
+            if (learned_ > ceiling_) learned_ = ceiling_;
+        }
+        void SetFloor(int floor)
+        {
+            floor_ = std::clamp(floor, 4, 16);
+            if (ceiling_ < floor_) ceiling_ = floor_;
+            current_ = std::clamp(current_, floor_, ceiling_);
+        }
+        void SetBudget(double budgetMs) { budget_ = std::max(budgetMs, 1.0); }
+        void SetCurrent(int current) { current_ = std::clamp(current, floor_, ceiling_); }
+
         // The two rules are separate choices: `heat` takes the picture down as the phone's thermal
         // status rises (and back as it falls), `load` moves it with the GPU time the passes take.
         // Both off leaves the scale where the player put it.

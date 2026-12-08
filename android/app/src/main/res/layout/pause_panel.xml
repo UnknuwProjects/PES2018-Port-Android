@@ -1376,7 +1376,7 @@
             </ScrollView>
         </FrameLayout>
 
-        <!-- footer: staged changes collect here -->
+        <!-- footer: Save for live changes, Apply & restart for the rest -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -1398,6 +1398,15 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/close" />
+
+            <Button
+                android:id="@+id/pause_save"
+                style="@style/PanelHeaderButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/panel_save"
+                android:visibility="gone" />
 
             <Button
                 android:id="@+id/pause_apply"

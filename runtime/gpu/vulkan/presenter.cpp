@@ -263,11 +263,9 @@ namespace
     // the switch does not wait for an opt-in to be safe.
     bool DisplayPacingOn()
     {
-        static const bool on = [] {
-            const char* value = env::Text("PES17_TESTING_DISPLAY_PACING");
-            return !value || env::Flag("PES17_TESTING_DISPLAY_PACING");
-        }();
-        return on;
+        // Live: the panel switch lands on the next present. Unset is on.
+        static env::LiveValue& value = env::Live("PES17_TESTING_DISPLAY_PACING");
+        return value.state.load(std::memory_order_relaxed) != 1;
     }
 
     // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
@@ -718,8 +716,12 @@ namespace
     // present_fit.h's, where the checks can reach it.
     void Letterbox(uint32_t frameWidth, uint32_t frameHeight, VkOffset3D& from, VkOffset3D& to)
     {
+        // The camera aspect is patched into the guest at boot, so it
+        // stays a boot value; fill is only where the frame lands, so
+        // the panel switch for it is live.
         static const double aspect = env::Real("PES17_ASPECT");
-        static const bool fill = env::Flag("PES17_FILL_SCREEN");
+        static env::LiveValue& fillValue = env::Live("PES17_FILL_SCREEN");
+        const bool fill = env::LiveFlag(fillValue);
         const vk::presentfit::Rect rect = vk::presentfit::Fit(frameWidth, frameHeight,
                                                               g.extent.width, g.extent.height, aspect, fill);
         from = { rect.x0, rect.y0, 0 };

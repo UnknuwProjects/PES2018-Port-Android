@@ -28,18 +28,17 @@ import kotlin.math.roundToInt
  * the deep navy of its menus, white flat rows, and the cyan bar it draws
  * under a chosen entry. It replaces the old pause list of dialogs.
  *
- * Two kinds of setting live here, and the panel keeps them apart. Controls,
- * the HUD level and the colour grade act at once, through the host.
- * Everything else on the Graphics, Performance, Cheats and Testing pages
- * is staged in a
- * [QuickGraphics.Values] and only leaves the panel through the footer's
- * "Apply & restart", because the renderer reads those settings once as a
- * run starts — the footer appears only while something staged differs.
- * The Performance page leads with a saver preset that stages the bundle
- * the Mali phones start from, in one tap.
- * The language, though it sits on the Controls page, is staged the same
- * way: it is the app's one global choice, stored by the launcher like
- * everything else staged here, and the whole app comes back in it.
+ * Two kinds of setting live here, and the panel keeps them apart. Most
+ * act at once: a change previews in the running match through the host,
+ * and the footer's Save stores it — no restart is asked for. The few the
+ * renderer reads once as a run starts (internal resolution, MSAA, the
+ * bindless table, the deep queue, the camera aspect, affinity, the
+ * sampler, prewarm, low memory, the perf hint, the language) stay staged
+ * in a [QuickGraphics.Values] behind the footer's separate
+ * "Apply & restart", which appears only while one of those differs.
+ * The Performance page leads with a saver preset that applies the bundle
+ * the Mali phones start from, in one tap: its live half at once, its
+ * restart half staged like any other.
  *
  * The panel is a plain view on the game screen's root (the control
  * editor's pattern), so it pauses nothing by itself: the host pairs
@@ -64,6 +63,12 @@ class PausePanel(
 
         /** Send the staged values to the launcher and start the match again. */
         fun panelApplyRestart(values: QuickGraphics.Values)
+
+        /** A live setting moved; the running match follows at once. */
+        fun panelLivePreview(values: QuickGraphics.Values)
+
+        /** Store the live settings (the footer's Save); no restart. */
+        fun panelSaveLive(values: QuickGraphics.Values)
 
         fun panelSetTouchControls(on: Boolean)
         fun panelSetGamepad(on: Boolean)
@@ -113,6 +118,7 @@ class PausePanel(
     private lateinit var quitButton: Button
     private lateinit var closeButton: Button
     private lateinit var applyButton: Button
+    private lateinit var saveButton: Button
     private lateinit var footerNote: TextView
     private val tabButtons = mutableListOf<Button>()
     private val tabPages = mutableListOf<View>()
@@ -259,12 +265,17 @@ class PausePanel(
         quitButton = panel.findViewById(R.id.pause_quit)
         closeButton = panel.findViewById(R.id.pause_close)
         applyButton = panel.findViewById(R.id.pause_apply)
+        saveButton = panel.findViewById(R.id.pause_save)
         footerNote = panel.findViewById(R.id.pause_footer_note)
 
         resumeButton.setOnClickListener { host.panelResume() }
         closeButton.setOnClickListener { host.panelResume() }
         quitButton.setOnClickListener { host.panelConfirmQuit() }
         applyButton.setOnClickListener { host.panelApplyRestart(values) }
+        saveButton.setOnClickListener {
+            host.panelSaveLive(values)
+            refreshFooter()
+        }
         // A tap on the dimmed match outside the card is a way out; the card
         // itself is clickable, so taps on it stop there.
         panel.setOnClickListener { host.panelResume() }
@@ -641,9 +652,20 @@ class PausePanel(
     }
 
     private fun refreshFooter() {
-        val dirty = !values.sameAs(prefs)
-        applyButton.visibility = if (dirty) View.VISIBLE else View.GONE
-        footerNote.text = if (dirty) activity.getString(R.string.panel_restart_pending) else ""
+        // Every value change funnels through here, so the live preview
+        // does too: the match follows the panel at once, Save only
+        // stores, and Apply & restart appears for the restart-only few.
+        host.panelLivePreview(values)
+        val liveDirty = !values.liveSameAs(prefs)
+        val restartDirty = !values.restartSameAs(prefs)
+        saveButton.visibility = if (liveDirty) View.VISIBLE else View.GONE
+        applyButton.visibility = if (restartDirty) View.VISIBLE else View.GONE
+        footerNote.text = when {
+            liveDirty && restartDirty -> activity.getString(R.string.panel_both_pending)
+            liveDirty -> activity.getString(R.string.panel_live_pending)
+            restartDirty -> activity.getString(R.string.panel_restart_pending)
+            else -> ""
+        }
         refreshSaver()
         ensureFocusValid()
     }
@@ -862,7 +884,10 @@ class PausePanel(
     fun open(fromPad: Boolean = false) {
         if (isOpen) return
         val panel = view
-        values = QuickGraphics.Values.from(prefs)
+        // An unsaved live preview (or a staged restart change) survives
+        // closing the panel to look at the match: only a clean panel
+        // re-reads the stored values.
+        if (values.sameAs(prefs)) values = QuickGraphics.Values.from(prefs)
         refreshStaged()
         refreshLive(panel)
         selectTab(tab)
@@ -936,6 +961,7 @@ class PausePanel(
         val out = mutableListOf<View>(resumeButton, quitButton)
         collectFocusable(tabPages[tab], out)
         out.add(closeButton)
+        if (saveButton.visibility == View.VISIBLE) out.add(saveButton)
         if (applyButton.visibility == View.VISIBLE) out.add(applyButton)
         return out.filter { it.isShown && it.isEnabled }
     }
@@ -1021,7 +1047,7 @@ class PausePanel(
         if (!isOpen) return
         val current = view.findFocus() ?: return
         if (current in focusables()) return
-        focusView(if (current === applyButton) closeButton else resumeButton)
+        focusView(if (current === applyButton || current === saveButton) closeButton else resumeButton)
     }
 
     /**
@@ -1050,7 +1076,7 @@ class PausePanel(
         }
 
         val header = listOf(resumeButton, quitButton)
-        val footer = listOfNotNull(closeButton, applyButton.takeIf { it in list })
+        val footer = listOfNotNull(closeButton, saveButton.takeIf { it in list }, applyButton.takeIf { it in list })
         when {
             focused in header -> {
                 if (horizontal) {
