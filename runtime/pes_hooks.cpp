@@ -248,6 +248,31 @@ namespace replayprobe
         std::memcpy(&value, &bits, sizeof value);
         return int32_t(value < 0 ? value - 0.5f : value + 0.5f);
     }
+
+    // The state where the title's own DEMO_SKIP remap applies
+    // (sub_82A971B8): match object *(*(0x83DDF890)+292) -- the singleton
+    // cell that function itself loads, lis -31778 / lwz -1904 -- with
+    // mode +4460 == 2 and phase +5364 == 5. Mode/phase are match-scene
+    // state, not the competition: the remap reads no exhibition/ML/cup
+    // field, so this covers every match type alike.
+    struct LockGate
+    {
+        uint32_t mode = 0xDEADDEADu;
+        uint32_t phase = 0xDEADDEADu;
+        bool unlock = false;
+    };
+
+    LockGate Gate()
+    {
+        LockGate gate;
+        const uint32_t match = Word(0x83DDF890u);
+        const uint32_t object = EdgeReadable(match) ? Word(match + 292) : 0;
+        if (!EdgeReadable(object)) return gate;
+        gate.mode = Word(object + 4460);
+        gate.phase = Word(object + 5364);
+        gate.unlock = gate.mode == 2 && gate.phase == 5;
+        return gate;
+    }
 }
 
 GUEST_HOOK(82A92210)
@@ -399,36 +424,86 @@ GUEST_HOOK(82A8E6D8)
              (unsigned long long)replayprobe::gWideFired.load(std::memory_order_relaxed));
 }
 
-// The demo input lock (sub_83AA0B90, main singleton vtbl+388): byte32 of
-// the pad-assignment object. While it is set, the history-ring fill
-// (sub_82A8E7A8) zeroes every slot and the match module suppresses
-// pending pad actions, so no live command is ever generated -- and the
-// DEMO_SKIP command (kind 42, remapped from dive-class actions by
-// sub_82A971B8 only in match mode 2, phase 5) can never arise. No native
-// code sets the byte; script sets it on demo entry and only the
-// pre-pause handler clears it. With the replay assist on, answer
-// "unlocked" in exactly the state where the skip remap applies (match
-// object *(*(0x83DDF890)+292), mode +4460 == 2, phase +5364 == 5 -- the
-// singleton cell sub_82A971B8 itself loads, lis -31778 / lwz -1904), so
-// the ring fills from the live pad and the title's own skip path can
-// fire. Mode/phase are match-scene state, not the competition: the
-// remap reads no exhibition/ML/cup field, so this covers every match
-// type alike. Everywhere else the original answer stands.
+// The demo input lock: byte32 of the object at *(0x83E16C70) (the cell
+// sub_83AADEF8 loads, lis -31767 / lwz 27760; constructor sub_83AADF08
+// zeroes byte32, getter sub_82C51390 is lbz 32, setter sub_82C51388 is
+// stb 32). While it is set, the history-ring fill (sub_82A8E7A8) zeroes
+// every slot and the match module suppresses pending pad actions, so no
+// live command is ever generated -- and the DEMO_SKIP command (kind 42,
+// remapped from dive-class actions by sub_82A971B8 only in match mode 2,
+// phase 5) can never arise. No native code sets the byte; script sets it
+// on demo entry and only the pre-pause handler clears it.
+//
+// The fill reaches the byte through the main singleton *(0x83D29A18)
+// (lis -31789 / lwz -26088; setter sub_83AA3080 stores the object
+// sub_83AA3000 constructs there) and its vtbl+388. That slot is
+// sub_83AA0B90: the constructor stores vtbl 0x82319980 (lis -32206 /
+// addi -26240) and the word at 0x82319980+388 in the image's .rdata is
+// 0x83AA0B90, a wrapper that loads the byte32 object and calls its
+// vtbl+44 (0x8231A860+44 = sub_82C51390, the lbz 32 getter). So the
+// wrapper hook below is on the function the fill calls, and the shipped
+// beta's function table does dispatch that guest address to the hook --
+// yet replays still did not skip on device. The fill hook after it
+// therefore does not rely on that call at all: with the assist on and
+// the gate open it clears byte32 for the duration of the fill itself
+// and restores it after, so no other consumer sees a changed byte, and
+// it logs the byte, mode, phase and verdict at the fill once a second.
+// One run then separates the remaining causes: byte cleared in mode 2 /
+// phase 5 and still no skip means action generation downstream; mode or
+// phase elsewhere means the gate never opens in that replay; no fill
+// line at all means the fill is not running for the player's record.
 GUEST_HOOK(83AA0B90)
 {
     GUEST_ORIG(83AA0B90)(ctx, base);
     if (!replayprobe::On() || ctx.r3.u32 == 0) return;
-    const uint32_t match = replayprobe::Word(0x83DDF890u);
-    const uint32_t object = EdgeReadable(match) ? replayprobe::Word(match + 292) : 0;
-    const bool readable = EdgeReadable(object);
-    const uint32_t mode = readable ? replayprobe::Word(object + 4460) : 0xDEADDEADu;
-    const uint32_t phase = readable ? replayprobe::Word(object + 5364) : 0xDEADDEADu;
-    const bool unlock = readable && mode == 2 && phase == 5;
+    const replayprobe::LockGate gate = replayprobe::Gate();
     static std::atomic<int64_t> lastLog{ 0 };
     if (replayprobe::Sample(lastLog, 1))
-        LOGI("replayprobe: input lock set (match mode %u phase %u, %s)", mode, phase,
-             unlock ? "answering unlocked" : "lock stands");
-    if (unlock) ctx.r3.u64 = 0;
+        LOGI("replayprobe: input lock set (match mode %u phase %u, %s)", gate.mode,
+             gate.phase, gate.unlock ? "answering unlocked" : "lock stands");
+    if (gate.unlock) ctx.r3.u64 = 0;
+}
+
+// The ring fill itself (sub_82A8E7A8: record in r3, player in r4).
+// See the lock comment above: clear byte32 around the original only
+// while the assist is on and the gate is open, restore it after, and
+// say what was seen. The vtbl+388 target the fill would call is read
+// back from the live singleton and logged once, so the log itself
+// confirms the static identification on the device's own image.
+GUEST_HOOK(82A8E7A8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A8E7A8)(ctx, base);
+        return;
+    }
+    const uint32_t player = ctx.r4.u32;
+    const uint32_t singleton = replayprobe::Word(0x83D29A18u);
+    const uint32_t vtbl = EdgeReadable(singleton) ? replayprobe::Word(singleton) : 0;
+    const uint32_t target = EdgeReadable(vtbl) ? replayprobe::Word(vtbl + 388) : 0;
+    if (EdgeReadable(target))
+    {
+        static std::atomic<bool> announced{ false };
+        if (!announced.exchange(true, std::memory_order_relaxed))
+            LOGI("replayprobe: main singleton %08X vtbl %08X vtbl+388 -> %08X", singleton,
+                 vtbl, target);
+    }
+    const uint32_t lockObject = replayprobe::Word(0x83E16C70u);
+    const bool lockReadable = EdgeReadable(lockObject);
+    const int lockByte = lockReadable ? int(guest::Base()[lockObject + 32]) : -1;
+    const replayprobe::LockGate gate = replayprobe::Gate();
+    const bool clear = gate.unlock && lockByte > 0;
+    if (clear) guest::Base()[lockObject + 32] = 0;
+    GUEST_ORIG(82A8E7A8)(ctx, base);
+    if (clear && guest::Base()[lockObject + 32] == 0)
+        guest::Base()[lockObject + 32] = uint8_t(lockByte);
+    static std::atomic<int64_t> lastLog{ 0 };
+    if (replayprobe::Sample(lastLog, 1))
+        LOGI("replayprobe: ring fill player %u lock byte %d (match mode %u phase %u, %s)",
+             player, lockByte, gate.mode, gate.phase,
+             clear ? "cleared for fill"
+                   : lockByte == 0 ? "already unlocked"
+                                   : lockReadable ? "lock stands" : "lock object unreadable");
 }
 
 // Widescreen VFOV diagnostics (PES17_WSDIAG=1, off by default): whether
