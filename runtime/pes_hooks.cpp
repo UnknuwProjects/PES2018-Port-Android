@@ -393,23 +393,27 @@ GUEST_HOOK(82A8E6D8)
 // code sets the byte; script sets it on demo entry and only the
 // pre-pause handler clears it. With the replay assist on, answer
 // "unlocked" in exactly the state where the skip remap applies (match
-// object *(0x83DCF890)+292, mode +4460 == 2, phase +5364 == 5), so the
-// ring fills from the live pad and the title's own skip path can fire.
-// Everywhere else the original answer stands.
+// object *(*(0x83DDF890)+292), mode +4460 == 2, phase +5364 == 5 -- the
+// singleton cell sub_82A971B8 itself loads, lis -31778 / lwz -1904), so
+// the ring fills from the live pad and the title's own skip path can
+// fire. Mode/phase are match-scene state, not the competition: the
+// remap reads no exhibition/ML/cup field, so this covers every match
+// type alike. Everywhere else the original answer stands.
 GUEST_HOOK(83AA0B90)
 {
     GUEST_ORIG(83AA0B90)(ctx, base);
     if (!replayprobe::On() || ctx.r3.u32 == 0) return;
-    const uint32_t match = replayprobe::Word(0x83DCF890u);
-    if (!EdgeReadable(match)) return;
-    const uint32_t object = replayprobe::Word(match + 292);
-    if (!EdgeReadable(object)) return;
-    const uint32_t mode = replayprobe::Word(object + 4460);
-    const uint32_t phase = replayprobe::Word(object + 5364);
+    const uint32_t match = replayprobe::Word(0x83DDF890u);
+    const uint32_t object = EdgeReadable(match) ? replayprobe::Word(match + 292) : 0;
+    const bool readable = EdgeReadable(object);
+    const uint32_t mode = readable ? replayprobe::Word(object + 4460) : 0xDEADDEADu;
+    const uint32_t phase = readable ? replayprobe::Word(object + 5364) : 0xDEADDEADu;
+    const bool unlock = readable && mode == 2 && phase == 5;
     static std::atomic<int64_t> lastLog{ 0 };
     if (replayprobe::Sample(lastLog, 1))
-        LOGI("replayprobe: input lock set (match mode %u phase %u)", mode, phase);
-    if (mode == 2 && phase == 5) ctx.r3.u64 = 0;
+        LOGI("replayprobe: input lock set (match mode %u phase %u, %s)", mode, phase,
+             unlock ? "answering unlocked" : "lock stands");
+    if (unlock) ctx.r3.u64 = 0;
 }
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
