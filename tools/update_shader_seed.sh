@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Copy the shader cache a phone has recorded into the APK's seed. Play first (the cache grows
-# with every pipeline a session needs and is written when the game is paused or closed), and
-# keep the phone's cache from an earlier session so the seed is the union of them.
+# Grow the bundled shader seed from a cache a phone recorded. Play first
+# (the cache grows with every pipeline a session needs and is written when
+# the game is paused or closed), then either pass the recorded file -- or a
+# zip of the game folder holding cache/shader_cache.bin -- or let this pull
+# it from a connected phone. The merge is a union: the seed only grows.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-# The cache lives beside the game, in the shared base's cache folder; pass
-# its path when the game folder is not the usual one.
-adb pull "${1:-/sdcard/Download/PES/cache/shader_cache.bin}" "$ROOT/android/app/src/main/assets/shader_cache.bin"
+if [ "$#" -gt 0 ]; then
+    python3 "$ROOT/tools/merge_shader_seed.py" "$@"
+else
+    # The cache lives beside the game, in the shared base's cache folder.
+    TMP=$(mktemp)
+    trap 'rm -f "$TMP"' EXIT
+    adb pull /sdcard/Download/PES/cache/shader_cache.bin "$TMP"
+    python3 "$ROOT/tools/merge_shader_seed.py" "$TMP"
+fi
 python3 "$ROOT/tools/check_shader_seed.py"
