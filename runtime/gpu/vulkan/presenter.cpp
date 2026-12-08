@@ -285,10 +285,12 @@ namespace
     // generation turns out not to run costs only the third slot.
     uint32_t FramesInFlightWanted()
     {
-        static const uint32_t wanted =
-            DeepQueueOn() && !vk::framegen::WantsBall() ? kMaxFramesInFlight
-                                                       : kFramesInFlight;
-        return wanted;
+        // Two even deep: on the Mali-G68 a third presenter frame filled
+        // the FIFO swapchain, vkQueuePresentKHR blocked under the queue
+        // mutex, and the renderer's submit waited 10-20 ms for it (menu
+        // 60 -> 47 fps, beta-03299fe log). The deep queue's depth lives
+        // in the renderer's submission slots, not here.
+        return kFramesInFlight;
     }
 
     uint64_t NsSince(std::chrono::steady_clock::time_point from)
@@ -569,10 +571,9 @@ namespace
 
         VkSwapchainCreateInfoKHR info{ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
         info.surface = g.surface;
-        // Two images plain, three deep so a third frame in flight has one
-        // to land in, held inside what the surface allows either way
-        // (maxImageCount 0 is no limit).
-        const uint32_t wantedImages = DeepQueueOn() ? 3u : 2u;
+        // Two images: a third filled the FIFO and blocked present under
+        // the queue mutex (see FramesInFlightWanted).
+        const uint32_t wantedImages = 2u;
         info.minImageCount = std::max(caps.minImageCount, wantedImages);
         if (caps.maxImageCount)
             info.minImageCount = std::min(info.minImageCount, caps.maxImageCount);
@@ -588,9 +589,9 @@ namespace
                      DeepQueueOn() ? "on" : "off", DeepQueueOn() ? 1 : 0,
                      DeepQueueOn() ? kMaxFramesInFlight : kFramesInFlight,
                      FramesInFlightWanted(),
-                     DeepQueueOn() && FramesInFlightWanted() == kFramesInFlight
-                         ? " (frame generation is asked for, so the presenter stays "
-                           "at two)"
+                     DeepQueueOn()
+                         ? " (presenter stays at two; depth is in the "
+                           "renderer's submission slots)"
                          : "",
                      info.minImageCount, caps.minImageCount, caps.maxImageCount);
         }

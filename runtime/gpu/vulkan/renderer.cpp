@@ -298,7 +298,7 @@ bool vk::renderer::Initialise()
                 // included -- then stays inside the narrower range.
                 g.gpuDynResFloor = g.dynResQuality
                     ? uint32_t(vk::dynscale::Controller::QualityFloor(int(g.gpuDynResCeiling)))
-                    : 8;
+                    : 6;
             }
             vk::upscale::SetSceneScale(g.sceneScale);
             if (g.dynamicScale)

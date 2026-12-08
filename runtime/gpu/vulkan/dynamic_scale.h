@@ -83,12 +83,12 @@ namespace vk::dynscale
         static constexpr double kMaxSampleMs = 250.0; // a pass total past this is a broken clock, not a frame
 
         // The floor quality-first asks for under a player's ceiling: within
-        // three sixteenths of it, and never under the ordinary 8/16 floor --
-        // a ceiling at or under 11/16 keeps the ordinary floor, so the
-        // weakest presets are unchanged.
+        // three sixteenths of it, and never under 6/16 -- a ceiling at the old 8/16 floor
+        // (Rata Tanah) still leaves two sixteenths for the rule to give,
+        // where floor == ceiling left it dead (beta-03299fe log).
         static constexpr int QualityFloor(int ceiling)
         {
-            return std::max(8, std::clamp(ceiling, 4, 16) - 3);
+            return std::max(6, std::clamp(ceiling, 4, 16) - 3);
         }
 
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,

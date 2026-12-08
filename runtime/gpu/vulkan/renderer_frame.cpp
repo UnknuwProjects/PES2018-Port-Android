@@ -529,7 +529,7 @@ namespace vk::renderer::detail
                  "cannot follow the GPU time (live switch noted)");
 
         const int floor = quality
-            ? vk::dynscale::Controller::QualityFloor(scene16) : 8;
+            ? vk::dynscale::Controller::QualityFloor(scene16) : 6;
         const double budget = 1000.0 / double(targetFps) * 0.78;
         const bool wasDynamic = g.dynamicScale;
         const bool nowDynamic = heat || loadOn || gpuOn;

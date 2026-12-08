@@ -311,9 +311,9 @@ namespace
     {
         // The floor: within three sixteenths of the ceiling, never under
         // the ordinary 8/16 -- the weakest ceilings keep their floor.
-        Check(Controller::QualityFloor(8) == 8, "quality: a floor ceiling keeps its floor");
-        Check(Controller::QualityFloor(10) == 8, "quality: a 10/16 ceiling keeps the ordinary floor");
-        Check(Controller::QualityFloor(11) == 8, "quality: an 11/16 ceiling keeps the ordinary floor");
+        Check(Controller::QualityFloor(8) == 6, "quality: an 8/16 ceiling still leaves room to give");
+        Check(Controller::QualityFloor(10) == 7, "quality: a 10/16 ceiling floors at 7/16");
+        Check(Controller::QualityFloor(11) == 8, "quality: an 11/16 ceiling floors at 8/16");
         Check(Controller::QualityFloor(12) == 9, "quality: a 12/16 ceiling floors at 9/16");
         Check(Controller::QualityFloor(14) == 11, "quality: a 14/16 ceiling floors at 11/16");
         Check(Controller::QualityFloor(16) == 13, "quality: a full ceiling floors at 13/16");
