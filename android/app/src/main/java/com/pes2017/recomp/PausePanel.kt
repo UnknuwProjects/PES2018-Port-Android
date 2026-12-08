@@ -1043,8 +1043,17 @@ class PausePanel(
             stickDirection = direction
         }
 
-        val rx = event.getAxisValue(MotionEvent.AXIS_Z)
-            .takeIf { it != 0f } ?: event.getAxisValue(MotionEvent.AXIS_RX)
+        // Presence, not a nonzero reading, picks the axis pair -- the
+        // same test the match uses. A pad reporting both pairs with
+        // the right stick on RX/RY reads Z/RZ as a steady zero, and
+        // keying on that zero left the panel's right stick dead.
+        fun hasAxis(axis: Int): Boolean =
+            event.device?.getMotionRange(axis, event.source) != null
+        val rx = if (hasAxis(MotionEvent.AXIS_Z)) {
+            event.getAxisValue(MotionEvent.AXIS_Z)
+        } else {
+            event.getAxisValue(MotionEvent.AXIS_RX)
+        }
         val slider = PanelNav.sliderStep(rx)
         if (slider == 0) {
             sliderDirection = 0
@@ -1060,8 +1069,11 @@ class PausePanel(
             sliderDirection = slider
         }
 
-        val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
-            .takeIf { it != 0f } ?: event.getAxisValue(MotionEvent.AXIS_RY)
+        val ry = if (hasAxis(MotionEvent.AXIS_RZ)) {
+            event.getAxisValue(MotionEvent.AXIS_RZ)
+        } else {
+            event.getAxisValue(MotionEvent.AXIS_RY)
+        }
         scrollPush = if (PanelNav.scrollPixels(ry) == 0) 0f else ry
         armNavTicker()
         return true

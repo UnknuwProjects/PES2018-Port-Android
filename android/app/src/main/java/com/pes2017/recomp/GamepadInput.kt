@@ -196,9 +196,11 @@ class GamepadInput(private val context: Context) {
      */
     private fun allocateSlot(device: InputDevice): Int? {
         val profile = profileFor(device)
+        // Pemain 1/2 count from the first slot a pad may take, so with
+        // the touch pad holding slot 0 they are slots 1 and 2, not both 1.
         val preferred = when (profile?.preferredPlayer ?: 0) {
-            1 -> maxOf(firstSlot, 0)
-            2 -> maxOf(firstSlot, 1)
+            1 -> firstSlot
+            2 -> firstSlot + 1
             else -> -1
         }
         val slot = when {
@@ -289,7 +291,11 @@ class GamepadInput(private val context: Context) {
         if (Macro.playing) return false
         val source = event.source
         val fromPad = source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
-            source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+            source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
+            // Some pads report the d-pad under its own source alone;
+            // without this its keys never reach the match, though the
+            // panel (which accepts the source) navigates fine.
+            source and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD
         if (!fromPad) return false
         val boundSource = GamepadMapping.sourceForKey(event.keyCode) ?: return false
         val slot = slotFor(event.deviceId)

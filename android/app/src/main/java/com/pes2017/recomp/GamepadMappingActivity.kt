@@ -376,7 +376,8 @@ class GamepadMappingActivity : LocalizedActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (waitingGuest != null && event.action == KeyEvent.ACTION_DOWN) {
             val fromPad = event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
-                event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+                event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
+                event.source and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD
             val source = GamepadMapping.sourceForKey(event.keyCode)
             if (fromPad && source != null &&
                 (selectedDevice() == null || event.deviceId == selectedDevice()?.id)
@@ -404,6 +405,16 @@ class GamepadMappingActivity : LocalizedActivity() {
             when {
                 lt > 0.7f -> { finishBind("lt_axis"); return true }
                 rt > 0.7f -> { finishBind("rt_axis"); return true }
+            }
+            // A pad that reports its d-pad only as a hat has no d-pad
+            // keys to press; the hat binds the same sources.
+            val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            when {
+                hatX < -0.5f -> { finishBind("left"); return true }
+                hatX > 0.5f -> { finishBind("right"); return true }
+                hatY < -0.5f -> { finishBind("up"); return true }
+                hatY > 0.5f -> { finishBind("down"); return true }
             }
         }
         return super.dispatchGenericMotionEvent(event)
