@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include "ball_draw.h"
 
 namespace vk::ambientcull
 {
@@ -85,16 +86,14 @@ namespace vk::ambientcull
     inline constexpr uint32_t kMinCandidateIndices = 48;
     inline constexpr uint32_t kMaxCandidateIndices = 49152;
 
-    // Never culled, whatever the table says. The ball by its known tuple
-    // (4020 indices; colour and depth/shadow vertex shaders, as
-    // renderer_draw.cpp's ball scale names them), the interface sprite
-    // shader (hud_fit.h), and the crowd shaders by the same prefixes
+    // Never culled, whatever the table says. The ball by its known tuples
+    // (ball_draw.h: the colour and depth/shadow vertex shaders at this
+    // title's ball-model index counts), the interface sprite shader
+    // (hud_fit.h), and the crowd shaders by the same prefixes
     // IsCrowdShader matches, plus the composite's exact hash.
     inline bool Denylisted(const Draw& draw)
     {
-        if (draw.indexCount == 4020 &&
-            (draw.vertexShader == 0x5867DE0B52B6EFCEull ||
-             draw.vertexShader == 0xEA544757ADDA275Aull))
+        if (balldraw::IsBallDraw(draw.vertexShader, draw.indexCount))
             return true;
         const uint64_t ps = draw.pixelShader;
         return ps == 0xB401ACD7DE3D19F7ull || ps == 0xD0C7E9595FC160B9ull ||

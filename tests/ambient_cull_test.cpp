@@ -128,7 +128,7 @@ namespace
         };
         Draw ball = Scene();
         ball.vertexShader = 0x5867DE0B52B6EFCEull;   // colour pass
-        ball.indexCount = 4020;
+        ball.indexCount = 3618;   // ball000 on this title's disc
         refused(ball, "ball colour tuple");
         ball.vertexShader = 0xEA544757ADDA275Aull;    // depth/shadow pass
         refused(ball, "ball depth tuple");

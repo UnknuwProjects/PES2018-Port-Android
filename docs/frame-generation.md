@@ -39,8 +39,9 @@ the field there follows the pitch, and at the ball's halfway point that vector l
 both ends and agrees. Taking the previous frame where the ends disagree keeps the ball solid;
 the ball then moves at 30 while the pitch moves at 60.
 
-The ball at 60 (2026-10-26, checked on the S20 FE): the renderer knows the ball's draw (4020
-indices, vertex shader 5867DE0B52B6EFCE, the one `PES17_BALL_SCALE` enlarges), so for that draw it
+The ball at 60 (2026-10-26, checked on the S20 FE): the renderer knows the ball's draw (vertex
+shader 5867DE0B52B6EFCE at a ball-model index count from `ball_draw.h` -- PES 2017's 4020 matched
+nothing in this title, whose ball000 is 3618; the one `PES17_BALL_SCALE` enlarges), so for that draw it
 runs 24 of the ball's vertices through the vertex shader on the CPU (`NoteBall` in
 renderer_draw.cpp), divides by w and applies the viewport: the ball's exact centre and radius in
 the frame's pixels, handed to framegen by frame serial. The warp then copies the ball from the

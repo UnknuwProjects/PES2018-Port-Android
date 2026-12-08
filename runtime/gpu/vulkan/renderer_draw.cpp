@@ -13,6 +13,7 @@
 #include "framegen.h"
 #include "hud_fit.h"
 #include "ambient_cull.h"
+#include "ball_draw.h"
 #include <atomic>
 
 #include <algorithm>
@@ -2166,13 +2167,40 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     highestVertex += vertexBias;
     if (call.primitive == 8 && !rectangles) { Skip("rectangle list this pass cannot expand"); return; }
 
-    // The match ball: 4020 indices, in the colour pass (vs 5867DE0B52B6EFCE) and in
-    // the depth/shadow passes (vs EA544757ADDA275A); found with files/dump_frame.
-    // Drawn larger so it reads on a phone's screen.
-    const bool isBall = g.ballScale != 1.0f && call.indexCount == 4020 &&
-                        (call.vertexHash == 0x5867DE0B52B6EFCEull || call.vertexHash == 0xEA544757ADDA275Aull);
-    if (call.indexCount == 4020 && call.vertexHash == 0x5867DE0B52B6EFCEull && !g.frameBall.seen &&
-        vk::framegen::WantsBall())
+    // The match ball (ball_draw.h): PES 2017's vertex shaders at this
+    // title's ball-model index counts. The old 4020 count was PES 2017's
+    // mesh and matched nothing here, so the cheat and frame generation's
+    // ball placement never fired. Drawn larger so it reads on a phone's
+    // screen; the first match and any near miss are logged once, so one
+    // run proves the tuple or names the count that replaced it.
+    const bool ballDraw = balldraw::IsBallDraw(call.vertexHash, call.indexCount);
+    if (ballDraw)
+    {
+        static std::atomic<bool> announced{ false };
+        if (!announced.exchange(true, std::memory_order_relaxed))
+            LOGI("renderer: ball draw matched (vs %016llX, %u indices)",
+                 (unsigned long long)call.vertexHash, call.indexCount);
+    }
+    else if (balldraw::IsBallVertexShader(call.vertexHash) && call.indexed &&
+             call.indexCount >= 1500 && call.indexCount <= 6000)
+    {
+        static std::atomic<uint32_t> nearMisses[8]{};
+        static std::atomic<unsigned> nearNext{ 0 };
+        bool known = false;
+        for (auto& seen : nearMisses)
+            if (seen.load(std::memory_order_relaxed) == call.indexCount) known = true;
+        if (!known && nearNext.load(std::memory_order_relaxed) < 8)
+        {
+            nearMisses[nearNext.fetch_add(1, std::memory_order_relaxed)]
+                .store(call.indexCount, std::memory_order_relaxed);
+            LOGI("renderer: ball-shader draw at %u indices is not a known ball "
+                 "model (vs %016llX)", call.indexCount,
+                 (unsigned long long)call.vertexHash);
+        }
+    }
+    const bool isBall = g.ballScale != 1.0f && ballDraw;
+    if (ballDraw && call.vertexHash == balldraw::kColourVertexShader &&
+        !g.frameBall.seen && vk::framegen::WantsBall())
         NoteBall(r, call);
     const ConstantOffsets constants =
         [&] { Stopwatch watch(g.constantsNanoseconds);

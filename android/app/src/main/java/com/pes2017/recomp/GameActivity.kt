@@ -1253,7 +1253,10 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
                     KeyEvent.ACTION_UP -> thumbClicksHeld.remove(event.keyCode)
                 }
                 // A lone stick click falls through: L3/R3 keep their
-                // game functions (R3 skips the menu music).
+                // game functions. (R3 was assumed to skip the menu music;
+                // on device it does not, and no such binding has been
+                // found in the title -- the press reaches the guest and
+                // is logged there, so the next run can tell.)
             }
         }
         if (started && !overlay.editing && pads.onKey(event)) {

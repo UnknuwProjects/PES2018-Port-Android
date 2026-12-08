@@ -203,8 +203,9 @@ namespace replayprobe
             static std::atomic<int> announced{ 0 };
             if (announced++ == 0)
                 LOGI("replayprobe: active (widened edge, DEMO_SKIP forced for "
-                     "unremapped dive actions in match mode 2, remap/fill/push "
-                     "counters; sampled, see pes_hooks.cpp)");
+                     "unremapped dive actions in match mode 2 and for a human "
+                     "kind 8 in mode 3 phase 4, remap/fill/push counters; "
+                     "sampled, see pes_hooks.cpp)");
         }
         return on;
     }
@@ -268,6 +269,18 @@ namespace replayprobe
     // mapping in the remap hook below for a dive action the stock
     // remap left unchanged in mode 2; a kind the stock remap did
     // convert is left alone, and modes 1 and 3 are never touched.
+    // The 2026-12-09 beta-d329e06 run still could not skip a Master
+    // League replay: no dive kind was generated in mode 2 at all, the
+    // human's action 17 -> kind 8 was sampled in mode 1, and the run
+    // ended in mode 3 phase 4 (the remap's table there maps dive kinds
+    // to MOVE_SLOW/MOVE_NORMAL -- a movement context, sampled at the
+    // replay's end). So the assist also forces a human caller's
+    // (player 0/1; the AI callers sampled are 10-24) kind 8 alone to
+    // DEMO_SKIP in mode 3 phase 4, in the remap and in the command
+    // mapper above it. Kind 9/10 are never forced outside mode 2:
+    // kind 9 forced in live play is what froze movement. A DEMO_SKIP
+    // kind reaching the command layer outside a replay is the title's
+    // own no-op; movement kinds are untouched either way.
     struct LockGate
     {
         uint32_t mode = 0xDEADDEADu;
@@ -287,6 +300,18 @@ namespace replayprobe
         gate.owner = Word(object + 4524);
         gate.demo = gate.mode == 2;
         return gate;
+    }
+
+    // A human pad's slot, as opposed to the AI player ids (10-24 in the
+    // device logs) whose dive-class kinds are generated constantly.
+    bool HumanCaller(uint32_t caller) { return caller <= 1; }
+
+    // Where a human kind 8 (the START/A dive-class action) may be forced
+    // to DEMO_SKIP outside demo mode 2: mode 3 phase 4 only, the state
+    // sampled at the end of the unskippable Master League replay.
+    bool HumanSkipState(const LockGate& gate)
+    {
+        return gate.demo || (gate.mode == 3 && gate.phase == 4);
     }
 }
 
@@ -469,7 +494,10 @@ GUEST_HOOK(82A971B8)
     uint32_t kindOut = replayprobe::Word(kindPtr);
     const bool dive = kindIn >= 8 && kindIn <= 10;
     bool forced = false;
-    if (dive && kindOut == kindIn && gate.demo && EdgeReadable(kindPtr))
+    const bool forceHere = gate.demo ||
+        (kindIn == 8 && replayprobe::HumanCaller(caller) &&
+         replayprobe::HumanSkipState(gate));
+    if (dive && kindOut == kindIn && forceHere && EdgeReadable(kindPtr))
     {
         kindOut = kindIn == 8 ? 42 : kindIn == 9 ? 41 : 43;
         *GuestPtr<be32>(kindPtr) = kindOut;
@@ -492,10 +520,12 @@ GUEST_HOOK(82A971B8)
 
 // The command mapper above the remap (sub_82A97400: player in r4,
 // action index in r5, kind back in r3). Mode 1 maps gameplay commands
-// itself; other modes fall through to the remap. Log-only, sampled:
-// it proves whether START/A become dive kinds during a replay and in
-// which mode, the one fact the remap log alone cannot show if the
-// mapper never falls through.
+// itself; other modes fall through to the remap. Sampled logging proves
+// whether START/A become dive kinds during a replay and in which mode,
+// the one fact the remap log alone cannot show if the mapper never
+// falls through. It also forces a human kind 8 to DEMO_SKIP in the
+// skip states (mode 2, mode 3 phase 4), covering the mapper's early
+// returns that never reach the remap hook.
 GUEST_HOOK(82A97400)
 {
     if (!replayprobe::On())
@@ -507,15 +537,25 @@ GUEST_HOOK(82A97400)
     const uint32_t action = ctx.r5.u32;
     const replayprobe::LockGate gate = replayprobe::Gate();
     GUEST_ORIG(82A97400)(ctx, base);
-    const uint32_t kind = ctx.r3.u32;
+    uint32_t kind = ctx.r3.u32;
+    bool forced = false;
+    if (kind == 8 && replayprobe::HumanCaller(player) &&
+        replayprobe::HumanSkipState(gate))
+    {
+        kind = 42;
+        ctx.r3.u64 = kind;
+        forced = true;
+        replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
+    }
     static std::atomic<int64_t> lastLog{ 0 };
     static std::atomic<uint64_t> diveLogs{ 0 };
     const bool dive = kind >= 8 && kind <= 10;
-    if ((dive && diveLogs.fetch_add(1, std::memory_order_relaxed) < 100) ||
+    if (forced || (dive && diveLogs.fetch_add(1, std::memory_order_relaxed) < 100) ||
         replayprobe::Sample(lastLog, 2))
         LOGI("replayprobe: command player %u action %u -> kind %u (match mode %u "
-             "phase %u owner %u)",
-             player, action, kind, gate.mode, gate.phase, gate.owner);
+             "phase %u owner %u%s)",
+             player, action, kind, gate.mode, gate.phase, gate.owner,
+             forced ? ", DEMO_SKIP forced" : "");
 }
 
 // The demo input lock that turned out not to exist on device. The
