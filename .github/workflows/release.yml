@@ -1,6 +1,8 @@
 name: Release build
 
 # Tagging vX.Y.Z builds the APK and publishes it as a GitHub release.
+# The tag must be annotated (git tag -a vX.Y.Z -m "..."): its message is
+# the release's what's-new text, and publishing fails without one.
 #
 # There is deliberately no pull_request trigger. This build needs secrets
 # (the passphrase for the encrypted game executable and the signing key),
@@ -200,16 +202,25 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # Checked out first (for the tag message below): checkout cleans the
+      # workspace, so the APKs are collected after it.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Collect both variants
         uses: actions/download-artifact@v7
         with:
           pattern: release-apk-*
           merge-multiple: true
 
-      # The in-app update checker reads the "APK versionCode:" line from the
-      # release notes to decide whether an update is on offer, so it has to
-      # be there and has to match the APKs. The what's-new line is a
-      # placeholder to fill in before announcing the release.
+      # The what's-new text is the annotated tag's message, so a release
+      # is tagged with its notes: git tag -a vX.Y.Z -m "What's new: ...".
+      # A lightweight tag, an empty message or a leftover TODO fails the
+      # publish instead of shipping placeholder notes. The in-app update
+      # checker reads the "APK versionCode:" line from the notes to decide
+      # whether an update is on offer, so it has to be there and has to
+      # match the APKs.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -217,13 +228,22 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
           CODE=$((100000 + MAJOR * 10000 + MINOR * 100 + PATCH))
+          if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" != tag ]; then
+            echo "::error::$GITHUB_REF_NAME is not an annotated tag; tag the release with its notes: git tag -a $GITHUB_REF_NAME -m \"What's new: ...\""
+            exit 1
+          fi
+          WHATS_NEW="$(git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)')"
           {
-            echo "What's new in $GITHUB_REF_NAME: TODO describe the changes in this release before announcing it."
+            printf '%s\n' "$WHATS_NEW"
             echo
             echo "Most phones want PES2018.apk. PES2018-compat.apk is for older phones without ARMv8.2-A (for example Snapdragon 845); it runs slower."
             echo
             echo "APK versionCode: $CODE"
           } > "$RUNNER_TEMP/notes.md"
+          if [ -z "$(printf '%s' "$WHATS_NEW" | tr -d '[:space:]')" ] || grep -q 'TODO' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::release notes are empty or still contain TODO; put the what's-new text in the annotated tag message"
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" PES2018.apk PES2018-compat.apk \
             --repo "$GITHUB_REPOSITORY" \
             --title "PES 2018 Android Port $GITHUB_REF_NAME" \
