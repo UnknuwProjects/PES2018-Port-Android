@@ -119,6 +119,47 @@ namespace
         scratch.ok = false;
     }
 
+    // PES17_TESTING_UPLOAD_TRIM (Testing tab, off by default): the upload
+    // path's small allocations -- the copy regions, a batch of descriptor
+    // sets' layout/handle arrays -- come from the stack, and an upload
+    // submitted on its own reuses one staging buffer instead of making and
+    // freeing one each time. Off, all of it is as before.
+    bool UploadTrimOn()
+    {
+        static const bool on = env::Flag("PES17_TESTING_UPLOAD_TRIM");
+        return on;
+    }
+
+    // Counted for the 600-frame line in NewFrame: the bindless last-draw
+    // memo and the incremental sweep, beside the descriptor counters the
+    // state already keeps.
+    struct TexCounters
+    {
+        uint64_t memoHits = 0, memoMisses = 0;
+        uint64_t sweepExamined = 0, sweepRetired = 0;
+    };
+    TexCounters g_texCounters;
+
+    // The last draw's bindless indices, for a run of draws binding the same
+    // textures the same way. Valid only in the epoch it was filled in: any
+    // retirement of a table entry (the sweep, RetireSets, a released image,
+    // an adopted view changing) moves the epoch, because a retired index
+    // may be written again for another texture past its grace. A draw that
+    // fell back anywhere is not memoised -- the fallback is a table-full or
+    // not-yet-uploaded answer, and neither should stick.
+    struct BindlessMemo
+    {
+        bool valid = false;
+        uint64_t epoch = 0;
+        void* set = nullptr;
+        uint32_t declared = 0;
+        uint64_t ids[vk::textures::kSlots]{};
+        uint8_t kinds[vk::textures::kSlots]{};
+        uint32_t indices[vk::textures::kSlots]{};
+    };
+    BindlessMemo g_bindlessMemo;
+    uint64_t g_bindlessEpoch = 0;
+
     // Whether this texture has to go through the software decoder rather than
     // the driver's own BC sampling.
     //
@@ -409,9 +450,18 @@ namespace
         static constexpr uint64_t kRetryFailedFrames = 30;
         std::vector<uint64_t> freeIds;               // slots of g.images to use again
         std::vector<VkSampler> samplerList;           // an id's sampler, by its index less one
-        std::map<uint64_t, uint32_t> samplerIndex;    // sampler key -> that index
-        std::map<uint64_t, uint64_t> adopted;         // caller's key -> id
-        std::map<uint64_t, VkSampler> samplers;
+        // Nothing reads these in key order (the samplers are only walked to
+        // be destroyed), so they hash rather than tree-walk.
+        std::unordered_map<uint64_t, uint32_t> samplerIndex;    // sampler key -> that index
+        std::unordered_map<uint64_t, uint64_t> adopted;         // caller's key -> id
+        std::unordered_map<uint64_t, VkSampler> samplers;
+        // A slot's generation, moved when its image is released or its
+        // adopted view changes: a bindless entry written for the slot's
+        // previous tenant is never live for the next, however alike their
+        // view handles look. What lets the sweep run a slice a frame.
+        std::vector<uint32_t> slotGenerations;
+        // The staging buffer an upload submitted on its own reuses (trim).
+        StagingBuffer aloneStaging;
         // A set, its pool, last hand-out frame, and the written/stale masks
         // descriptor_reuse.h plans reuse writes from.
         struct Set
@@ -453,6 +503,7 @@ namespace
             uint32_t index = 0;
             VkImageView view = VK_NULL_HANDLE;
             VkSampler sampler = VK_NULL_HANDLE;
+            uint32_t generation = 0;   // the slot's, when the entry was written
         };
         std::unordered_map<uint64_t, BindlessEntry> bindlessEntries;
         uint64_t bindlessWrites = 0, bindlessFallbacks = 0;
@@ -687,21 +738,27 @@ namespace
     // One region a level, from the bytes staged at `offset`. `bufferRowLength`
     // is in texels even for a block format, so it is the block count times the
     // block width, which is what the untiler produces.
-    std::vector<VkBufferImageCopy> Regions(const Image& image, VkDeviceSize offset)
+    uint32_t FillRegions(const Image& image, VkDeviceSize offset, VkBufferImageCopy* regions)
     {
-        std::vector<VkBufferImageCopy> regions;
         for (uint32_t level = 0; level < image.levels.size(); level++)
         {
             const gpu::TextureData::Level& l = image.levels[level];
-            VkBufferImageCopy region{};
+            VkBufferImageCopy& region = regions[level];
+            region = VkBufferImageCopy{};
             region.bufferOffset = offset + l.offset;
             region.bufferRowLength = l.blocksWide * image.blockWidth;
             region.bufferImageHeight = l.blocksHigh * image.blockHeight;
             region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0,
                                         image.volume ? 1u : image.layers };
             region.imageExtent = { l.width, l.height, image.volume ? l.depth : 1u };
-            regions.push_back(region);
         }
+        return uint32_t(image.levels.size());
+    }
+
+    std::vector<VkBufferImageCopy> Regions(const Image& image, VkDeviceSize offset)
+    {
+        std::vector<VkBufferImageCopy> regions(image.levels.size());
+        FillRegions(image, offset, regions.data());
         return regions;
     }
 
@@ -741,9 +798,22 @@ namespace
         vk::util::Barrier(cmd, image.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                           kShaders, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        const std::vector<VkBufferImageCopy> regions = Regions(image, offset);
-        vkCmdCopyBufferToImage(cmd, source, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                               uint32_t(regions.size()), regions.data());
+        // A chain is at most a level a halving; sixteen covers any texture
+        // the device takes, and a longer one keeps the vector.
+        VkBufferImageCopy stackRegions[16];
+        if (UploadTrimOn() && image.levels.size() <= 16)
+        {
+            const uint32_t count = FillRegions(image, offset, stackRegions);
+            vkCmdCopyBufferToImage(cmd, source, image.image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, count, stackRegions);
+        }
+        else
+        {
+            const std::vector<VkBufferImageCopy> regions = Regions(image, offset);
+            vkCmdCopyBufferToImage(cmd, source, image.image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   uint32_t(regions.size()), regions.data());
+        }
         vk::util::Barrier(cmd, image.image, VK_IMAGE_ASPECT_COLOR_BIT,
                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -803,8 +873,18 @@ namespace
         image.staged++;
         if (g.open) return RecordUpload(*g.open, image, bytes, size, error);
 
-        StagingBuffer staging;
-        if (!MakeStaging(staging, size)) return Fail("no staging buffer", error);
+        // EndCommands waits for the copy, so under the trim one staging
+        // buffer serves every upload submitted on its own; a buffer grown
+        // past the cap is freed rather than held.
+        constexpr VkDeviceSize kAloneStagingMost = 16ull << 20;
+        const bool reuse = UploadTrimOn() && size <= kAloneStagingMost;
+        StagingBuffer local;
+        StagingBuffer& staging = reuse ? g.aloneStaging : local;
+        if (staging.size < size)
+        {
+            FreeStaging(staging);
+            if (!MakeStaging(staging, size)) return Fail("no staging buffer", error);
+        }
         std::memcpy(staging.mapped, bytes, size);
         bool ok = false;
         if (VkCommandBuffer cmd = BeginCommands())
@@ -812,7 +892,7 @@ namespace
             RecordCopy(cmd, image, staging.buffer, 0);
             ok = EndCommands();
         }
-        FreeStaging(staging);
+        if (!reuse) FreeStaging(staging);
         g.uploadsAlone++;
         if (!ok) return Fail("upload submission failed", error);
         return true;
@@ -998,6 +1078,22 @@ namespace
         id &= kImageBits;
         if (!id || id > g.images.size()) return nullptr;
         return &g.images[size_t(id - 1)];
+    }
+
+    uint32_t GenerationOf(uint64_t id)
+    {
+        id &= kImageBits;
+        if (!id || id > g.slotGenerations.size()) return 0;
+        return g.slotGenerations[size_t(id - 1)];
+    }
+
+    void BumpGeneration(uint64_t id)
+    {
+        id &= kImageBits;
+        if (!id) return;
+        if (id > g.slotGenerations.size()) g.slotGenerations.resize(size_t(id), 0);
+        g.slotGenerations[size_t(id - 1)]++;
+        g_bindlessEpoch++;
     }
 
     VkSampler SamplerOf(uint64_t id, const Image& image)
@@ -1322,7 +1418,9 @@ bool vk::textures::Initialise()
         g.bindlessSet = VK_NULL_HANDLE;
     }
 
-    LOGI("textures: uploading on %s", vk::pipeline::DeviceName());
+    LOGI("textures: uploading on %s; upload trim (Testing) %s (PES17_TESTING_UPLOAD_TRIM=%d)",
+         vk::pipeline::DeviceName(), UploadTrimOn() ? "on" : "off",
+         UploadTrimOn() ? 1 : 0);
     return true;
 }
 
@@ -1335,6 +1433,11 @@ void vk::textures::Shutdown()
     for (Image& image : g.images) DestroyImage(image);
     g.images.clear();
     g.freeIds.clear();
+    g.slotGenerations.clear();
+    g.adopted.clear();
+    g_bindlessMemo.valid = false;
+    g_bindlessEpoch++;
+    FreeStaging(g.aloneStaging);
     g.byFetch.clear();
     g.failedAt.clear();
     g.byContent.clear();
@@ -1667,26 +1770,60 @@ namespace
     }
 
     // Whether a table entry still names the texture its key does: the image
-    // is there, with the view and sampler the entry was written with.
+    // is there, in the slot generation the entry was written for, with the
+    // view and sampler it was written with.
     bool BindlessEntryLive(uint64_t key, const State::BindlessEntry& entry)
     {
         const Image* image = Find(key);
         return image && image->view && image->view == entry.view &&
+               entry.generation == GenerationOf(key) &&
                SamplerOf(key, *image) == entry.sampler &&
                KindOf(*image) == uint8_t(key >> 62);
     }
 
-    // Entries whose texture went away. Release only runs from NewFrame, so
-    // sweeping there, after it, means no bind ever meets an entry naming a
-    // released image whose slot another texture has since taken.
+    // Entries whose texture went away, a slice of the table a frame: the
+    // whole walk every frame was thousands of liveness checks to retire
+    // the odd entry. A dead entry met late is still never handed out --
+    // BindlessIndexFor checks liveness, and the slot generation means a
+    // released image's entry cannot pass for its slot's next tenant -- so
+    // the slice only delays an index's return to the pool. Buckets are the
+    // cursor because an insert between frames may rehash and would leave
+    // an iterator dangling; a rehash can move an entry behind the cursor,
+    // which costs it one more cycle, nothing more.
     void SweepBindless()
     {
-        for (auto entry = g.bindlessEntries.begin(); entry != g.bindlessEntries.end();)
+        static size_t cursor = 0;
+        const size_t buckets = g.bindlessEntries.bucket_count();
+        if (!buckets) { cursor = 0; return; }
+        // The whole table inside eight frames, and at least a few hundred
+        // entries a frame however small it is.
+        const size_t slice = std::max<size_t>(buckets / 8, 1);
+        size_t examined = 0;
+        for (size_t n = 0; n < slice; n++)
         {
-            if (BindlessEntryLive(entry->first, entry->second)) { ++entry; continue; }
-            RetireBindless(entry->first, entry->second);
-            entry = g.bindlessEntries.erase(entry);
+            const size_t bucket = (cursor + n) % buckets;
+            for (auto entry = g.bindlessEntries.begin(bucket);
+                 entry != g.bindlessEntries.end(bucket);)
+            {
+                examined++;
+                // Erasing by key, the iterator already advanced: only the
+                // erased element's iterators go.
+                const auto current = entry++;
+                if (BindlessEntryLive(current->first, current->second)) continue;
+                RetireBindless(current->first, current->second);
+                g.bindlessEntries.erase(current->first);
+                g_texCounters.sweepRetired++;
+                g_bindlessEpoch++;
+            }
+            if (examined >= 512 && n + 1 < slice)
+            {
+                cursor = (bucket + 1) % buckets;
+                g_texCounters.sweepExamined += examined;
+                return;
+            }
         }
+        cursor = (cursor + slice) % buckets;
+        g_texCounters.sweepExamined += examined;
     }
 
     // The table entry a texture is sampled through, written the first time
@@ -1704,6 +1841,7 @@ namespace
             if (BindlessEntryLive(key, found->second)) return found->second.index;
             RetireBindless(key, found->second);
             g.bindlessEntries.erase(found);
+            g_bindlessEpoch++;
         }
         const uint32_t index = g.bindlessTables[kind].Allocate(g.frame, kUnusedFrames);
         if (!index)
@@ -1728,7 +1866,7 @@ namespace
         write.pImageInfo = &info;
         vkUpdateDescriptorSets(g.device, 1, &write, 0, nullptr);
         g.bindlessWrites++;
-        g.bindlessEntries[key] = { index, info.imageView, info.sampler };
+        g.bindlessEntries[key] = { index, info.imageView, info.sampler, GenerationOf(id) };
         return index;
     }
 
@@ -1739,6 +1877,7 @@ namespace
     // must not be handed out again. The cache's own textures keep theirs.
     void RetireSets()
     {
+        g_bindlessEpoch++;
         for (const auto& [key, entry] : g.sets)
             g.retiredSets.push_back({ entry.set, entry.pool, g.frame, entry.written, entry.stale });
         g.sets.clear();
@@ -1809,6 +1948,9 @@ namespace
         g.doomed.push_back(std::move(image));
         image = Image{};
         g.freeIds.push_back(id);
+        // The slot's next tenant is another texture: entries and memoised
+        // indices naming this one stop being live here, not at the sweep.
+        BumpGeneration(id);
     }
 
     // A few a frame: destroying one is cheap now that its memory is a range of
@@ -2029,6 +2171,36 @@ void vk::textures::NewFrame()
                  (unsigned long long)memory.blocks, (unsigned long long)(memory.blockBytes >> 20),
                  g.sets.size());
         }
+    if (g.frame % 600 == 0)
+    {
+        static uint64_t lastSetMisses = 0, lastDescriptorWrites = 0;
+        static uint64_t lastBindlessWrites = 0, lastBindlessFallbacks = 0;
+        static TexCounters lastTex;
+        const uint64_t setMisses = g.setMisses - lastSetMisses;
+        const uint64_t descriptorWrites = g.descriptorWrites - lastDescriptorWrites;
+        const uint64_t bindlessWrites = g.bindlessWrites - lastBindlessWrites;
+        const uint64_t bindlessFallbacks = g.bindlessFallbacks - lastBindlessFallbacks;
+        if (setMisses || descriptorWrites || bindlessWrites || bindlessFallbacks ||
+            g_texCounters.memoHits != lastTex.memoHits ||
+            g_texCounters.sweepExamined != lastTex.sweepExamined)
+            LOGI("perf: descriptors in 600 frames: %llu set misses, %llu writes; "
+                 "bindless %llu writes, %llu fallbacks, memo %llu hits of %llu, "
+                 "sweep examined %llu, retired %llu",
+                 (unsigned long long)setMisses,
+                 (unsigned long long)descriptorWrites,
+                 (unsigned long long)bindlessWrites,
+                 (unsigned long long)bindlessFallbacks,
+                 (unsigned long long)(g_texCounters.memoHits - lastTex.memoHits),
+                 (unsigned long long)(g_texCounters.memoHits - lastTex.memoHits +
+                                      g_texCounters.memoMisses - lastTex.memoMisses),
+                 (unsigned long long)(g_texCounters.sweepExamined - lastTex.sweepExamined),
+                 (unsigned long long)(g_texCounters.sweepRetired - lastTex.sweepRetired));
+        lastSetMisses = g.setMisses;
+        lastDescriptorWrites = g.descriptorWrites;
+        lastBindlessWrites = g.bindlessWrites;
+        lastBindlessFallbacks = g.bindlessFallbacks;
+        lastTex = g_texCounters;
+    }
     if (g.frame % kSweepFrames == 0)
     {
         SweepSets();
@@ -2443,7 +2615,11 @@ uint64_t vk::textures::Adopt(uint64_t key, void* view, const gpu::TextureFetch& 
     Image& image = g.images[size_t(id - 1)];
     // The sets cache is keyed on ids, so an id whose view changed would hand back
     // a set pointing at the old one.
-    if (image.view != static_cast<VkImageView>(view) && image.view) RetireSets();
+    if (image.view != static_cast<VkImageView>(view) && image.view)
+    {
+        RetireSets();
+        BumpGeneration(id);
+    }
     image.borrowed = true;
     image.view = static_cast<VkImageView>(view);
     return id | (uint64_t(sampler) << kSamplerShift);
@@ -2459,11 +2635,45 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
     if (vk::pipeline::FullBindless())
     {
         if (!g.bindlessSet) return nullptr;
-        for (uint32_t i = 0; i < kSlots; i++)
-            if (indices)
+        if (indices)
+        {
+            BindlessMemo& memo = g_bindlessMemo;
+            bool same = memo.valid && memo.epoch == g_bindlessEpoch &&
+                        memo.set == g.bindlessSet && memo.declared == declared;
+            for (uint32_t i = 0; same && i < kSlots; i++)
+                if (declared & (1u << i))
+                    same = memo.ids[i] == ids[i] &&
+                           memo.kinds[i] == (kinds ? kinds[i] : 0);
+            if (same)
+            {
+                std::memcpy(indices, memo.indices, sizeof memo.indices);
+                g_texCounters.memoHits++;
+                return g.bindlessSet;
+            }
+            g_texCounters.memoMisses++;
+            bool complete = true;
+            for (uint32_t i = 0; i < kSlots; i++)
+            {
                 indices[i] = (declared & (1u << i))
                                  ? BindlessIndexFor(ids[i], kinds ? kinds[i] : 0)
                                  : 0;
+                if ((declared & (1u << i)) && ids[i] && !indices[i]) complete = false;
+            }
+            memo.valid = complete;
+            if (complete)
+            {
+                // The epoch after the fill: retiring a stale entry on the
+                // way moved it, and the indices just handed out are live
+                // in the epoch as it now stands.
+                memo.epoch = g_bindlessEpoch;
+                memo.set = g.bindlessSet;
+                memo.declared = declared;
+                std::memcpy(memo.ids, ids, sizeof memo.ids);
+                for (uint32_t i = 0; i < kSlots; i++)
+                    memo.kinds[i] = kinds ? kinds[i] : 0;
+                std::memcpy(memo.indices, indices, sizeof memo.indices);
+            }
+        }
         return g.bindlessSet;
     }
 
@@ -2509,11 +2719,33 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
         // Switch on: take sets from the driver in batches, pool the rest.
         // A batch that fits nowhere falls back to a single set.
         const uint32_t wanted = bindless ? 64 : 1;
-        std::vector<VkDescriptorSetLayout> layouts(wanted, layout);
-        std::vector<VkDescriptorSet> made(wanted, VK_NULL_HANDLE);
+        // Under the trim the batch's arrays are the stack's, not two heap
+        // allocations a miss.
+        VkDescriptorSetLayout stackLayouts[64];
+        VkDescriptorSet stackMade[64];
+        std::vector<VkDescriptorSetLayout> layouts;
+        std::vector<VkDescriptorSet> made;
+        VkDescriptorSetLayout* layoutsData = stackLayouts;
+        VkDescriptorSet* madeData = stackMade;
+        uint32_t madeCount = wanted;
+        if (UploadTrimOn())
+        {
+            for (uint32_t i = 0; i < wanted; i++)
+            {
+                stackLayouts[i] = layout;
+                stackMade[i] = VK_NULL_HANDLE;
+            }
+        }
+        else
+        {
+            layouts.assign(wanted, layout);
+            made.assign(wanted, VK_NULL_HANDLE);
+            layoutsData = layouts.data();
+            madeData = made.data();
+        }
         VkDescriptorSetAllocateInfo allocate{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         allocate.descriptorSetCount = wanted;
-        allocate.pSetLayouts = layouts.data();
+        allocate.pSetLayouts = layoutsData;
         // A full pool is not an error: another may have room since sets were
         // freed from it, and when none has, it is the signal to open one more.
         VkResult r = VK_ERROR_OUT_OF_POOL_MEMORY;
@@ -2522,7 +2754,7 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
         {
             const uint32_t pool = (g.allocPool + n) % pools;
             allocate.descriptorPool = g.descriptors[pool];
-            r = vkAllocateDescriptorSets(g.device, &allocate, made.data());
+            r = vkAllocateDescriptorSets(g.device, &allocate, madeData);
             g.setAllocCalls++;
             if (r == VK_SUCCESS) g.allocPool = pool;
             else if (r != VK_ERROR_OUT_OF_POOL_MEMORY && r != VK_ERROR_FRAGMENTED_POOL) break;
@@ -2532,7 +2764,7 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
         {
             g.allocPool = uint32_t(g.descriptors.size()) - 1;
             allocate.descriptorPool = g.descriptors.back();
-            r = vkAllocateDescriptorSets(g.device, &allocate, made.data());
+            r = vkAllocateDescriptorSets(g.device, &allocate, madeData);
             g.setAllocCalls++;
         }
         if (r != VK_SUCCESS && wanted > 1)
@@ -2545,13 +2777,13 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
             {
                 const uint32_t pool = (g.allocPool + n) % poolsNow;
                 allocate.descriptorPool = g.descriptors[pool];
-                r = vkAllocateDescriptorSets(g.device, &allocate, made.data());
+                r = vkAllocateDescriptorSets(g.device, &allocate, madeData);
                 g.setAllocCalls++;
                 if (r == VK_SUCCESS) g.allocPool = pool;
                 else if (r != VK_ERROR_OUT_OF_POOL_MEMORY &&
                          r != VK_ERROR_FRAGMENTED_POOL) break;
             }
-            if (r == VK_SUCCESS) made.resize(1);
+            if (r == VK_SUCCESS) madeCount = 1;
         }
         if (r != VK_SUCCESS)
         {
@@ -2559,11 +2791,11 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
             else Fail(Explain(r), nullptr);
             return nullptr;
         }
-        g.setAllocations += made.size();
-        entry.set = made[0];
+        g.setAllocations += madeCount;
+        entry.set = madeData[0];
         entry.pool = g.allocPool;
-        for (size_t i = 1; i < made.size(); i++)
-            g.freeSets.push_back({ made[i], g.allocPool, g.frame, 0, 0 });
+        for (uint32_t i = 1; i < madeCount; i++)
+            g.freeSets.push_back({ madeData[i], g.allocPool, g.frame, 0, 0 });
     }
     const VkDescriptorSet set = entry.set;
 
@@ -2600,7 +2832,11 @@ void* vk::textures::DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kin
     g.descriptorWrites += count;
     entry.written = plan.written;
     entry.stale = vk::descriptors::NextStale(entry.stale, plan, declared, real);
-    g.sets[key] = entry;
+    // The miss path answers with this set too: it is the last one handed
+    // out, and the next draw in the run should not pay the hash for it.
+    auto inserted = g.sets.insert_or_assign(key, entry).first;
+    g.lastSetKey = key;
+    g.lastSet = &inserted->second;
     g.descriptorSets++;
     return set;
 }
@@ -2675,6 +2911,13 @@ void vk::textures::Report()
              g.bindlessTables[0].Retired() + g.bindlessTables[1].Retired() +
                  g.bindlessTables[2].Retired(),
              (unsigned long long)g.bindlessFallbacks);
+    if (g_texCounters.memoHits || g_texCounters.memoMisses)
+        LOGI("bindless memo: %llu hits of %llu draws; sweep examined %llu entries, "
+             "retired %llu",
+             (unsigned long long)g_texCounters.memoHits,
+             (unsigned long long)(g_texCounters.memoHits + g_texCounters.memoMisses),
+             (unsigned long long)g_texCounters.sweepExamined,
+             (unsigned long long)g_texCounters.sweepRetired);
     if (g.setMisses)
         LOGI("descriptor sets (bindless %s): %llu set misses, %llu reused from the pool, %llu sets in"
              " %llu allocation calls, %llu descriptor writes (%.1f a miss, 32 before),"

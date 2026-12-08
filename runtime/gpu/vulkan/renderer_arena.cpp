@@ -55,6 +55,72 @@ namespace vk::renderer::detail
         return at;
     }
 
+    namespace
+    {
+        // PES17_TESTING_CONST_TRIM (Testing tab, off by default): a constant
+        // window is copied and stamped only as far as the program reads
+        // (ConstantsNeeded), four windows a stage are kept instead of one,
+        // and the fetch block is assembled without zeroing the whole of it
+        // first. Off, every window is the full 256 vec4, as before.
+        bool ConstTrimOn()
+        {
+            static const bool on = env::Flag("PES17_TESTING_CONST_TRIM");
+            return on;
+        }
+
+        // The window copies the trim saves, counted for the 600-frame line.
+        struct ArenaCounters
+        {
+            uint64_t constBytesCopied = 0, constHits = 0, constMisses = 0;
+            uint64_t fetchHits = 0, fetchRebuilds = 0;
+            uint64_t lastLogFrame = 0;
+            bool primed = false;
+        };
+        ArenaCounters g_arenaCounters;
+
+        void MaybeLogArenaCounters()
+        {
+            ArenaCounters& c = g_arenaCounters;
+            if (!c.primed)
+            {
+                c.primed = true;
+                c.lastLogFrame = g.frames;
+                LOGI("renderer: constant trim (Testing) %s (PES17_TESTING_CONST_TRIM=%d)",
+                     ConstTrimOn() ? "on" : "off", ConstTrimOn() ? 1 : 0);
+                return;
+            }
+            const uint64_t frames = g.frames - c.lastLogFrame;
+            if (frames < 600) return;
+            c.lastLogFrame = g.frames;
+            const uint64_t windows = c.constHits + c.constMisses;
+            if (windows)
+                LOGI("perf: constants %.1f KB copied a frame over %llu frames, window cache "
+                     "%llu hits of %llu (%.0f%%); fetch block %llu rebuilds, %llu reuses",
+                     double(c.constBytesCopied) / double(frames) / 1024.0,
+                     (unsigned long long)frames,
+                     (unsigned long long)c.constHits, (unsigned long long)windows,
+                     100.0 * double(c.constHits) / double(windows),
+                     (unsigned long long)c.fetchRebuilds,
+                     (unsigned long long)c.fetchHits);
+            c.constBytesCopied = c.constHits = c.constMisses = 0;
+            c.fetchHits = c.fetchRebuilds = 0;
+        }
+
+        // Four windows a stage (trim only), so draws alternating between two
+        // materials do not copy each other's constants again. The arena is
+        // reset by BeginFrame, which clears g.constantWindows; that flag is
+        // the epoch sentinel here -- a copy below sets it, so finding it
+        // clear with entries held means the arena moved on without us.
+        struct WindowEntry
+        {
+            uint64_t stamp = 0;
+            uint32_t base = 0, at = 0, count = 0;
+            bool valid = false;
+        };
+        WindowEntry g_windowCache[2][4];
+        uint32_t g_windowCursor[2]{};
+    }
+
     // The file holds 512 vec4 and a stage sees 256 from wherever its base says --
     // for a pixel shader usually 256, so uploading the low half twice would hand
     // it the vertex shader's constants.
@@ -62,27 +128,72 @@ namespace vk::renderer::detail
     // models, light grid spherical harmonic probes, and mobile Mali GPU vectorised
     // uniform loads require the full 256-vec4 window to be fully populated so
     // lighting and bone constants are never truncated or read as uninitialised.
+    // The trim switch is the experiment against that: only the vec4 the
+    // program names are copied and stamped (a program that indexes
+    // constants at run time still gets all 256). The allocation stays the
+    // full window, so the descriptor's range never leaves it; the tail
+    // holds whatever the arena held, unread by a program that names less.
     uint32_t WriteConstantWindow(const gpu::RegisterFile& r, uint32_t windowRegister,
-                                 uint32_t slot, uint32_t /*needed*/)
+                                 uint32_t slot, uint32_t needed)
     {
         const gpu::ConstantWindow window{ r[windowRegister] };
         const uint32_t base = std::min(window.Base(), 256u);
         const uint32_t first = gpu::kConstantBaseAlu + base * 4;
         constexpr uint32_t kWindowCount = 256;
-        constexpr uint32_t bytes = kWindowCount * 16;
+        const bool trim = ConstTrimOn();
+        // One vec4 at least, so a program reading no constants still gets an
+        // offset inside the arena rather than its end.
+        const uint32_t count = trim ? std::clamp(needed, 1u, kWindowCount) : kWindowCount;
+        const uint32_t bytes = count * 16;
+        const uint64_t stamp = r.StampOf(first, count * 4);
 
         State::Cached& cache = g.constantWindows[slot];
-        if (cache.valid && cache.base == base &&
-            cache.stamp == r.StampOf(first, kWindowCount * 4))
+        if (!trim)
         {
-            g.arenaReused[kArenaConstants] += bytes;
-            return cache.at;
+            if (cache.valid && cache.base == base && cache.stamp == stamp)
+            {
+                g.arenaReused[kArenaConstants] += bytes;
+                g_arenaCounters.constHits++;
+                return cache.at;
+            }
+            const uint32_t at = Allocate(bytes, kArenaConstants);
+            if (at == UINT32_MAX) return at;
+            std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
+            cache = { stamp, base, at, true, kWindowCount };
+            g_arenaCounters.constMisses++;
+            g_arenaCounters.constBytesCopied += bytes;
+            return at;
         }
 
-        const uint32_t at = Allocate(bytes, kArenaConstants);
+        if (!cache.valid)
+            for (WindowEntry& entry : g_windowCache[slot]) entry.valid = false;
+        for (const WindowEntry& entry : g_windowCache[slot])
+        {
+            // A copy holding at least `count` vec4 whose stamp still matches
+            // over those vec4: a write inside them would have moved the
+            // stamp past the copy's, and one past them is not read.
+            if (entry.valid && entry.base == base && entry.count >= count &&
+                entry.stamp == stamp)
+            {
+                g.arenaReused[kArenaConstants] += kWindowCount * 16;
+                g_arenaCounters.constHits++;
+                return entry.at;
+            }
+        }
+
+        const uint32_t at = Allocate(kWindowCount * 16, kArenaConstants);
         if (at == UINT32_MAX) return at;
         std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
-        cache = { r.StampOf(first, kWindowCount * 4), base, at, true, kWindowCount };
+        // Replace an empty place, else this base's stale copy, else round
+        // the ring.
+        WindowEntry* place = nullptr;
+        for (WindowEntry& entry : g_windowCache[slot])
+            if (!entry.valid || entry.base == base) { place = &entry; break; }
+        if (!place) place = &g_windowCache[slot][g_windowCursor[slot]++ & 3];
+        *place = { stamp, base, at, count, true };
+        cache = { stamp, base, at, true, count };
+        g_arenaCounters.constMisses++;
+        g_arenaCounters.constBytesCopied += bytes;
         return at;
     }
 
@@ -134,29 +245,35 @@ namespace vk::renderer::detail
     {
         const uint32_t (&subs)[3] = program.vertexFetchSubs;
         ConstantOffsets out{ 0, 0, 0, 0, 0, false };
+        MaybeLogArenaCounters();
+        const uint32_t vertexNeeded = ConstantsNeeded(program);
+        const uint32_t pixelNeeded = ConstantsNeeded(pixelProgram);
 
-        out.vertexFloats = WriteConstantWindow(r, gpu::SQ_VS_CONST, 0,
-                                               ConstantsNeeded(program));
+        out.vertexFloats = WriteConstantWindow(r, gpu::SQ_VS_CONST, 0, vertexNeeded);
         if (out.vertexFloats == UINT32_MAX) return out;
         if (modelScale != 1.0f)
         {
             // A model's world matrix is c0..c2 (three rows, translation in w). Its
             // rotation part scaled grows the model about its own centre. The shared
-            // window is cached for other draws, so the scaled one is a copy.
-            constexpr uint32_t bytes = bindings::kBlockBytes[bindings::kVertexFloats];
-            const uint32_t at = Allocate(bytes, kArenaConstants);
+            // window is cached for other draws, so the scaled one is a copy. Under
+            // the trim the copy is only what the window copy holds.
+            const uint32_t copied = ConstTrimOn()
+                                        ? std::clamp(vertexNeeded, 1u, 256u)
+                                        : bindings::kFloatConstants;
+            const uint32_t bytes = copied * 16;
+            const uint32_t at = Allocate(bindings::kBlockBytes[bindings::kVertexFloats],
+                                         kArenaConstants);
             if (at == UINT32_MAX) { out.vertexFloats = UINT32_MAX; return out; }
             std::memcpy(g.arenaMapped + at, g.arenaMapped + out.vertexFloats, bytes);
             float* rows = reinterpret_cast<float*>(g.arenaMapped + at);
-            for (uint32_t row = 0; row < 3; row++)
+            for (uint32_t row = 0; row < std::min(3u, copied); row++)
                 for (uint32_t k = 0; k < 3; k++) rows[row * 4 + k] *= modelScale;
             out.vertexFloats = at;
         }
-        out.pixelFloats = WriteConstantWindow(r, gpu::SQ_PS_CONST, 1,
-                                              ConstantsNeeded(pixelProgram));
+        out.pixelFloats = WriteConstantWindow(r, gpu::SQ_PS_CONST, 1, pixelNeeded);
         if (out.pixelFloats == UINT32_MAX) return out;
         if (g.drawRecord)
-            NoteConstantWindows(r, ConstantsNeeded(program), ConstantsNeeded(pixelProgram));
+            NoteConstantWindows(r, vertexNeeded, pixelNeeded);
 
         // The assembled block depends on the fetch registers and on which groups
         // the shader reads, and the vertex copies it points at stay where they are
@@ -175,6 +292,7 @@ namespace vk::renderer::detail
         {
             if (g.drawRecord) NoteVertexWindow(nullptr, 0);   // the previous draw's
             g.arenaReused[kArenaConstants] += 96 * 16;
+            g_arenaCounters.fetchHits++;
             out.fetch = g.fetchBlock.at;
             out.booleans = g.booleans.at;
             out.loops = g.loops.at;
@@ -183,10 +301,15 @@ namespace vk::renderer::detail
         }
         out.fetch = Allocate(96 * 16, kArenaConstants);
         if (out.fetch == UINT32_MAX) return out;
+        g_arenaCounters.fetchRebuilds++;
         // Assembled here and copied across once: the arena is write-combined
         // memory, and the rewriting below reads back what it has just written.
+        // Under the trim the block is not zeroed whole first: every entry's
+        // two padding dwords -- the only part the loop below does not write
+        // -- are zeroed in the loop, so the assembled bytes are the same.
         alignas(64) uint32_t fetch[96 * 4];
-        std::memset(fetch, 0, sizeof fetch);
+        const bool trim = ConstTrimOn();
+        if (!trim) std::memset(fetch, 0, sizeof fetch);
         for (uint32_t group = 0; group < 32; group++)
         {
             const uint32_t* source = &r.values[gpu::kConstantBaseFetch + group * 6];
@@ -195,6 +318,7 @@ namespace vk::renderer::detail
                 uint32_t* entry = fetch + (group * 3 + sub) * 4;
                 entry[0] = source[sub * 2];
                 entry[1] = source[sub * 2 + 1];
+                if (trim) entry[2] = entry[3] = 0;
             }
         }
 

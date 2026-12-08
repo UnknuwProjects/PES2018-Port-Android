@@ -29,6 +29,84 @@ namespace vk::renderer::detail
     namespace
     {
         std::mutex g_shadersMutex;
+
+        // The last four pipelines FindPipeline answered with, so a run of
+        // draws alternating between a few materials pays neither the mutex
+        // nor the hash. FindPipeline's caller is the draw thread alone.
+        // Only hits are kept -- a miss may be built a moment later -- and
+        // the whole cache goes when an optimised link replaces a pipeline
+        // (g.pipelinesOptimised moves, whoever ran TakeOptimisedPipelines)
+        // or the device changes under it (a shutdown and a new run). A
+        // handle handed out just before such a swap stays valid: replaced
+        // pipelines are destroyed only at shutdown.
+        struct PipelineCacheEntry
+        {
+            PipelineKey key;
+            VkPipeline pipeline = VK_NULL_HANDLE;
+            bool valid = false;
+        };
+        PipelineCacheEntry g_pipelineCache[4];
+        uint32_t g_pipelineCursor = 0;
+        uint64_t g_pipelineCacheOptimised = ~uint64_t(0);
+        VkDevice g_pipelineCacheDevice = VK_NULL_HANDLE;
+
+        // Four shaders a stage beside State::lastShader's one, on the same
+        // terms: entries in g.shaders never move or leave until Shutdown
+        // clears the map and lastShader with it, so a clear lastShader is
+        // the epoch sentinel -- the widened cache goes with it.
+        struct ShaderCacheEntry
+        {
+            uint64_t hash = 0;
+            const Shader* shader = nullptr;
+        };
+        ShaderCacheEntry g_shaderCache[2][4];
+        uint32_t g_shaderCursor[2]{};
+
+        void RememberShader(uint32_t type, uint64_t hash, const Shader* shader)
+        {
+            ShaderCacheEntry* place = nullptr;
+            for (ShaderCacheEntry& entry : g_shaderCache[type])
+                if (!entry.shader || entry.hash == hash) { place = &entry; break; }
+            if (!place) place = &g_shaderCache[type][g_shaderCursor[type]++ & 3];
+            *place = { hash, shader };
+        }
+
+        struct PipelineCounters
+        {
+            uint64_t cacheHits = 0, mapHits = 0, misses = 0;
+            uint64_t shaderHits = 0, shaderLookups = 0;
+            uint64_t lastLogFrame = 0;
+            bool primed = false;
+        };
+        PipelineCounters g_pipelineCounters;
+
+        void MaybeLogPipelineCounters()
+        {
+            PipelineCounters& c = g_pipelineCounters;
+            if (!c.primed)
+            {
+                c.primed = true;
+                c.lastLogFrame = g.frames;
+                return;
+            }
+            const uint64_t frames = g.frames - c.lastLogFrame;
+            if (frames < 600) return;
+            c.lastLogFrame = g.frames;
+            const uint64_t lookups = c.cacheHits + c.mapHits + c.misses;
+            if (lookups)
+                LOGI("perf: pipeline lookups %llu a frame over %llu frames, last-key cache "
+                     "%llu hits (%.0f%%), map %llu, misses %llu; shader cache %llu of %llu",
+                     (unsigned long long)(lookups / frames),
+                     (unsigned long long)frames,
+                     (unsigned long long)c.cacheHits,
+                     100.0 * double(c.cacheHits) / double(lookups),
+                     (unsigned long long)c.mapHits,
+                     (unsigned long long)c.misses,
+                     (unsigned long long)c.shaderHits,
+                     (unsigned long long)c.shaderLookups);
+            c.cacheHits = c.mapHits = c.misses = 0;
+            c.shaderHits = c.shaderLookups = 0;
+        }
     }
 
     // A shader the title has not drawn with before here: taken from the ones
@@ -37,8 +115,23 @@ namespace vk::renderer::detail
     const Shader* ShaderFor(shader::Type type, uint64_t hash, const uint32_t* code, size_t words)
     {
         if (!code || !words) return nullptr;
-        auto& last = g.lastShader[type == shader::Type::Pixel];
-        if (last.shader && last.hash == hash) return last.shader;
+        const uint32_t stage = type == shader::Type::Pixel;
+        auto& last = g.lastShader[stage];
+        g_pipelineCounters.shaderLookups++;
+        if (!last.shader)
+            for (ShaderCacheEntry& entry : g_shaderCache[stage]) entry.shader = nullptr;
+        if (last.shader && last.hash == hash)
+        {
+            g_pipelineCounters.shaderHits++;
+            return last.shader;
+        }
+        for (const ShaderCacheEntry& entry : g_shaderCache[stage])
+            if (entry.shader && entry.hash == hash)
+            {
+                last = { hash, entry.shader };
+                g_pipelineCounters.shaderHits++;
+                return entry.shader;
+            }
         {
             std::lock_guard lock(g_shadersMutex);
             auto found = g.shaders.find(hash);
@@ -46,6 +139,7 @@ namespace vk::renderer::detail
             {
                 if (!found->second.module) return nullptr;
                 last = { hash, &found->second };
+                RememberShader(stage, hash, &found->second);
                 return &found->second;
             }
         }
@@ -84,6 +178,11 @@ namespace vk::renderer::detail
         }
         std::lock_guard lock(g_shadersMutex);
         auto& stored = g.shaders.emplace(hash, std::move(entry)).first->second;
+        if (ok)
+        {
+            last = { hash, &stored };
+            RememberShader(stage, hash, &stored);
+        }
         return ok ? &stored : nullptr;
     }
 
@@ -406,11 +505,39 @@ namespace vk::renderer::detail
 
     VkPipeline FindPipeline(const PipelineKey& key)
     {
+        MaybeLogPipelineCounters();
         TakeOptimisedPipelines();
-        std::lock_guard lock(g_pipelinesMutex);
-        auto found = g.pipelines.find(key);
-        if (found != g.pipelines.end()) return found->second;
-        return VK_NULL_HANDLE;
+        if (g.device != g_pipelineCacheDevice ||
+            g.pipelinesOptimised != g_pipelineCacheOptimised)
+        {
+            for (PipelineCacheEntry& entry : g_pipelineCache) entry.valid = false;
+            g_pipelineCacheDevice = g.device;
+            g_pipelineCacheOptimised = g.pipelinesOptimised;
+        }
+        for (const PipelineCacheEntry& entry : g_pipelineCache)
+            if (entry.valid && entry.key == key)
+            {
+                g_pipelineCounters.cacheHits++;
+                return entry.pipeline;
+            }
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        {
+            std::lock_guard lock(g_pipelinesMutex);
+            auto found = g.pipelines.find(key);
+            if (found != g.pipelines.end()) pipeline = found->second;
+        }
+        if (!pipeline)
+        {
+            g_pipelineCounters.misses++;
+            return VK_NULL_HANDLE;
+        }
+        g_pipelineCounters.mapHits++;
+        PipelineCacheEntry* place = nullptr;
+        for (PipelineCacheEntry& entry : g_pipelineCache)
+            if (!entry.valid || entry.key == key) { place = &entry; break; }
+        if (!place) place = &g_pipelineCache[g_pipelineCursor++ & 3];
+        *place = { key, pipeline, true };
+        return pipeline;
     }
 
     // One build of a key, with the two facts the sync experiment reads back: a

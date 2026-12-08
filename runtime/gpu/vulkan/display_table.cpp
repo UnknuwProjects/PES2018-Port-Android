@@ -59,7 +59,7 @@ namespace
 
         uint32_t held[256]{};       // what the table image currently holds
         bool haveTable = false;
-        uint64_t applied = 0, uploads = 0;
+        uint64_t applied = 0, uploads = 0, identitySkipped = 0;
         bool failed = false;
     };
     State g;
@@ -275,11 +275,36 @@ void vk::display::Apply(void* imageHandle, uint32_t width, uint32_t height, int 
     // pass has anything to do with a bad frame.
     static const bool off = env::Flag("PES17_NO_DISPLAY_TABLE");
     if (off) return;
-    if (!Ready() && !Initialise()) return;
-    VkImage image = static_cast<VkImage>(imageHandle);
 
     uint32_t wanted[256];
     if (!gpu::DisplayColourTable(wanted)) return;
+
+    // An identity ramp -- every channel of entry i converts to i, which is
+    // exactly what the shader would store back -- needs no dispatch, and no
+    // table upload either: `held` keeps naming what the image holds, so a
+    // later ramp equal to it is still answered without an upload.
+    {
+        auto eight = [](uint32_t ten) { return uint8_t((ten * 255 + 511) / 1023); };
+        bool identity = true;
+        for (uint32_t i = 0; i < 256 && identity; i++)
+        {
+            const uint32_t entry = wanted[i];
+            identity = eight((entry >> 20) & 0x3FF) == i &&
+                       eight((entry >> 10) & 0x3FF) == i &&
+                       eight(entry & 0x3FF) == i;
+        }
+        if (identity)
+        {
+            if (!g.identitySkipped)
+                LOGI("display: the title's colour table is the identity ramp; "
+                     "the pass is skipped while it stays one");
+            g.identitySkipped++;
+            return;
+        }
+    }
+
+    if (!Ready() && !Initialise()) return;
+    VkImage image = static_cast<VkImage>(imageHandle);
 
     if (!g.haveTable || std::memcmp(wanted, g.held, sizeof wanted) != 0)
     {
@@ -413,16 +438,20 @@ void vk::display::Shutdown()
     if (g.layout) vkDestroyPipelineLayout(g.device, g.layout, nullptr);
     if (g.setLayout) vkDestroyDescriptorSetLayout(g.device, g.setLayout, nullptr);
     const uint64_t applied = g.applied, uploads = g.uploads;
+    const uint64_t identitySkipped = g.identitySkipped;
     g = State{};
     g.applied = applied;
     g.uploads = uploads;
+    g.identitySkipped = identitySkipped;
 }
 
 void vk::display::Report()
 {
-    if (!g.applied && !g.uploads) return;
-    LOGI("display: the title's colour table applied to %llu frames (%llu table changes)",
-         (unsigned long long)g.applied, (unsigned long long)g.uploads);
+    if (!g.applied && !g.uploads && !g.identitySkipped) return;
+    LOGI("display: the title's colour table applied to %llu frames (%llu table changes, "
+         "%llu identity-ramp frames skipped)",
+         (unsigned long long)g.applied, (unsigned long long)g.uploads,
+         (unsigned long long)g.identitySkipped);
 }
 
 #endif
