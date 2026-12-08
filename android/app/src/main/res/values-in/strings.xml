@@ -63,7 +63,7 @@
     <string name="testing_bindless">Descriptor bindless</string>
     <string name="testing_bindless_hint">Menyala, tekstur tinggal di satu tabel descriptor yang diindeks langsung oleh shader, kalau driver menyediakan descriptor indexing secara utuh; kalau tidak, descriptor set tekstur di-pool dan dipakai ulang, tidak dibuat untuk tiap kombinasi. Mati secara bawaan selama diuji. Perlu mulai ulang.</string>
     <string name="testing_hud_fit">HUD tanpa distorsi</string>
-    <string name="testing_hud_fit_hint">Menyala, dengan kamera bentuk layar di layar yang lebih lebar atau lebih sempit, antarmuka pertandingan (radar, skor, bar nama) mempertahankan proporsi aslinya di area 16:9 di tengah, tidak ikut melar mengikuti layar. Latar menu dan gambar layar penuh tidak diubah. Mati secara bawaan selama diuji. Perlu mulai ulang.</string>
+    <string name="testing_hud_fit_hint">Menyala, dengan kamera bentuk layar di layar yang lebih lebar atau lebih sempit, bagian antarmuka pertandingan yang terklasifikasi untuk itu mempertahankan proporsi aslinya di area 16:9 di tengah, tidak ikut melar mengikuti layar. Latar menu dan gambar layar penuh tidak diubah. Mati secara bawaan selama diuji. Perlu mulai ulang.</string>
     <string name="testing_guest_cpu">Sampler CPU guest</string>
     <string name="testing_guest_cpu_hint">Menyala, thread game diambil sampelnya 250 kali per detik dan fungsi guest tersibuk ditulis ke log setiap 10 detik, jadi pertandingan yang lambat bisa dibaca sesudahnya dan perbaikan berikutnya diarahkan ke tempat yang tepat. Ini alat ukur, bukan pengaturan kecepatan: biarkan mati untuk main biasa. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="testing_lean_barriers">Barrier pass ramping</string>
@@ -172,6 +172,7 @@
     <string name="backup_saves">Cadangkan save…</string>
     <string name="restore_saves">Pulihkan save…</string>
     <string name="saves_backup_hint">Master League, Become a Legend, data edit dan pengaturan, semuanya dalam satu zip yang bisa kamu simpan di mana saja (Downloads, Drive). Salinan juga diambil otomatis setiap kali kamu memulai dari launcher; 5 yang terakhir disimpan. Memulihkan save akan menyisihkan save kamu saat ini sebagai saves.before-restore-… di sampingnya.</string>
+    <string name="saves_autosave_hint">Auto-save Master League adalah pengaturan game-nya sendiri, bukan port ini. Di Master League, buka Detailed Settings dan nyalakan Auto-save; kalau mati, save manual dari menu Master League.</string>
     <string name="restore_from_file">Dari file cadangan…</string>
     <string name="restore_auto_entry">Otomatis: %1$s</string>
     <string name="restore_confirm_title">Ganti save kamu?</string>

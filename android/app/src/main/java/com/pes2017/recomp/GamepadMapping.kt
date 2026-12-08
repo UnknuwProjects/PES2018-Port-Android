@@ -3,6 +3,7 @@ package com.pes2017.recomp
 import android.content.Context
 import android.view.MotionEvent
 import org.json.JSONObject
+import kotlin.math.abs
 import java.io.File
 
 /**
@@ -162,24 +163,88 @@ object GamepadMapping {
         return axes
     }
 
+    /** Past this a right-stick pair is the one being pushed. */
+    const val RIGHT_STICK_PAIR_THRESHOLD = 0.25f
+
+    /**
+     * Which pair of axes a pad's right stick actually moves, remembered
+     * between events. Some pads report both pairs and move only RX/RY,
+     * leaving Z/RZ a steady zero; keying auto on presence alone left
+     * those sticks dead. The pair that moves past the threshold wins
+     * and stays chosen while both rest, so a gentle push after a firm
+     * one still reads; the other pair takes over when it moves and
+     * this one does not, or when it moves clearly harder, so a
+     * drifting unused pair cannot hold the stick hostage.
+     */
+    class RightStickPair {
+        /** True while RX/RY is the pair in use; Z/RZ until RX/RY moves. */
+        var useRxRy: Boolean = false
+            private set
+
+        fun reset() {
+            useRxRy = false
+        }
+
+        /**
+         * Feed one event's two pairs (and whether the pad reports each
+         * at all); returns the pair now in use, true for RX/RY.
+         */
+        fun update(
+            z: Float, rz: Float, rx: Float, ry: Float,
+            hasZPair: Boolean, hasRxPair: Boolean,
+        ): Boolean {
+            if (!hasZPair && hasRxPair) {
+                useRxRy = true
+                return useRxRy
+            }
+            if (!hasRxPair) {
+                useRxRy = false
+                return useRxRy
+            }
+            val zPush = maxOf(abs(z), abs(rz))
+            val rxPush = maxOf(abs(rx), abs(ry))
+            val chosenPush = if (useRxRy) rxPush else zPush
+            val otherPush = if (useRxRy) zPush else rxPush
+            if (otherPush > RIGHT_STICK_PAIR_THRESHOLD &&
+                (chosenPush <= RIGHT_STICK_PAIR_THRESHOLD ||
+                    otherPush > chosenPush + RIGHT_STICK_PAIR_THRESHOLD)
+            ) {
+                useRxRy = !useRxRy
+            }
+            return useRxRy
+        }
+    }
+
     /**
      * The guest stick values (lx, ly, rx, ry) for one motion event.
      * [read] gives a physical axis with its dead zone already taken out;
-     * [has] says whether the pad reports an axis at all, which is what
-     * auto's right-stick fallback keys on. The guest's sticks point up
-     * where Android's point down, so verticals are negated, and an
-     * inverted direction flips once more.
+     * [has] says whether the pad reports an axis at all. Auto's right
+     * stick reads whichever pair [pair] has settled on -- the pair that
+     * moves, not merely the pair that exists -- so the caller keeps one
+     * [RightStickPair] per pad and passes it every event. The guest's
+     * sticks point up where Android's point down, so verticals are
+     * negated, and an inverted direction flips once more.
      */
     fun stickValues(
         axes: StickAxes,
         has: (Int) -> Boolean,
         read: (Int) -> Float,
+        pair: RightStickPair = RightStickPair(),
     ): FloatArray {
+        // Both pairs are read every event, whichever is in use, or the
+        // moving one could never be noticed. A named axis still wins
+        // for its own direction; the pair only decides auto.
+        val useRxRy = pair.update(
+            read(MotionEvent.AXIS_Z), read(MotionEvent.AXIS_RZ),
+            read(MotionEvent.AXIS_RX), read(MotionEvent.AXIS_RY),
+            hasZPair = has(MotionEvent.AXIS_Z) || has(MotionEvent.AXIS_RZ),
+            hasRxPair = has(MotionEvent.AXIS_RX) || has(MotionEvent.AXIS_RY),
+        )
         fun value(guest: String, auto: Int, fallback: Int?): Float {
             val named = axisConstant(axes.choice(guest))
             val raw = when {
                 named != null -> read(named)
-                fallback != null && !has(auto) -> read(fallback)
+                fallback != null && useRxRy -> read(fallback)
                 else -> read(auto)
             }
             val up = if (guest == "ly" || guest == "ry") -raw else raw

@@ -1133,6 +1133,11 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The dialogs, the editor and the pause panel come first; a pad
         // should not play the match through a menu.
+        if (overlay.editing) {
+            // The combo picker answers DPAD_CENTER/BACK, not a pad's
+            // A/B; B with no dialog open is the way out of the editor.
+            return super.dispatchKeyEvent(ControlEditPanel.editorKey(event))
+        }
         if (panelOpen) {
             if (isPadEvent(event)) {
                 // Only player 1's pad drives the panel, and only while

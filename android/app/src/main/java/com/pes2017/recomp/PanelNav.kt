@@ -34,6 +34,17 @@ object PanelNav {
     const val SCROLL_TICK_MS = 50L
 
     /**
+     * Inside this the right stick does not scroll. Wider than the old
+     * 0.25, which a drifting stick could sit past and scroll the page
+     * by itself; a deliberate push past a third still scrolls, and a
+     * device reporting a wider flat zone widens it further.
+     */
+    const val SCROLL_DEADZONE = 0.35f
+
+    /** No motion event for this long and the held sticks are let go. */
+    const val MOTION_STALE_MS = 500L
+
+    /**
      * The direction the hat or left stick asks for. The hat wins over
      * the stick on its own axis, because many pads report the d-pad
      * only as hat axes and a resting stick must not outvote it. The
@@ -56,15 +67,31 @@ object PanelNav {
         else -> 0
     }
 
+    /** The scroll deadzone in force: ours, or the device's flat zone if wider. */
+    fun scrollDeadzone(flat: Float): Float =
+        maxOf(SCROLL_DEADZONE, flat).coerceAtMost(0.8f)
+
     /**
      * Pixels one scroll tick moves the page for the right stick's
-     * vertical push: nothing inside a smaller deadzone, then growing
-     * with the push so a nudge creeps and full tilt flies.
+     * vertical push: nothing inside [deadzone], then growing with the
+     * push past it so a nudge creeps and full tilt flies.
      */
-    fun scrollPixels(rightY: Float): Int {
-        if (abs(rightY) <= 0.25f) return 0
-        return (rightY * 260f).roundToInt()
+    fun scrollPixels(rightY: Float, deadzone: Float = SCROLL_DEADZONE): Int {
+        val push = abs(rightY)
+        if (push <= deadzone) return 0
+        val excess = ((push - deadzone) / (1f - deadzone).coerceAtLeast(0.05f))
+            .coerceIn(0f, 1f)
+        val pixels = (excess * 260f).roundToInt()
+        return if (rightY < 0) -pixels else pixels
     }
+
+    /**
+     * Whether the pad has gone quiet: a steady hold repeats from the
+     * ticker, but a pad that stops sending events altogether -- let
+     * go, disconnected, focus lost -- must not repeat forever.
+     */
+    fun motionStale(lastMotionAtMs: Long, nowMs: Long): Boolean =
+        lastMotionAtMs > 0 && nowMs - lastMotionAtMs > MOTION_STALE_MS
 
     /**
      * Whether a held input steps now: at once when it first asks or

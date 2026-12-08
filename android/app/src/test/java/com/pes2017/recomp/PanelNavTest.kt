@@ -31,6 +31,13 @@ class PanelNavTest {
         assertEquals(0, PanelNav.sliderStep(0.4f))
         assertEquals(0, PanelNav.scrollPixels(0.2f))
         assertEquals(0, PanelNav.scrollPixels(-0.2f))
+        // Drift past the old 0.25 threshold no longer scrolls by itself.
+        assertEquals(0, PanelNav.scrollPixels(0.3f))
+        assertEquals(0, PanelNav.scrollPixels(-0.34f))
+        // A device flat zone wider than ours widens the deadzone.
+        assertEquals(0, PanelNav.scrollPixels(0.45f, PanelNav.scrollDeadzone(0.5f)))
+        assertTrue(PanelNav.scrollPixels(0.6f, PanelNav.scrollDeadzone(0.5f)) > 0)
+        assertEquals(PanelNav.SCROLL_DEADZONE, PanelNav.scrollDeadzone(0.05f), 0.0001f)
     }
 
     @Test
@@ -53,6 +60,14 @@ class PanelNavTest {
         assertTrue(PanelNav.scrollPixels(0.5f) > 0)
         assertTrue(PanelNav.scrollPixels(-1f) < 0)
         assertEquals(-PanelNav.scrollPixels(1f), PanelNav.scrollPixels(-1f))
+    }
+
+    @Test
+    fun aQuietPadStopsRepeating() {
+        assertFalse(PanelNav.motionStale(1000, 1500))
+        assertTrue(PanelNav.motionStale(1000, 1501))
+        // No event yet is not stale; nothing is held to let go of.
+        assertFalse(PanelNav.motionStale(0, 100000))
     }
 
     @Test

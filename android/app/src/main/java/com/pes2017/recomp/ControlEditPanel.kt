@@ -2,6 +2,7 @@ package com.pes2017.recomp
 
 import android.app.Activity
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -77,6 +78,29 @@ class ControlEditPanel(
             ).apply { marginStart = (6 * dp).roundToInt() })
         }
     }
+
+    companion object {
+        /**
+         * A pad key as the editor's dialogs understand it. The combo
+         * picker is a multi-choice dialog: it ticks with DPAD_CENTER
+         * and cancels with BACK, and a pad's A/B are neither, so
+         * without this the combo editor could not be driven -- or
+         * even left -- from the pad that opened it.
+         */
+        fun editorKey(event: KeyEvent): KeyEvent {
+            val mapped = when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_DPAD_CENTER
+                KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BACK
+                else -> return event
+            }
+            return KeyEvent(
+                event.downTime, event.eventTime, event.action, mapped,
+                event.repeatCount, event.metaState, event.deviceId,
+                event.scanCode, event.flags, event.source,
+            )
+        }
+    }
+
     private var current: ControlElement? = null
     private var attached = false
     private var atTop = false

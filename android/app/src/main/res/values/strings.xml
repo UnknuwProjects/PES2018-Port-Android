@@ -63,7 +63,7 @@
     <string name="testing_bindless">Bindless descriptors</string>
     <string name="testing_bindless_hint">On, textures live in one descriptor table the shader indexes directly, where the driver offers descriptor indexing whole; otherwise texture descriptor sets are pooled and reused instead of made for every combination. Off by default while it is tested. Needs a restart.</string>
     <string name="testing_hud_fit">Undistorted HUD</string>
-    <string name="testing_hud_fit_hint">On, with the screen-shape camera on a wider or narrower screen, the match interface (radar, score, name bars) keeps its authored proportions in a centred 16:9 area instead of stretching with the screen. Menu backgrounds and full-screen pictures are untouched. Off by default while it is tested. Needs a restart.</string>
+    <string name="testing_hud_fit_hint">On, with the screen-shape camera on a wider or narrower screen, the parts of the match interface classified for it keep their authored proportions in a centred 16:9 area instead of stretching with the screen. Menu backgrounds and full-screen pictures are untouched. Off by default while it is tested. Needs a restart.</string>
     <string name="testing_guest_cpu">Guest CPU sampler</string>
     <string name="testing_guest_cpu_hint">On, the game threads are sampled 250 times a second and the busiest guest functions are written to the log every 10 seconds, so a slow match can be read afterwards and the next fix aimed at the right place. It is a measuring tool, not a speed setting: leave it off for normal play. Off by default. Needs a restart.</string>
     <string name="testing_lean_barriers">Lean pass barriers</string>
@@ -172,6 +172,7 @@
     <string name="backup_saves">Back up saves…</string>
     <string name="restore_saves">Restore saves…</string>
     <string name="saves_backup_hint">Master League, Become a Legend, edit data and settings, all in one zip you can keep anywhere (Downloads, Drive). A copy is also taken automatically each time you kick off from the launcher; the last 5 are kept. Restoring keeps your current saves as saves.before-restore-… beside them.</string>
+    <string name="saves_autosave_hint">Master League auto-save is the game\'s own setting, not the port\'s. In Master League, open Detailed Settings and turn Auto-save on; with it off, save by hand from the Master League menu.</string>
     <string name="restore_from_file">From a backup file…</string>
     <string name="restore_auto_entry">Automatic: %1$s</string>
     <string name="restore_confirm_title">Replace your saves?</string>

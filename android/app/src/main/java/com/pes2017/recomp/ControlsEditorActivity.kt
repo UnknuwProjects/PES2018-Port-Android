@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -62,6 +63,10 @@ class ControlsEditorActivity : LocalizedActivity() {
             override fun handleOnBackPressed() = finish()
         })
     }
+
+    // The combo picker answers DPAD_CENTER/BACK, not a pad's A/B.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        super.dispatchKeyEvent(ControlEditPanel.editorKey(event))
 
     override fun onPause() {
         super.onPause()

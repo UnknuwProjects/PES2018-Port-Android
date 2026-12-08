@@ -67,6 +67,9 @@ class GamepadInput(private val context: Context) {
     /** The stick axes in force per slot, resolved with the assignments. */
     private val slotAxes = Array(4) { GamepadMapping.StickAxes() }
 
+    /** Which right-stick pair each slot's pad moves, settled per pad. */
+    private val slotRightPair = Array(4) { GamepadMapping.RightStickPair() }
+
     /** Physical sources held per slot: keys, the hat, and trigger axes past halfway. */
     private val heldSources = Array(4) { HashSet<String>() }
     private val hatSources = Array(4) { HashSet<String>() }
@@ -210,6 +213,8 @@ class GamepadInput(private val context: Context) {
         slots[device.id] = slot
         slotAssignments[slot] = GamepadMapping.resolveAssignments(profile)
         slotAxes[slot] = GamepadMapping.resolveAxes(profile)
+        // A new pad in the slot settles its own right-stick pair.
+        slotRightPair[slot].reset()
         clearSlot(slot)
         return slot
     }
@@ -327,6 +332,7 @@ class GamepadInput(private val context: Context) {
         // itself, so no remap can lock the player out of it.
         val sticks = GamepadMapping.stickValues(
             slotAxes[slot], { has(event, it) }, { axis(event, it) },
+            slotRightPair[slot],
         )
         sticks.copyInto(axes[slot])
 

@@ -1112,6 +1112,12 @@
                         android:layout_height="wrap_content"
                         android:text="@string/saves_backup_hint" />
 
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/saves_autosave_hint" />
+
                 </LinearLayout>
 
                 <!-- PATCHES: what is installed, read-only. The actions stay on

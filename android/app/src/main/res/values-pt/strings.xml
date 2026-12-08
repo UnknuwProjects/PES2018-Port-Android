@@ -63,7 +63,7 @@
     <string name="testing_bindless">Descritores bindless</string>
     <string name="testing_bindless_hint">Ligado, as texturas vivem numa tabela de descritores que o shader indexa diretamente, se o driver oferecer descriptor indexing completo; senão, os conjuntos de descritores de textura são reutilizados em vez de criados para cada combinação. Desligado por padrão enquanto é testado. Precisa reiniciar.</string>
     <string name="testing_hud_fit">HUD sem distorção</string>
-    <string name="testing_hud_fit_hint">Ligado, com a câmera no formato da tela numa tela mais larga ou mais estreita, a interface da partida (radar, placar, barras de nomes) mantém as proporções originais numa área 16:9 centralizada em vez de esticar com a tela. Fundos de menu e imagens em tela cheia não são alterados. Desligado por padrão enquanto é testado. Precisa reiniciar.</string>
+    <string name="testing_hud_fit_hint">Ligado, com a câmera no formato da tela numa tela mais larga ou mais estreita, as partes da interface da partida classificadas para isso mantêm as proporções originais numa área 16:9 centralizada em vez de esticar com a tela. Fundos de menu e imagens em tela cheia não são alterados. Desligado por padrão enquanto é testado. Precisa reiniciar.</string>
     <string name="testing_guest_cpu">Amostrador de CPU guest</string>
     <string name="testing_guest_cpu_hint">Ligado, as threads do jogo são amostradas 250 vezes por segundo e as funções guest mais ocupadas são escritas no log a cada 10 segundos, para uma partida lenta poder ser lida depois e a próxima correção ir ao lugar certo. É uma ferramenta de medição, não um ajuste de velocidade: deixe desligado para jogar normal. Desligado por padrão. Precisa reiniciar.</string>
     <string name="testing_lean_barriers">Barreiras de passe leves</string>
@@ -172,6 +172,7 @@
     <string name="backup_saves">Fazer backup dos saves…</string>
     <string name="restore_saves">Restaurar saves…</string>
     <string name="saves_backup_hint">Master League, Become a Legend, dados de edição e configurações, tudo em um zip que você pode guardar onde quiser (Downloads, Drive). Uma cópia também é feita automaticamente sempre que você começa pelo launcher; as últimas 5 são mantidas. Restaurar mantém seus saves atuais como saves.before-restore-… ao lado deles.</string>
+    <string name="saves_autosave_hint">O salvamento automático da Master League é uma configuração do próprio jogo, não do port. Na Master League, abra Detailed Settings e ative o Auto-save; com ele desligado, salve manualmente pelo menu da Master League.</string>
     <string name="restore_from_file">De um arquivo de backup…</string>
     <string name="restore_auto_entry">Automático: %1$s</string>
     <string name="restore_confirm_title">Substituir seus saves?</string>

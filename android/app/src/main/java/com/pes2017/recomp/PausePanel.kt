@@ -189,22 +189,52 @@ class PausePanel(
     private var sliderSteppedAt = 0L
     private var scrollPush = 0f
     private var scrollTickedAt = 0L
+    private var scrollDeadzone = PanelNav.SCROLL_DEADZONE
+
+    // The pad's right-stick pair, settled the same way the match
+    // settles it: some pads report Z/RZ as a steady zero and move
+    // RX/RY, and presence alone left this panel's stick dead.
+    private val rightPair = GamepadMapping.RightStickPair()
+    private var rightPairDeviceId = -1
+
+    // When the pad last sent a motion event. A steady hold repeats
+    // from the ticker, but only while the pad is still speaking: a
+    // pad that goes quiet (let go, disconnected, focus lost) must
+    // not keep stepping or scrolling on its last word forever.
+    private var lastMotionAt = 0L
+    private var navTickerArmed = false
     private val navHandler = Handler(Looper.getMainLooper())
     private val navTicker = object : Runnable {
         override fun run() {
+            navTickerArmed = false
             if (!isOpen) return
-            tickSticks(SystemClock.uptimeMillis())
-            if (stickDirection != PanelNav.NONE || sliderDirection != 0 || scrollPush != 0f) {
-                navHandler.postDelayed(this, PanelNav.SCROLL_TICK_MS)
+            val now = SystemClock.uptimeMillis()
+            if (PanelNav.motionStale(lastMotionAt, now)) {
+                stickDirection = PanelNav.NONE
+                sliderDirection = 0
+                scrollPush = 0f
+                return
             }
+            tickSticks(now)
+            armNavTicker()
         }
     }
 
+    /**
+     * Post the ticker if it is not already posted. A chatty pad sends
+     * motion events faster than the tick; re-posting on every one
+     * pushed the tick back forever and the right stick never
+     * scrolled, because scrolling only happens in the tick.
+     */
     private fun armNavTicker() {
-        navHandler.removeCallbacks(navTicker)
-        if (stickDirection != PanelNav.NONE || sliderDirection != 0 || scrollPush != 0f) {
-            navHandler.postDelayed(navTicker, PanelNav.SCROLL_TICK_MS)
+        if (stickDirection == PanelNav.NONE && sliderDirection == 0 && scrollPush == 0f) {
+            navHandler.removeCallbacks(navTicker)
+            navTickerArmed = false
+            return
         }
+        if (navTickerArmed) return
+        navTickerArmed = true
+        navHandler.postDelayed(navTicker, PanelNav.SCROLL_TICK_MS)
     }
 
     var isOpen = false
@@ -772,7 +802,9 @@ class PausePanel(
         stickDirection = 0
         sliderDirection = 0
         scrollPush = 0f
+        lastMotionAt = 0L
         navHandler.removeCallbacks(navTicker)
+        navTickerArmed = false
         view.visibility = View.GONE
         isOpen = false
     }
@@ -1022,6 +1054,7 @@ class PausePanel(
      */
     fun handleMotionEvent(event: MotionEvent): Boolean {
         if (!isOpen || event.action != MotionEvent.ACTION_MOVE) return false
+        lastMotionAt = event.eventTime
         val direction = PanelNav.direction(
             event.getAxisValue(MotionEvent.AXIS_HAT_X),
             event.getAxisValue(MotionEvent.AXIS_HAT_Y),
@@ -1043,17 +1076,27 @@ class PausePanel(
             stickDirection = direction
         }
 
-        // Presence, not a nonzero reading, picks the axis pair -- the
-        // same test the match uses. A pad reporting both pairs with
-        // the right stick on RX/RY reads Z/RZ as a steady zero, and
-        // keying on that zero left the panel's right stick dead.
+        // The moving pair picks the axes -- the same test the match
+        // uses. A pad reporting both pairs with the right stick on
+        // RX/RY reads Z/RZ as a steady zero, and keying on presence
+        // alone left the panel's right stick dead.
         fun hasAxis(axis: Int): Boolean =
             event.device?.getMotionRange(axis, event.source) != null
-        val rx = if (hasAxis(MotionEvent.AXIS_Z)) {
-            event.getAxisValue(MotionEvent.AXIS_Z)
-        } else {
-            event.getAxisValue(MotionEvent.AXIS_RX)
+        if (event.deviceId != rightPairDeviceId) {
+            rightPairDeviceId = event.deviceId
+            rightPair.reset()
         }
+        val useRxRy = rightPair.update(
+            event.getAxisValue(MotionEvent.AXIS_Z),
+            event.getAxisValue(MotionEvent.AXIS_RZ),
+            event.getAxisValue(MotionEvent.AXIS_RX),
+            event.getAxisValue(MotionEvent.AXIS_RY),
+            hasZPair = hasAxis(MotionEvent.AXIS_Z) || hasAxis(MotionEvent.AXIS_RZ),
+            hasRxPair = hasAxis(MotionEvent.AXIS_RX) || hasAxis(MotionEvent.AXIS_RY),
+        )
+        val rx = event.getAxisValue(
+            if (useRxRy) MotionEvent.AXIS_RX else MotionEvent.AXIS_Z,
+        )
         val slider = PanelNav.sliderStep(rx)
         if (slider == 0) {
             sliderDirection = 0
@@ -1069,12 +1112,14 @@ class PausePanel(
             sliderDirection = slider
         }
 
-        val ry = if (hasAxis(MotionEvent.AXIS_RZ)) {
-            event.getAxisValue(MotionEvent.AXIS_RZ)
-        } else {
-            event.getAxisValue(MotionEvent.AXIS_RY)
-        }
-        scrollPush = if (PanelNav.scrollPixels(ry) == 0) 0f else ry
+        val ryAxis = if (useRxRy) MotionEvent.AXIS_RY else MotionEvent.AXIS_RZ
+        val ry = event.getAxisValue(ryAxis)
+        // The device's own flat zone widens the scroll deadzone, so a
+        // stick resting past the plain threshold does not scroll the
+        // page by itself.
+        val flat = event.device?.getMotionRange(ryAxis, event.source)?.flat ?: 0f
+        scrollDeadzone = PanelNav.scrollDeadzone(flat)
+        scrollPush = if (PanelNav.scrollPixels(ry, scrollDeadzone) == 0) 0f else ry
         armNavTicker()
         return true
     }
@@ -1096,7 +1141,7 @@ class PausePanel(
         if (scrollPush != 0f && nowMs - scrollTickedAt >= PanelNav.SCROLL_TICK_MS) {
             scrollTickedAt = nowMs
             (tabPages.getOrNull(tab) as? ScrollView)?.scrollBy(
-                0, PanelNav.scrollPixels(scrollPush),
+                0, PanelNav.scrollPixels(scrollPush, scrollDeadzone),
             )
         }
     }

@@ -2,6 +2,8 @@ package com.pes2017.recomp
 
 import android.view.MotionEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Per-pad mapping: defaults, overrides, combos, and analog triggers. */
@@ -92,8 +94,9 @@ class GamepadMappingTest {
         axes: GamepadMapping.StickAxes,
         present: Set<Int>,
         values: Map<Int, Float>,
+        pair: GamepadMapping.RightStickPair = GamepadMapping.RightStickPair(),
     ): FloatArray = GamepadMapping.stickValues(
-        axes, has = { it in present }, read = { values[it] ?: 0f },
+        axes, has = { it in present }, read = { values[it] ?: 0f }, pair = pair,
     )
 
     private val allAxes = setOf(
@@ -121,6 +124,52 @@ class GamepadMappingTest {
         val values = sticks(GamepadMapping.StickAxes(), present, sample)
         assertEquals(0.9f, values[2], 0.0001f)
         assertEquals(0.9f, values[3], 0.0001f)
+    }
+
+    @Test
+    fun autoRightStickFollowsTheMovingPair() {
+        // Both pairs reported, Z/RZ a steady zero, the stick on RX/RY.
+        val pair = GamepadMapping.RightStickPair()
+        val moved = mapOf(
+            MotionEvent.AXIS_Z to 0f, MotionEvent.AXIS_RZ to 0f,
+            MotionEvent.AXIS_RX to 0.8f, MotionEvent.AXIS_RY to -0.6f,
+        )
+        val values = sticks(GamepadMapping.StickAxes(), allAxes, moved, pair)
+        assertEquals(0.8f, values[2], 0.0001f)
+        assertEquals(0.6f, values[3], 0.0001f)
+        assertTrue(pair.useRxRy)
+        // Sticky: a gentle push under the threshold still reads RX/RY.
+        val gentle = mapOf(
+            MotionEvent.AXIS_Z to 0f, MotionEvent.AXIS_RZ to 0f,
+            MotionEvent.AXIS_RX to 0.1f, MotionEvent.AXIS_RY to 0.05f,
+        )
+        val gentleValues = sticks(GamepadMapping.StickAxes(), allAxes, gentle, pair)
+        assertEquals(0.1f, gentleValues[2], 0.0001f)
+        assertEquals(-0.05f, gentleValues[3], 0.0001f)
+        // And Z/RZ moving while RX/RY rests takes the stick back.
+        val back = mapOf(
+            MotionEvent.AXIS_Z to -0.7f, MotionEvent.AXIS_RZ to 0.2f,
+            MotionEvent.AXIS_RX to 0f, MotionEvent.AXIS_RY to 0f,
+        )
+        val backValues = sticks(GamepadMapping.StickAxes(), allAxes, back, pair)
+        assertEquals(-0.7f, backValues[2], 0.0001f)
+        assertFalse(pair.useRxRy)
+    }
+
+    @Test
+    fun aDriftingUnusedPairDoesNotStealTheStick() {
+        // Z/RZ in use and pushed; RX/RY drifting less hard stays unused.
+        val pair = GamepadMapping.RightStickPair()
+        val values = sticks(
+            GamepadMapping.StickAxes(), allAxes,
+            mapOf(
+                MotionEvent.AXIS_Z to 0.9f, MotionEvent.AXIS_RZ to 0f,
+                MotionEvent.AXIS_RX to 0.4f, MotionEvent.AXIS_RY to 0f,
+            ),
+            pair,
+        )
+        assertEquals(0.9f, values[2], 0.0001f)
+        assertFalse(pair.useRxRy)
     }
 
     @Test

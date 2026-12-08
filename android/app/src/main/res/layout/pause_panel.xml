@@ -938,6 +938,12 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/panel_cheats_note" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/saves_autosave_hint" />
                 </LinearLayout>
             </ScrollView>
 
