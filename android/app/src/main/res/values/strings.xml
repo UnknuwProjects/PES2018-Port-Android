@@ -72,6 +72,14 @@
     <string name="testing_adaptive_sharpen_hint">On, FSR sharpening follows the scene scale and the stretch to the screen: stronger when dynamic resolution has stepped the scene down, gentler at full scene scale or a near-1x stretch, where the plain stretch is used instead. Only acts while FSR is on. Off by default; the Potato and Low presets turn it on. Needs a restart.</string>
     <string name="testing_framegen_lite">Frame generation lite</string>
     <string name="testing_framegen_lite_hint">On, frame generation spends less: no made frame in menus, none for a pair of frames that missed its refresh or lost a frame between them (the real frame shows at once instead), a still score and radar kept steadier in the made frame, and no repeated fetch where two motion guesses are near enough the same. Only acts while frame generation is on. Off by default. Needs a restart.</string>
+    <string name="testing_deep_queue">Deep submit queue</string>
+    <string name="testing_deep_queue_hint">On, the renderer may queue about a frame of submissions and the presenter holds three frames, so the game thread waits less on the GPU. Uses more memory; frame generation keeps the old depth. Off by default. Needs a restart.</string>
+    <string name="testing_ambient_cull">Ambient cull (staff and boards)</string>
+    <string name="testing_ambient_cull_hint">On, cameraman, staff, board and flag candidate draws are counted in the log. Nothing is culled yet; the counts decide what can be removed safely. Off by default. Needs a restart.</string>
+    <string name="testing_const_trim">Constant copy trim</string>
+    <string name="testing_const_trim_hint">On, only the shader constants a program reads are copied each draw, instead of the whole window. Watch for wrong lighting or bones. Off by default. Needs a restart.</string>
+    <string name="testing_upload_trim">Upload trim</string>
+    <string name="testing_upload_trim_hint">On, texture uploads reuse staging and stack buffers instead of allocating. Off by default. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>

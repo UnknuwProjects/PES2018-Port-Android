@@ -189,6 +189,10 @@ class DeviceProfileTest {
             assertFalse(p.guestCpu)
             assertFalse(p.leanBarriers)
             assertFalse(p.framegenLite)
+            assertFalse(p.deepQueue)
+            assertFalse(p.ambientCull)
+            assertFalse(p.constTrim)
+            assertFalse(p.uploadTrim)
         }
     }
 

@@ -72,6 +72,14 @@
     <string name="testing_adaptive_sharpen_hint">Ligado, a nitidez do FSR acompanha a escala da cena e o esticamento para a tela: mais forte quando a resolução dinâmica baixou a cena, mais suave com a cena cheia ou esticamento perto de 1x, onde o esticamento comum é usado. Só age com o FSR ligado. Desligado por padrão; as predefinições Mínimo e Baixa ligam. Precisa reiniciar.</string>
     <string name="testing_framegen_lite">Geração de quadros leve</string>
     <string name="testing_framegen_lite_hint">Ligado, a geração de quadros gasta menos: nenhum quadro criado nos menus, nenhum para um par de quadros que perdeu sua atualização ou um quadro entre eles (o quadro real aparece na hora), o placar e o radar parados ficam mais estáveis no quadro criado, e nenhuma leitura repetida quando duas estimativas de movimento são quase iguais. Só age com a geração de quadros ligada. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_deep_queue">Fila de envio profunda</string>
+    <string name="testing_deep_queue_hint">Ligado, o renderizador pode enfileirar cerca de um quadro de envios e o apresentador guarda três quadros, então a thread do jogo espera menos a GPU. Usa mais memória; a geração de quadros mantém a profundidade antiga. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_ambient_cull">Corte ambiente (equipe e placas)</string>
+    <string name="testing_ambient_cull_hint">Ligado, os desenhos candidatos de câmeras, equipe, placas e bandeiras são contados no registro. Nada é cortado ainda; as contagens decidem o que pode ser removido com segurança. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_const_trim">Corte da cópia de constantes</string>
+    <string name="testing_const_trim_hint">Ligado, só as constantes que um programa lê são copiadas a cada desenho, em vez da janela inteira. Observe iluminação ou ossos errados. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_upload_trim">Corte de upload</string>
+    <string name="testing_upload_trim_hint">Ligado, uploads de textura reutilizam buffers em vez de alocar novos. Desligado por padrão. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>

@@ -809,6 +809,18 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption(
             "PES17_TESTING_FRAMEGEN_LITE", if (prefs.testingFramegenLite) "1" else "0",
         )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_DEEP_QUEUE", if (prefs.testingDeepQueue) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_AMBIENT_CULL", if (prefs.testingAmbientCull) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_CONST_TRIM", if (prefs.testingConstTrim) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_UPLOAD_TRIM", if (prefs.testingUploadTrim) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         // For trying other caps without a rebuild: a number in files/fps_limit

@@ -39,6 +39,10 @@ object QuickGraphics {
     private const val X_TESTING_DYNRES_QUALITY = "gfx_testing_dynres_quality"
     private const val X_TESTING_ADAPTIVE_SHARPEN = "gfx_testing_adaptive_sharpen"
     private const val X_TESTING_FRAMEGEN_LITE = "gfx_testing_framegen_lite"
+    private const val X_TESTING_DEEP_QUEUE = "gfx_testing_deep_queue"
+    private const val X_TESTING_AMBIENT_CULL = "gfx_testing_ambient_cull"
+    private const val X_TESTING_CONST_TRIM = "gfx_testing_const_trim"
+    private const val X_TESTING_UPLOAD_TRIM = "gfx_testing_upload_trim"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -102,6 +106,10 @@ object QuickGraphics {
         var resolutionScale: Float,
         /** The Testing tab's frame generation lite switch, staged like the rest. */
         var testingFramegenLite: Boolean,
+        var testingDeepQueue: Boolean,
+        var testingAmbientCull: Boolean,
+        var testingConstTrim: Boolean,
+        var testingUploadTrim: Boolean,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -127,6 +135,10 @@ object QuickGraphics {
                 testingAdaptiveSharpen == prefs.testingAdaptiveSharpen &&
                 force60Fps == prefs.force60Fps && resolutionScale == prefs.resolutionScale &&
                 testingFramegenLite == prefs.testingFramegenLite
+                testingDeepQueue == prefs.testingDeepQueue
+                testingAmbientCull == prefs.testingAmbientCull
+                testingConstTrim == prefs.testingConstTrim
+                testingUploadTrim == prefs.testingUploadTrim
 
         companion object {
             fun from(prefs: Prefs) = Values(
@@ -140,6 +152,10 @@ object QuickGraphics {
                 prefs.testingGuestCpu, prefs.testingLeanBarriers, prefs.testingDynResQuality,
                 prefs.testingAdaptiveSharpen, prefs.force60Fps, prefs.resolutionScale,
                 prefs.testingFramegenLite,
+                prefs.testingDeepQueue,
+                prefs.testingAmbientCull,
+                prefs.testingConstTrim,
+                prefs.testingUploadTrim,
             )
         }
     }
@@ -170,6 +186,10 @@ object QuickGraphics {
             .putExtra(X_TESTING_ADAPTIVE_SHARPEN, v.testingAdaptiveSharpen)
             .putExtra(X_FORCE_60, v.force60Fps).putExtra(X_RESOLUTION, v.resolutionScale)
             .putExtra(X_TESTING_FRAMEGEN_LITE, v.testingFramegenLite)
+            .putExtra(X_TESTING_DEEP_QUEUE, v.testingDeepQueue)
+            .putExtra(X_TESTING_AMBIENT_CULL, v.testingAmbientCull)
+            .putExtra(X_TESTING_CONST_TRIM, v.testingConstTrim)
+            .putExtra(X_TESTING_UPLOAD_TRIM, v.testingUploadTrim)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -254,6 +274,22 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_FRAMEGEN_LITE)) {
             prefs.testingFramegenLite =
                 intent.getBooleanExtra(X_TESTING_FRAMEGEN_LITE, prefs.testingFramegenLite)
+        }
+        if (intent.hasExtra(X_TESTING_DEEP_QUEUE)) {
+            prefs.testingDeepQueue =
+                intent.getBooleanExtra(X_TESTING_DEEP_QUEUE, prefs.testingDeepQueue)
+        }
+        if (intent.hasExtra(X_TESTING_AMBIENT_CULL)) {
+            prefs.testingAmbientCull =
+                intent.getBooleanExtra(X_TESTING_AMBIENT_CULL, prefs.testingAmbientCull)
+        }
+        if (intent.hasExtra(X_TESTING_CONST_TRIM)) {
+            prefs.testingConstTrim =
+                intent.getBooleanExtra(X_TESTING_CONST_TRIM, prefs.testingConstTrim)
+        }
+        if (intent.hasExtra(X_TESTING_UPLOAD_TRIM)) {
+            prefs.testingUploadTrim =
+                intent.getBooleanExtra(X_TESTING_UPLOAD_TRIM, prefs.testingUploadTrim)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

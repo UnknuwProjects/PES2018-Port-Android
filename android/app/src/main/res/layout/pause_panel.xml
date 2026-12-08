@@ -1109,6 +1109,54 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/testing_framegen_lite_hint" />
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_deep_queue"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_deep_queue" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_deep_queue_hint" />
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_ambient_cull"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_ambient_cull" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_ambient_cull_hint" />
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_const_trim"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_const_trim" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_const_trim_hint" />
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_upload_trim"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_upload_trim" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_upload_trim_hint" />
 
                     <TextView
                         style="@style/PanelHint"

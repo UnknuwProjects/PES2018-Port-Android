@@ -253,6 +253,26 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_FRAMEGEN_LITE, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_FRAMEGEN_LITE, value).apply()
 
+    /** Testing tab: deepQueue (PES17_TESTING_DEEP_QUEUE), off by default, every preset sets it off. */
+    var testingDeepQueue: Boolean
+        get() = store.getBoolean(KEY_TESTING_DEEP_QUEUE, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_DEEP_QUEUE, value).apply()
+
+    /** Testing tab: ambientCull (PES17_TESTING_AMBIENT_CULL), off by default, every preset sets it off. */
+    var testingAmbientCull: Boolean
+        get() = store.getBoolean(KEY_TESTING_AMBIENT_CULL, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_AMBIENT_CULL, value).apply()
+
+    /** Testing tab: constTrim (PES17_TESTING_CONST_TRIM), off by default, every preset sets it off. */
+    var testingConstTrim: Boolean
+        get() = store.getBoolean(KEY_TESTING_CONST_TRIM, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_CONST_TRIM, value).apply()
+
+    /** Testing tab: uploadTrim (PES17_TESTING_UPLOAD_TRIM), off by default, every preset sets it off. */
+    var testingUploadTrim: Boolean
+        get() = store.getBoolean(KEY_TESTING_UPLOAD_TRIM, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_UPLOAD_TRIM, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -361,6 +381,8 @@ class Prefs(context: Context) {
             KEY_TESTING_CPU_AFFINITY, KEY_TESTING_DISPLAY_PACING, KEY_TESTING_BINDLESS,
             KEY_TESTING_HUD_FIT, KEY_TESTING_GUEST_CPU, KEY_TESTING_LEAN_BARRIERS,
             KEY_TESTING_DYNRES_QUALITY, KEY_TESTING_ADAPTIVE_SHARPEN, KEY_TESTING_FRAMEGEN_LITE,
+            KEY_TESTING_DEEP_QUEUE, KEY_TESTING_AMBIENT_CULL, KEY_TESTING_CONST_TRIM,
+            KEY_TESTING_UPLOAD_TRIM,
         ).any { store.contains(it) }
 
     /** The GPU's GL renderer name, as read on the build `key` (DeviceProfile). */
@@ -632,6 +654,10 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_DYNRES_QUALITY = "testingDynResQuality"
         private const val KEY_TESTING_ADAPTIVE_SHARPEN = "testingAdaptiveSharpen"
         private const val KEY_TESTING_FRAMEGEN_LITE = "testingFramegenLite"
+        private const val KEY_TESTING_DEEP_QUEUE = "testingDeepQueue"
+        private const val KEY_TESTING_AMBIENT_CULL = "testingAmbientCull"
+        private const val KEY_TESTING_CONST_TRIM = "testingConstTrim"
+        private const val KEY_TESTING_UPLOAD_TRIM = "testingUploadTrim"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

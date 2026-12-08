@@ -72,6 +72,14 @@
     <string name="testing_adaptive_sharpen_hint">Activado, el enfoque de FSR sigue la escala de la escena y el estiramiento a la pantalla: más fuerte cuando la resolución dinámica ha bajado la escena, más suave con la escena completa o un estiramiento cercano a 1x, donde se usa el estiramiento normal. Solo actúa con FSR activado. Desactivado por defecto; los preajustes Mínimo y Bajo lo activan. Necesita un reinicio.</string>
     <string name="testing_framegen_lite">Generación de fotogramas ligera</string>
     <string name="testing_framegen_lite_hint">Activado, la generación de fotogramas gasta menos: ningún fotograma creado en los menús, ninguno para un par de fotogramas que perdió su refresco o un fotograma entre ellos (el fotograma real se muestra al instante), el marcador y el radar quietos se mantienen más estables en el fotograma creado, y no se repite una lectura cuando dos estimaciones de movimiento son casi iguales. Solo actúa con la generación de fotogramas activada. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_deep_queue">Cola de envío profunda</string>
+    <string name="testing_deep_queue_hint">Activado, el renderizador puede encolar cerca de un fotograma de envíos y el presentador guarda tres fotogramas, así el hilo del juego espera menos a la GPU. Usa más memoria; la generación de fotogramas mantiene la profundidad anterior. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_ambient_cull">Recorte ambiental (personal y vallas)</string>
+    <string name="testing_ambient_cull_hint">Activado, los dibujos candidatos de cámaras, personal, vallas y banderas se cuentan en el registro. Todavía no se recorta nada; los conteos deciden qué puede quitarse con seguridad. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_const_trim">Recorte de copia de constantes</string>
+    <string name="testing_const_trim_hint">Activado, solo se copian las constantes que un programa lee en cada dibujo, en vez de toda la ventana. Vigila iluminación o huesos incorrectos. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_upload_trim">Recorte de subida</string>
+    <string name="testing_upload_trim_hint">Activado, las subidas de texturas reutilizan búferes en vez de asignar nuevos. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>

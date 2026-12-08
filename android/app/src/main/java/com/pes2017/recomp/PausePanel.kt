@@ -145,6 +145,10 @@ class PausePanel(
     private lateinit var testingDynResQualitySwitch: SwitchCompat
     private lateinit var testingAdaptiveSharpenSwitch: SwitchCompat
     private lateinit var testingFramegenLiteSwitch: SwitchCompat
+    private lateinit var testingDeepQueueSwitch: SwitchCompat
+    private lateinit var testingAmbientCullSwitch: SwitchCompat
+    private lateinit var testingConstTrimSwitch: SwitchCompat
+    private lateinit var testingUploadTrimSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
     private lateinit var widescreenSwitch: SwitchCompat
     private lateinit var fillSwitch: SwitchCompat
@@ -416,6 +420,34 @@ class PausePanel(
                 touched()
             }
         }
+        testingDeepQueueSwitch = panel.findViewById(R.id.panel_testing_deep_queue)
+        testingDeepQueueSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingDeepQueue = on
+                touched()
+            }
+        }
+        testingAmbientCullSwitch = panel.findViewById(R.id.panel_testing_ambient_cull)
+        testingAmbientCullSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingAmbientCull = on
+                touched()
+            }
+        }
+        testingConstTrimSwitch = panel.findViewById(R.id.panel_testing_const_trim)
+        testingConstTrimSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingConstTrim = on
+                touched()
+            }
+        }
+        testingUploadTrimSwitch = panel.findViewById(R.id.panel_testing_upload_trim)
+        testingUploadTrimSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingUploadTrim = on
+                touched()
+            }
+        }
 
         // The language is staged like the picture settings, not live like
         // the rest of its page -- and staging it is not a picture change,
@@ -452,6 +484,10 @@ class PausePanel(
         values.testingDynResQuality = p.dynResQuality
         values.testingAdaptiveSharpen = p.adaptiveSharpen
         values.testingFramegenLite = p.framegenLite
+        values.testingDeepQueue = p.deepQueue
+        values.testingAmbientCull = p.ambientCull
+        values.testingConstTrim = p.constTrim
+        values.testingUploadTrim = p.uploadTrim
     }
 
     private fun bindBar(bar: SeekBar, onUser: (Int) -> Unit) {
@@ -537,6 +573,10 @@ class PausePanel(
         testingDynResQualitySwitch.isChecked = values.testingDynResQuality
         testingAdaptiveSharpenSwitch.isChecked = values.testingAdaptiveSharpen
         testingFramegenLiteSwitch.isChecked = values.testingFramegenLite
+        testingDeepQueueSwitch.isChecked = values.testingDeepQueue
+        testingAmbientCullSwitch.isChecked = values.testingAmbientCull
+        testingConstTrimSwitch.isChecked = values.testingConstTrim
+        testingUploadTrimSwitch.isChecked = values.testingUploadTrim
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()
@@ -570,7 +610,11 @@ class PausePanel(
             values.testingLeanBarriers == p.leanBarriers &&
             values.testingDynResQuality == p.dynResQuality &&
             values.testingAdaptiveSharpen == p.adaptiveSharpen &&
-            values.testingFramegenLite == p.framegenLite
+            values.testingFramegenLite == p.framegenLite &&
+            values.testingDeepQueue == p.deepQueue &&
+            values.testingAmbientCull == p.ambientCull &&
+            values.testingConstTrim == p.constTrim &&
+            values.testingUploadTrim == p.uploadTrim
     }
 
     /**

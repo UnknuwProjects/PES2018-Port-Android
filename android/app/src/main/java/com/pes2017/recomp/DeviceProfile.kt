@@ -109,6 +109,10 @@ object DeviceProfile {
         val dynResQuality: Boolean,
         val adaptiveSharpen: Boolean,
         val framegenLite: Boolean,
+        val deepQueue: Boolean,
+        val ambientCull: Boolean,
+        val constTrim: Boolean,
+        val uploadTrim: Boolean,
     )
 
     /** The setting names [Preset] decides, for the completeness test. */
@@ -121,6 +125,10 @@ object DeviceProfile {
         "cpuAffinity", "displayPacing", "bindless", "hudFit",
         "guestCpu", "leanBarriers", "dynResQuality", "adaptiveSharpen",
         "framegenLite",
+        "deepQueue",
+        "ambientCull",
+        "constTrim",
+        "uploadTrim",
     )
 
     /**
@@ -241,6 +249,10 @@ object DeviceProfile {
         dynResQuality = dynResQuality,
         adaptiveSharpen = adaptiveSharpen,
         framegenLite = false,
+        deepQueue = false,
+        ambientCull = false,
+        constTrim = false,
+        uploadTrim = false,
     )
 
     fun apply(prefs: Prefs, tier: Tier, mali: Boolean = false) {
@@ -301,6 +313,10 @@ object DeviceProfile {
         prefs.testingDynResQuality = p.dynResQuality
         prefs.testingAdaptiveSharpen = p.adaptiveSharpen
         prefs.testingFramegenLite = p.framegenLite
+        prefs.testingDeepQueue = p.deepQueue
+        prefs.testingAmbientCull = p.ambientCull
+        prefs.testingConstTrim = p.constTrim
+        prefs.testingUploadTrim = p.uploadTrim
         prefs.preset = name
     }
 
