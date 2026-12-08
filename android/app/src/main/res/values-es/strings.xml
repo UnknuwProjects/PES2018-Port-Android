@@ -70,6 +70,8 @@
     <string name="testing_lean_barriers_hint">Activado, un pase de renderizado que empieza justo después de terminar el anterior omite su barrera inicial, que el pase anterior ya cubrió: una barrera global de GPU menos en la mayoría de los cambios de pase de un fotograma de partido, sin cambiar la imagen. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="testing_adaptive_sharpen">Enfoque FSR adaptativo</string>
     <string name="testing_adaptive_sharpen_hint">Activado, el enfoque de FSR sigue la escala de la escena y el estiramiento a la pantalla: más fuerte cuando la resolución dinámica ha bajado la escena, más suave con la escena completa o un estiramiento cercano a 1x, donde se usa el estiramiento normal. Solo actúa con FSR activado. Desactivado por defecto; los preajustes Mínimo y Bajo lo activan. Necesita un reinicio.</string>
+    <string name="testing_framegen_lite">Generación de fotogramas ligera</string>
+    <string name="testing_framegen_lite_hint">Activado, la generación de fotogramas gasta menos: ningún fotograma creado en los menús, ninguno para un par de fotogramas que perdió su refresco o un fotograma entre ellos (el fotograma real se muestra al instante), el marcador y el radar quietos se mantienen más estables en el fotograma creado, y no se repite una lectura cuando dos estimaciones de movimiento son casi iguales. Solo actúa con la generación de fotogramas activada. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>

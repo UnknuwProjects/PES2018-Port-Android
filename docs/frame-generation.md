@@ -49,6 +49,20 @@ the frame where it is not. In live play the ball is found in about 600 of every 
 (radius 6-9 pixels); where it is not (kick-off, replays) the hold above applies. Its shadow is
 still held at 30.
 
+The lite rule (`PES17_TESTING_FRAMEGEN_LITE=1`, the pause panel's Testing tab, off by
+default) spends less of the same generator: no made frame in a menu, where the warp trusts
+no motion and the made frame only held the previous one; none for a pair that missed its
+blank (three blanks apart, against the plain five) or lost a frame between its two, so the
+real frame shows at once instead of a stale midpoint first; a still interface kept as drawn
+where its two ends agree closely, instead of losing to a field vector that agrees with
+itself over the pitch; and no second fetch where two candidate vectors are near enough the
+same. The presenter report counts the pairs stood down. What it does not change: the cost
+in a match is still the whole 1280x720 frame whatever the scene scale (the made frame is
+made from the finished picture, HUD included), roughly thirteen million texture taps and a
+full-frame copy per made frame by the passes' own arithmetic, and that cost is not in the
+render-pass timestamps dynamic resolution steers by -- its 78% budget is the headroom the
+generator and the present upscale live in.
+
 Checked on a Mac (`tools/framegen_check.sh before.ppm truth.ppm after.ppm [made.ppm]`, which runs
 the same framegen.cpp on MoltenVK) with frames from a phone recording of live play: the made
 frame keeps pitch lines single and players in place, where a plain blend doubles them; fast

@@ -70,6 +70,8 @@
     <string name="testing_lean_barriers_hint">Menyala, render pass yang mulai tepat setelah pass sebelumnya selesai melewatkan barrier pembukanya, yang sudah dicakup pass sebelumnya: satu barrier GPU global lebih sedikit di sebagian besar pergantian pass dalam frame pertandingan, gambar tidak berubah. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="testing_adaptive_sharpen">Penajaman FSR adaptif</string>
     <string name="testing_adaptive_sharpen_hint">Menyala, penajaman FSR mengikuti skala adegan dan regangan ke layar: lebih kuat saat resolusi dinamis menurunkan adegan, lebih lembut di skala adegan penuh atau regangan mendekati 1x, yang memakai regangan biasa. Hanya bekerja saat FSR menyala. Mati secara bawaan; preset Rata Tanah dan Rendah menyalakannya. Perlu mulai ulang.</string>
+    <string name="testing_framegen_lite">Frame generation ringan</string>
+    <string name="testing_framegen_lite_hint">Menyala, frame generation lebih hemat: tidak ada frame buatan di menu, tidak ada untuk pasangan frame yang melewatkan refresh-nya atau kehilangan satu frame di antaranya (frame aslinya langsung ditampilkan), skor dan radar yang diam dijaga lebih stabil di frame buatan, dan tidak ada pengambilan ulang saat dua tebakan gerakan hampir sama. Hanya bekerja saat frame generation menyala. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>

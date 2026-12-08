@@ -7,6 +7,8 @@ void vk::framegen::NoteBall(uint64_t, bool, float, float, float) {}
 vk::framegen::Result vk::framegen::Record(VkDevice, VkPhysicalDevice, VkCommandBuffer, VkImage, uint32_t, uint32_t,
                                           int64_t, double, uint64_t) { return {}; }
 void vk::framegen::Reset() {}
+bool vk::framegen::Lite() { return false; }
+vk::framegen::Stats vk::framegen::GetStats() { return {}; }
 uint64_t vk::framegen::MadeFrames() { return 0; }
 VkImage vk::framegen::DebugField(uint32_t&, uint32_t&, uint32_t) { return VK_NULL_HANDLE; }
 void vk::framegen::Destroy(VkDevice) {}
@@ -18,6 +20,7 @@ void vk::framegen::Destroy(VkDevice) {}
 #include <initializer_list>
 #include <mutex>
 #include <unistd.h>
+#include "framegen_policy.h"
 #include "upscaler.h"
 #include "util.h"
 #include "../../env.h"
@@ -91,7 +94,8 @@ namespace
         bool havePrevious = false;     // history[parity] holds a frame to pair the next one with
         bool fieldValid = false;       // the field holds last pair's motion, a predictor for the next
         int64_t previousAtNs = 0;
-        std::atomic<uint64_t> made_{ 0 };
+        std::atomic<uint64_t> made_{ 0 }, menuSkipped{ 0 }, lateSkipped{ 0 }, gapSkipped{ 0 };
+        uint64_t previousSerial = 0;   // the last real frame taken, for the lite gap rule
         std::atomic<bool> reset{ false };
 
         std::mutex ballLock;
@@ -375,6 +379,12 @@ bool vk::framegen::WantsBall()
     return asked;
 }
 
+bool vk::framegen::Lite()
+{
+    static const bool asked = env::Flag("PES17_TESTING_FRAMEGEN_LITE");
+    return asked;
+}
+
 void vk::framegen::NoteBall(uint64_t serial, bool seen, float x, float y, float radius)
 {
     std::lock_guard lock(g.ballLock);
@@ -408,7 +418,24 @@ vk::framegen::Result vk::framegen::Record(VkDevice device, VkPhysicalDevice phys
     // of real frames the made frame uses no motion at all: still parts are kept, what changes is held.
     g.framesWithoutBall = ball.seen ? 0 : std::min(g.framesWithoutBall + 1, 1000u);
     const bool inMatch = g.framesWithoutBall < kMenuFrames;
-    const bool pair = g.havePrevious && nowNs - g.previousAtNs < int64_t(5.0 * displayPeriodNs);
+    const policy::Pair decision = policy::Decide({ Lite(), g.havePrevious, inMatch,
+                                                   nowNs - g.previousAtNs, displayPeriodNs,
+                                                   serial, g.previousSerial });
+    if (decision == policy::Pair::kMenu)
+    {
+        // Lite in a menu: the made frame would only hold the previous one, so the real
+        // frames are shown as they come and none of the copy, search or warp is spent.
+        // The history is let go, so the first match frame after the menu shows as drawn
+        // instead of pairing with the menu's last frame across the cut.
+        g.menuSkipped.fetch_add(1, std::memory_order_relaxed);
+        g.havePrevious = g.fieldValid = false;
+        g.previousSerial = serial;
+        g.previousAtNs = nowNs;
+        return {};
+    }
+    if (decision == policy::Pair::kLate) g.lateSkipped.fetch_add(1, std::memory_order_relaxed);
+    if (decision == policy::Pair::kGap) g.gapSkipped.fetch_add(1, std::memory_order_relaxed);
+    const bool pair = decision == policy::Pair::kMake;
     g.parity ^= 1;
     const uint32_t p = g.parity;
     Image& current = g.history[p];
@@ -481,27 +508,37 @@ vk::framegen::Result vk::framegen::Record(VkDevice device, VkPhysicalDevice phys
         const bool ballKnown = previousBall.seen && ball.seen &&
                                std::hypot(ball.x - previousBall.x, ball.y - previousBall.y) < kBallReach;
         struct { int32_t size[2]; float texel[2]; int32_t grid[2]; float blockPixels, lumaScale; float coarseTexel[2];
-                 float coarseScale, ballRadius; float ballPrevious[2], ballCurrent[2]; float menu, pad; } warp{
+                 float coarseScale, ballRadius; float ballPrevious[2], ballCurrent[2]; float menu, lite; } warp{
             { int32_t(width), int32_t(height) }, { 1.0f / float(width), 1.0f / float(height) },
             { int32_t(fine.gridWidth), int32_t(fine.gridHeight) }, float(kBlock * kLumaDivisor), float(kLumaDivisor),
             { 1.0f / float(coarse.gridWidth * kBlock * coarsePixels), 1.0f / float(coarse.gridHeight * kBlock * coarsePixels) },
             float(coarsePixels), ballKnown ? std::max(ball.radius, previousBall.radius) : 0.0f,
-            { previousBall.x, previousBall.y }, { ball.x, ball.y }, inMatch ? 0.0f : 1.0f, 0.0f };
+            { previousBall.x, previousBall.y }, { ball.x, ball.y }, inMatch ? 0.0f : 1.0f,
+            Lite() ? 1.0f : 0.0f };
         Dispatch(commands, kWarp, g.warpSet[p], &warp, sizeof(warp), width, height);
         Transition(commands, g.made, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         result.made = g.made.image;
         g.made_.fetch_add(1, std::memory_order_relaxed);
     }
-    else g.fieldValid = false;
+    // A lite stand-down keeps the field: it is still the last motion seen, and the next
+    // pair's search only takes it as a candidate. Any other unpaired frame lets it go.
+    else if (decision != policy::Pair::kLate && decision != policy::Pair::kGap) g.fieldValid = false;
 
     Transition(commands, current, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     result.real = current.image;
     g.havePrevious = true;
+    g.previousSerial = serial;
     g.previousAtNs = nowNs;
     return result;
 }
 
 void vk::framegen::Reset() { g.reset = true; }
+
+vk::framegen::Stats vk::framegen::GetStats()
+{
+    return { g.made_.load(std::memory_order_relaxed), g.menuSkipped.load(std::memory_order_relaxed),
+             g.lateSkipped.load(std::memory_order_relaxed), g.gapSkipped.load(std::memory_order_relaxed) };
+}
 
 uint64_t vk::framegen::MadeFrames() { return g.made_.load(std::memory_order_relaxed); }
 

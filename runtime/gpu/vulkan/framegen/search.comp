@@ -65,13 +65,17 @@ void main()
     g_best = vec2(0.0);
     g_bestCost = Cost(g_best);
     Try(g_predicted);
-    for (int i = 0; i < 5; i++)
+    // The predicted vector is one of the two centre candidates below -- last
+    // frame's here at the coarse level, the coarse level's here at the fine --
+    // so that centre is not tried a second time. Same field, one candidate
+    // fewer a block.
+    for (int i = pc.coarseScale > 0.0 ? 0 : 1; i < 5; i++)
         Try(texelFetch(lastField, clamp(b + around[i], ivec2(0), last), 0).xy);
     if (pc.coarseScale > 0.0)
     {
         // A coarse block is 4 of its pixels, coarseScale * 4 of ours.
         const float block = 4.0 * pc.coarseScale;
-        for (int i = 0; i < 5; i++)
+        for (int i = 1; i < 5; i++)
             Try(texture(coarseField, (g_centre + vec2(around[i]) * block) * pc.coarseTexel).xy * pc.coarseScale);
     }
     for (float y = -pc.range; y <= pc.range; y += 2.0)

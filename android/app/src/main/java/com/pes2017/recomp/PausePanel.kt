@@ -150,6 +150,7 @@ class PausePanel(
     private lateinit var testingLeanBarriersSwitch: SwitchCompat
     private lateinit var testingDynResQualitySwitch: SwitchCompat
     private lateinit var testingAdaptiveSharpenSwitch: SwitchCompat
+    private lateinit var testingFramegenLiteSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
@@ -416,6 +417,13 @@ class PausePanel(
                 refreshFooter()
             }
         }
+        testingFramegenLiteSwitch = panel.findViewById(R.id.panel_testing_framegen_lite)
+        testingFramegenLiteSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingFramegenLite = on
+                refreshFooter()
+            }
+        }
 
         // The language is staged like the picture settings, not live like
         // the rest of its page -- and staging it is not a picture change,
@@ -510,6 +518,7 @@ class PausePanel(
         testingLeanBarriersSwitch.isChecked = values.testingLeanBarriers
         testingDynResQualitySwitch.isChecked = values.testingDynResQuality
         testingAdaptiveSharpenSwitch.isChecked = values.testingAdaptiveSharpen
+        testingFramegenLiteSwitch.isChecked = values.testingFramegenLite
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()

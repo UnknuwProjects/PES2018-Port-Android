@@ -239,6 +239,20 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_ADAPTIVE_SHARPEN, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_ADAPTIVE_SHARPEN, value).apply()
 
+    /**
+     * The pause panel's Testing tab: frame generation lite
+     * (PES17_TESTING_FRAMEGEN_LITE). Off by default while it is tested,
+     * and in no preset: on, frame generation makes no frame in a menu,
+     * none for a pair that missed its blank or lost a frame between its
+     * two, keeps a still interface steadier in the made frame, and
+     * skips a fetch where two motion candidates are near enough the
+     * same. Only acts while frame generation itself is on. Stored and
+     * staged like the other Testing switches.
+     */
+    var testingFramegenLite: Boolean
+        get() = store.getBoolean(KEY_TESTING_FRAMEGEN_LITE, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_FRAMEGEN_LITE, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -596,6 +610,7 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_LEAN_BARRIERS = "testingLeanBarriers"
         private const val KEY_TESTING_DYNRES_QUALITY = "testingDynResQuality"
         private const val KEY_TESTING_ADAPTIVE_SHARPEN = "testingAdaptiveSharpen"
+        private const val KEY_TESTING_FRAMEGEN_LITE = "testingFramegenLite"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

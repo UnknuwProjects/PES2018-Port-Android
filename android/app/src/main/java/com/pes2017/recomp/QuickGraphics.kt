@@ -38,6 +38,7 @@ object QuickGraphics {
     private const val X_TESTING_LEAN_BARRIERS = "gfx_testing_lean_barriers"
     private const val X_TESTING_DYNRES_QUALITY = "gfx_testing_dynres_quality"
     private const val X_TESTING_ADAPTIVE_SHARPEN = "gfx_testing_adaptive_sharpen"
+    private const val X_TESTING_FRAMEGEN_LITE = "gfx_testing_framegen_lite"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -93,6 +94,8 @@ object QuickGraphics {
         var testingDynResQuality: Boolean,
         /** The Testing tab's adaptive FSR sharpening switch, staged like the rest. */
         var testingAdaptiveSharpen: Boolean,
+        /** The Testing tab's frame generation lite switch, staged like the rest. */
+        var testingFramegenLite: Boolean,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -115,7 +118,8 @@ object QuickGraphics {
                 testingGuestCpu == prefs.testingGuestCpu &&
                 testingLeanBarriers == prefs.testingLeanBarriers &&
                 testingDynResQuality == prefs.testingDynResQuality &&
-                testingAdaptiveSharpen == prefs.testingAdaptiveSharpen
+                testingAdaptiveSharpen == prefs.testingAdaptiveSharpen &&
+                testingFramegenLite == prefs.testingFramegenLite
 
         companion object {
             fun from(prefs: Prefs) = Values(
@@ -127,7 +131,7 @@ object QuickGraphics {
                 prefs.testingCrowdReduced, prefs.testingGpuDynRes, prefs.testingCpuAffinity,
                 prefs.testingDisplayPacing, prefs.testingBindless, prefs.testingHudFit,
                 prefs.testingGuestCpu, prefs.testingLeanBarriers, prefs.testingDynResQuality,
-                prefs.testingAdaptiveSharpen,
+                prefs.testingAdaptiveSharpen, prefs.testingFramegenLite,
             )
         }
     }
@@ -156,6 +160,7 @@ object QuickGraphics {
             .putExtra(X_TESTING_LEAN_BARRIERS, v.testingLeanBarriers)
             .putExtra(X_TESTING_DYNRES_QUALITY, v.testingDynResQuality)
             .putExtra(X_TESTING_ADAPTIVE_SHARPEN, v.testingAdaptiveSharpen)
+            .putExtra(X_TESTING_FRAMEGEN_LITE, v.testingFramegenLite)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -230,6 +235,10 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_ADAPTIVE_SHARPEN)) {
             prefs.testingAdaptiveSharpen =
                 intent.getBooleanExtra(X_TESTING_ADAPTIVE_SHARPEN, prefs.testingAdaptiveSharpen)
+        }
+        if (intent.hasExtra(X_TESTING_FRAMEGEN_LITE)) {
+            prefs.testingFramegenLite =
+                intent.getBooleanExtra(X_TESTING_FRAMEGEN_LITE, prefs.testingFramegenLite)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

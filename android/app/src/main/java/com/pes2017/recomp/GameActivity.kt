@@ -804,6 +804,11 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption(
             "PES17_TESTING_ADAPTIVE_SHARPEN", if (prefs.testingAdaptiveSharpen) "1" else "0",
         )
+        // Frame generation lite (the Testing tab, off by default): always
+        // stated, so the boot log can name the switch either way.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_FRAMEGEN_LITE", if (prefs.testingFramegenLite) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         // For trying other caps without a rebuild: a number in files/fps_limit

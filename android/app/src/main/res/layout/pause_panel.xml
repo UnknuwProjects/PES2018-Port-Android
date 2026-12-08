@@ -1090,6 +1090,19 @@
                         android:layout_height="wrap_content"
                         android:text="@string/testing_adaptive_sharpen_hint" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_framegen_lite"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_framegen_lite" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_framegen_lite_hint" />
+
                     <TextView
                         style="@style/PanelHint"
                         android:layout_width="match_parent"

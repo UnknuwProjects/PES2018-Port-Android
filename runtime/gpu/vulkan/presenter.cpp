@@ -683,6 +683,13 @@ namespace
                      : "off",
                  g.googleDisplayTiming ? "offered, not enabled" : "absent",
                  g.extPresentTiming ? "offered, not enabled" : "absent");
+            // The lite rule, stated either way like the pacing switch: it only
+            // acts while frame generation runs, and the report counts the
+            // pairs it stood down.
+            LOGI("frame generation lite (Testing) %s (PES17_TESTING_FRAMEGEN_LITE=%d)%s",
+                 vk::framegen::Lite() ? "on" : "off", vk::framegen::Lite() ? 1 : 0,
+                 vk::framegen::Lite() && !vk::framegen::Wanted(limit, g.periodNs)
+                     ? " (frame generation itself is off this run, so it does nothing)" : "");
         }
         if (!g.presentWait) return;
         if (hz >= 59.0 && hz <= 61.0)
@@ -1754,8 +1761,14 @@ std::string vk::PresenterReport()
         (unsigned long long)g.stretched, (unsigned long long)g.behindCount[0], (unsigned long long)g.behindCount[1],
         (unsigned long long)g.behindCount[2], (unsigned long long)g.behindCount[3]);
     add("upscaler: %s now\n", vk::upscale::Enabled() ? "on" : "off");
-    add("framegen: %s now, %llu frames made\n", vk::framegen::Wanted(frame_rate::Limit(), g.periodNs) ? "on" : "off",
-        (unsigned long long)vk::framegen::MadeFrames());
+    {
+        const vk::framegen::Stats stats = vk::framegen::GetStats();
+        add("framegen: %s now, lite %s, %llu frames made, pairs stood down: menu %llu, late %llu, gap %llu\n",
+            vk::framegen::Wanted(frame_rate::Limit(), g.periodNs) ? "on" : "off",
+            vk::framegen::Lite() ? "on" : "off", (unsigned long long)stats.made,
+            (unsigned long long)stats.menuSkipped, (unsigned long long)stats.lateSkipped,
+            (unsigned long long)stats.gapSkipped);
+    }
     add("display pacing: switch %s, %llu presents planned, %llu held (mean %.2f ms, longest %.2f ms), "
         "%llu resyncs, VK_GOOGLE_display_timing %s, VK_EXT_present_timing %s\n",
         DisplayPacingOn() ? "on" : "off",

@@ -40,12 +40,21 @@ layout(push_constant) uniform Constants
     vec2 ballPrevious;      // its centre in the previous frame and in the current one, in the frame's pixels
     vec2 ballCurrent;
     float menu;             // 1 in a menu: no motion is trusted, only what stays put is kept
+    float lite;             // 1 under the lite rule (framegen_policy.h)
 } pc;
 
 // No motion has to be clearly better than the field's vector: it wins where the interface sits
 // still over a moving picture, and nowhere it would only be a cheaper match of flat grass to flat
 // grass, which wipes out the pitch lines on it.
 const float kStillBias = 0.15;
+// Lite only: ends at the same place differing by less than this (sum over RGB)
+// are the interface sitting still, and are kept as they are however well the
+// field's vector agrees with itself somewhere else -- the case that made the
+// score and radar flicker out of made frames over a moving pitch.
+const float kSteady = 0.03;
+// Lite only: two candidate vectors this close (the frame's pixels) fetch near
+// enough the same ends that the second fetch is not spent.
+const float kSameVector = 0.75;
 // Ends differing by less than the first (sum over RGB) are averaged, by more than the second the
 // previous frame's is taken, and between the two it is a blend of both.
 const float kAgree = 0.15, kDisagree = 0.35;
@@ -74,17 +83,32 @@ void main()
         : texture(field, centre / pc.blockPixels / vec2(pc.grid)).xy * pc.lumaScale;
     float best = Try(centre, v);
     vec3 a = g_a, b = g_b;
-    const float still = Try(centre, vec2(0.0)) + kStillBias;
-    if (still < best) { best = still; a = g_a; b = g_b; }
-    float hold = smoothstep(kAgree, kDisagree, best);
+    bool steady = false;
+    // In a menu v is no motion, so the still fetch would be the same one
+    // again; under lite a near-still vector's ends are near enough the still
+    // ones that the second fetch is not spent either.
+    if (pc.menu < 0.5 && !(pc.lite > 0.5 && length(v) < kSameVector))
+    {
+        const float stillCost = Try(centre, vec2(0.0));
+        if (pc.lite > 0.5 && stillCost < kSteady)
+        {
+            best = stillCost; a = g_a; b = g_b; steady = true;
+        }
+        else if (stillCost + kStillBias < best) { best = stillCost + kStillBias; a = g_a; b = g_b; }
+    }
+    float hold = steady ? 0.0 : smoothstep(kAgree, kDisagree, best);
     vec3 held = a;
 
-    const vec2 camera = texture(coarseField, centre * pc.coarseTexel).xy * pc.coarseScale;
-    if (pc.menu < 0.5 && distance(v, camera) < kFollowsCamera)
+    if (pc.menu < 0.5 && !steady)
     {
-        const float e = Try(centre, camera);
-        const float h = smoothstep(kAgree, kDisagree, e);
-        if (h > hold * 0.5) { hold = max(hold, h); held = g_a; }
+        const vec2 camera = texture(coarseField, centre * pc.coarseTexel).xy * pc.coarseScale;
+        const float fromCamera = distance(v, camera);
+        if (fromCamera < kFollowsCamera && !(pc.lite > 0.5 && fromCamera < kSameVector))
+        {
+            const float e = Try(centre, camera);
+            const float h = smoothstep(kAgree, kDisagree, e);
+            if (h > hold * 0.5) { hold = max(hold, h); held = g_a; }
+        }
     }
     // A fetch that lands on the ball where it was or where it goes would bring it back: take the
     // other frame's instead.

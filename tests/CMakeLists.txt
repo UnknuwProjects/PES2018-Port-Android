@@ -263,3 +263,12 @@ add_executable(sharpen-test
     "${CMAKE_CURRENT_SOURCE_DIR}/sharpen_test.cpp")
 target_include_directories(sharpen-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME sharpen COMMAND sharpen-test)
+
+# ---- frame generation's pairing rule ----------------------------------------
+# When a made frame is worth making: the plain five-blank rule and the lite
+# rule's menu stand-down, three-blank lateness and dropped-frame gap
+# (runtime/gpu/vulkan/framegen_policy.h). Header-only arithmetic.
+add_executable(framegen-policy-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/framegen_policy_test.cpp")
+target_include_directories(framegen-policy-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME framegen-policy COMMAND framegen-policy-test)

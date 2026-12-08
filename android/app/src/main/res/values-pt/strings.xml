@@ -70,6 +70,8 @@
     <string name="testing_lean_barriers_hint">Ligado, um passe de renderização que começa logo depois que o anterior termina pula sua barreira inicial, que o passe anterior já cobriu: uma barreira global de GPU a menos na maioria das trocas de passe de um quadro de partida, sem mudar a imagem. Desligado por padrão. Precisa reiniciar.</string>
     <string name="testing_adaptive_sharpen">Nitidez FSR adaptativa</string>
     <string name="testing_adaptive_sharpen_hint">Ligado, a nitidez do FSR acompanha a escala da cena e o esticamento para a tela: mais forte quando a resolução dinâmica baixou a cena, mais suave com a cena cheia ou esticamento perto de 1x, onde o esticamento comum é usado. Só age com o FSR ligado. Desligado por padrão; as predefinições Mínimo e Baixa ligam. Precisa reiniciar.</string>
+    <string name="testing_framegen_lite">Geração de quadros leve</string>
+    <string name="testing_framegen_lite_hint">Ligado, a geração de quadros gasta menos: nenhum quadro criado nos menus, nenhum para um par de quadros que perdeu sua atualização ou um quadro entre eles (o quadro real aparece na hora), o placar e o radar parados ficam mais estáveis no quadro criado, e nenhuma leitura repetida quando duas estimativas de movimento são quase iguais. Só age com a geração de quadros ligada. Desligado por padrão. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>
