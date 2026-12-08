@@ -335,7 +335,7 @@
     <string name="preset_potato">Mínimo</string>
     <string name="preset_maxed">Máximo</string>
     <string name="preset_custom">Personalizado</string>
-    <string name="preset_detected">Este teléfono parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Un preajuste fija la calidad de renderizado, las reglas de calor y carga de GPU, el multisampling, FSR, el límite de fotogramas y el modo de memoria baja, y los preajustes más bajos también activan la resolución dinámica con prioridad en calidad con enfoque adaptativo; cambia cualquiera después y el preajuste pasará a Personalizado.</string>
+    <string name="preset_detected">Este teléfono parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Un preajuste fija todos los ajustes de rendimiento y gráficos: resolución de escena e interna, público, multisampling, FSR y su enfoque, fotogramas, generación de fotogramas, reglas de calor, carga y resolución dinámica, memoria baja, precarga de shaders, presupuesto de texturas y los interruptores de Pruebas. El controlador, el idioma, los controles y la forma de pantalla siguen siendo tuyos. Cambia cualquier ajuste del preajuste después y pasará a Personalizado; Forzar 60 FPS va sobre todos los preajustes sin cambiarlos.</string>
     <string name="preset_gpu_unknown">GPU desconocida</string>
     <string name="section_sound">Sonido</string>
     <string name="section_controls">Controles</string>
@@ -385,6 +385,8 @@
     <string name="fps_limit">Límite de fotogramas: %1$d FPS</string>
     <string name="fps_limit_off">Límite de fotogramas: desactivado (60 FPS)</string>
     <string name="fps_limit_hint">Saca el partido del ritmo de 60 Hz y lo limita a esta cantidad de fotogramas por segundo. Más bajo es más fresco y dura más. En una pantalla de 60 Hz, 30 da el movimiento más uniforme; de 35 a 55 puede temblar.</string>
+    <string name="force_60">Forzar 60 FPS</string>
+    <string name="force_60_hint">En todos los preajustes: el límite pasa a 60 y la generación de fotogramas se apaga, así que los 60 son fotogramas propios del juego, nunca generados. La resolución dinámica y las reglas de calor y carga quedan como las fijó el preajuste, así que siguen ayudando a mantenerlos. Al apagarlo vuelve el límite propio del preajuste. Se aplica al próximo inicio.</string>
     <string name="low_memory">Modo de memoria baja</string>
     <string name="low_memory_hint">Omite el gran búfer de sombras de vértices. Úsalo en teléfonos de 6 GB o menos, o si el partido se cierra en segundo plano.</string>
     <string name="texture_budget_auto">Memoria de texturas: elegida para este teléfono</string>

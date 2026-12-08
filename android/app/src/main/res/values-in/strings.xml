@@ -335,7 +335,7 @@
     <string name="preset_potato">Rata Tanah</string>
     <string name="preset_maxed">Rata Kanan</string>
     <string name="preset_custom">Kustom</string>
-    <string name="preset_detected">HP ini terlihat seperti %1$s (%2$s; %3$s, %4$d core cepat di %5$d MHz, %6$.1f GB). Preset mengatur kualitas render, aturan panas dan beban GPU, multisampling, FSR, batas frame rate dan mode memori rendah, dan preset terendah juga menyalakan resolusi dinamis utamakan kualitas dengan penajaman adaptif; ubah salah satunya setelahnya dan preset akan terbaca Kustom.</string>
+    <string name="preset_detected">HP ini terlihat seperti %1$s (%2$s; %3$s, %4$d core cepat di %5$d MHz, %6$.1f GB). Preset mengatur semua pengaturan performa dan grafis: resolusi scene dan internal, penonton, multisampling, FSR dan ketajamannya, frame rate, frame generation, aturan panas, beban dan resolusi dinamis, memori rendah, prewarm shader, anggaran tekstur dan saklar Pengujian. Driver, bahasa, kontrol dan bentuk layar tetap pilihanmu. Ubah salah satu pengaturan preset setelahnya dan preset terbaca Kustom; Paksa 60 FPS berlaku di semua preset tanpa mengubahnya.</string>
     <string name="preset_gpu_unknown">GPU tidak dikenal</string>
     <string name="section_sound">Suara</string>
     <string name="section_controls">Kontrol</string>
@@ -385,6 +385,8 @@
     <string name="fps_limit">Batas frame rate: %1$d FPS</string>
     <string name="fps_limit_off">Batas frame rate: mati (60 FPS)</string>
     <string name="fps_limit_hint">Melepas pertandingan dari ritme 60 Hz dan membatasinya ke sekian frame per detik. Lebih rendah lebih adem dan lebih awet. Di layar 60 Hz, 30 memberi gerakan paling rata; 35 sampai 55 bisa tersendat.</string>
+    <string name="force_60">Paksa 60 FPS</string>
+    <string name="force_60_hint">Di semua preset: batasnya menjadi 60 dan frame generation mati, jadi 60-nya frame asli game, bukan frame buatan. Resolusi dinamis serta aturan panas dan beban tetap seperti preset, jadi tetap membantu menahannya. Mati mengembalikan batas preset sendiri. Berlaku saat mulai berikutnya.</string>
     <string name="low_memory">Mode memori rendah</string>
     <string name="low_memory_hint">Melewati buffer bayangan vertex yang besar. Pakai di HP 6 GB atau kurang, atau kalau pertandingan dimatikan di latar belakang.</string>
     <string name="texture_budget_auto">Memori tekstur: dipilih untuk HP ini</string>

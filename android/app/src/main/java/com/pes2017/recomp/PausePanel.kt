@@ -89,12 +89,6 @@ class PausePanel(
         const val TAB_TESTING = 5
         const val TAB_COUNT = 6
 
-        // The saver preset's bundle: the settings DeviceProfile starts
-        // every Mali phone from, with the 30 fps / frame generation
-        // pairing made explicit so the preset is complete on any phone.
-        const val SAVER_SCENE = 60
-        const val SAVER_FPS = 30
-
         private const val DIR_LEFT = 1
         private const val DIR_RIGHT = 2
         private const val DIR_UP = 3
@@ -152,6 +146,9 @@ class PausePanel(
     private lateinit var testingAdaptiveSharpenSwitch: SwitchCompat
     private lateinit var testingFramegenLiteSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
+    private lateinit var widescreenSwitch: SwitchCompat
+    private lateinit var fillSwitch: SwitchCompat
+    private lateinit var force60Switch: SwitchCompat
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
     private val crowdIds = listOf(
@@ -247,17 +244,7 @@ class PausePanel(
                         DeviceProfile.extremePreset(name)
                     else -> DeviceProfile.preset(DeviceProfile.Tier.valueOf(name), mali)
                 }
-                values.scene = p.sceneScalePercent; values.scale = p.renderScale
-                values.crowd = p.crowd
-                values.msaa = p.multisampling; values.fsr = p.fsr; values.fps = p.fpsLimit
-                values.frameGeneration = p.frameGeneration; values.lowMemory = p.lowMemory
-                values.heat = p.heatScale; values.loadScale = p.loadScale
-                values.prewarm = p.prewarmAllShaders
-                // The weakest presets also stage their quality switches;
-                // a preset with no opinion leaves the Testing tab as it is.
-                p.gpuDynRes?.let { values.testingGpuDynRes = it }
-                p.dynResQuality?.let { values.testingDynResQuality = it }
-                p.adaptiveSharpen?.let { values.testingAdaptiveSharpen = it }
+                stagePreset(p)
                 values.preset = name
                 refreshStaged()
             }
@@ -269,17 +256,9 @@ class PausePanel(
         saverButton = panel.findViewById(R.id.panel_saver)
         saverButton.setOnClickListener {
             if (quiet) return@setOnClickListener
-            values.scene = SAVER_SCENE
-            values.heat = true
-            values.loadScale = true
-            values.prewarm = true
-            values.fps = SAVER_FPS
-            values.frameGeneration = true
-            // The same quality switches the weakest presets stage, so
-            // the saver bundle is Low's helpers at Low's scene.
-            values.testingGpuDynRes = true
-            values.testingDynResQuality = true
-            values.testingAdaptiveSharpen = true
+            // The saver bundle is Low's, whole: every performance and
+            // graphics setting Low decides, staged in one tap.
+            stagePreset(DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true))
             values.preset = DeviceProfile.PRESET_CUSTOM
             refreshStaged()
         }
@@ -311,14 +290,12 @@ class PausePanel(
             values.textureBudgetMB = if (it == 0) 0 else it * 128
             textureLabel.text = textureText(it); touched()
         }
-        bindBar(ballBar) { values.ballScale = 100 + it * 10; ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale); touched() }
+        bindBar(ballBar) { values.ballScale = 100 + it * 10; ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale); refreshFooter() }
 
         stagedSwitches = mapOf(
             panel.findViewById<SwitchCompat>(R.id.panel_msaa) to { v: QuickGraphics.Values, on: Boolean -> v.msaa = on },
             panel.findViewById<SwitchCompat>(R.id.panel_fsr) to { v: QuickGraphics.Values, on: Boolean -> v.fsr = on },
             panel.findViewById<SwitchCompat>(R.id.panel_framegen) to { v: QuickGraphics.Values, on: Boolean -> v.frameGeneration = on },
-            panel.findViewById<SwitchCompat>(R.id.panel_widescreen) to { v: QuickGraphics.Values, on: Boolean -> v.widescreen = on },
-            panel.findViewById<SwitchCompat>(R.id.panel_fill) to { v: QuickGraphics.Values, on: Boolean -> v.fillScreen = on },
             panel.findViewById<SwitchCompat>(R.id.panel_heat) to { v: QuickGraphics.Values, on: Boolean -> v.heat = on },
             panel.findViewById<SwitchCompat>(R.id.panel_load) to { v: QuickGraphics.Values, on: Boolean -> v.loadScale = on },
             panel.findViewById<SwitchCompat>(R.id.panel_hint) to { v: QuickGraphics.Values, on: Boolean -> v.perfHint = on },
@@ -327,6 +304,21 @@ class PausePanel(
         )
         stagedSwitches.forEach { (switch, set) ->
             switch.setOnCheckedChangeListener { _, on -> if (!quiet) { set(values, on); touched() } }
+        }
+        // Display shape and force 60 are no preset's business: the first
+        // is how the picture meets the screen, the second rides on every
+        // preset. Staging either refreshes the footer only.
+        widescreenSwitch = panel.findViewById(R.id.panel_widescreen)
+        widescreenSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.widescreen = on; refreshFooter() }
+        }
+        fillSwitch = panel.findViewById(R.id.panel_fill)
+        fillSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.fillScreen = on; refreshFooter() }
+        }
+        force60Switch = panel.findViewById(R.id.panel_force60)
+        force60Switch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.force60Fps = on; refreshFooter() }
         }
 
         // The crowd's three levels, on the Graphics page. A preset sets it,
@@ -342,86 +334,86 @@ class PausePanel(
         }
 
         // The Testing tab: one master switch per smoothness feature, staged
-        // behind Apply & restart like the picture settings. The weakest
-        // presets stage three of them (DeviceProfile), but flipping one by
-        // hand is an experiment, not a picture change, so it only refreshes
-        // the footer and the preset line stands. Later
-        // features add their switch beside this one the same way.
+        // behind Apply & restart like the picture settings. A preset sets
+        // every one of them (DeviceProfile), so flipping one by hand moves
+        // off the preset and the line reads Custom, like any other setting
+        // a preset decides. Later features add their switch beside this
+        // one the same way.
         testingCrowdReducedSwitch = panel.findViewById(R.id.panel_testing_crowd_reduced)
         testingCrowdReducedSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingCrowdReduced = on
-                refreshFooter()
+                touched()
             }
         }
         testingGpuDynResSwitch = panel.findViewById(R.id.panel_testing_gpu_dynres)
         testingGpuDynResSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingGpuDynRes = on
-                refreshFooter()
+                touched()
             }
         }
         testingCpuAffinitySwitch = panel.findViewById(R.id.panel_testing_cpu_affinity)
         testingCpuAffinitySwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingCpuAffinity = on
-                refreshFooter()
+                touched()
             }
         }
         testingDisplayPacingSwitch = panel.findViewById(R.id.panel_testing_display_pacing)
         testingDisplayPacingSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingDisplayPacing = on
-                refreshFooter()
+                touched()
             }
         }
         testingBindlessSwitch = panel.findViewById(R.id.panel_testing_bindless)
         testingBindlessSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingBindless = on
-                refreshFooter()
+                touched()
             }
         }
         testingHudFitSwitch = panel.findViewById(R.id.panel_testing_hud_fit)
         testingHudFitSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingHudFit = on
-                refreshFooter()
+                touched()
             }
         }
         testingGuestCpuSwitch = panel.findViewById(R.id.panel_testing_guest_cpu)
         testingGuestCpuSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingGuestCpu = on
-                refreshFooter()
+                touched()
             }
         }
         testingLeanBarriersSwitch = panel.findViewById(R.id.panel_testing_lean_barriers)
         testingLeanBarriersSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingLeanBarriers = on
-                refreshFooter()
+                touched()
             }
         }
         testingDynResQualitySwitch = panel.findViewById(R.id.panel_testing_dynres_quality)
         testingDynResQualitySwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingDynResQuality = on
-                refreshFooter()
+                touched()
             }
         }
         testingAdaptiveSharpenSwitch = panel.findViewById(R.id.panel_testing_adaptive_sharpen)
         testingAdaptiveSharpenSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingAdaptiveSharpen = on
-                refreshFooter()
+                touched()
             }
         }
         testingFramegenLiteSwitch = panel.findViewById(R.id.panel_testing_framegen_lite)
         testingFramegenLiteSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) {
                 values.testingFramegenLite = on
-                refreshFooter()
+                touched()
             }
         }
 
@@ -437,6 +429,29 @@ class PausePanel(
                 refreshFooter()
             }
         }
+    }
+
+    /** Stage a preset whole: every setting it decides, Testing tab included. */
+    private fun stagePreset(p: DeviceProfile.Preset) {
+        values.scene = p.sceneScalePercent; values.scale = p.renderScale
+        values.resolutionScale = p.resolutionScale; values.crowd = p.crowd
+        values.msaa = p.multisampling; values.fsr = p.fsr
+        values.fsrSharpness = p.fsrSharpness; values.fps = p.fpsLimit
+        values.frameGeneration = p.frameGeneration; values.force60Fps = p.force60Fps
+        values.lowMemory = p.lowMemory; values.heat = p.heatScale
+        values.loadScale = p.loadScale; values.prewarm = p.prewarmAllShaders
+        values.perfHint = p.perfHint; values.textureBudgetMB = p.textureBudgetMB
+        values.testingCrowdReduced = p.testingCrowdReduced
+        values.testingGpuDynRes = p.gpuDynRes
+        values.testingCpuAffinity = p.cpuAffinity
+        values.testingDisplayPacing = p.displayPacing
+        values.testingBindless = p.bindless
+        values.testingHudFit = p.hudFit
+        values.testingGuestCpu = p.guestCpu
+        values.testingLeanBarriers = p.leanBarriers
+        values.testingDynResQuality = p.dynResQuality
+        values.testingAdaptiveSharpen = p.adaptiveSharpen
+        values.testingFramegenLite = p.framegenLite
     }
 
     private fun bindBar(bar: SeekBar, onUser: (Int) -> Unit) {
@@ -502,11 +517,14 @@ class PausePanel(
         ballBar.progress = (values.ballScale - 100) / 10
         ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale)
         val byField = listOf(
-            values.msaa, values.fsr, values.frameGeneration, values.widescreen, values.fillScreen,
+            values.msaa, values.fsr, values.frameGeneration,
             values.heat, values.loadScale, values.perfHint, values.lowMemory,
             values.prewarm,
         )
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
+        widescreenSwitch.isChecked = values.widescreen
+        fillSwitch.isChecked = values.fillScreen
+        force60Switch.isChecked = values.force60Fps
         crowdGroup.check(crowdIds[values.crowd.ordinal])
         testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
         testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
@@ -533,11 +551,27 @@ class PausePanel(
     }
 
     /** True while the staged values are exactly the saver preset's bundle. */
-    private fun saverMatches(): Boolean =
-        values.scene == SAVER_SCENE && values.fps == SAVER_FPS && values.frameGeneration &&
-            values.heat && values.loadScale && values.prewarm &&
-            values.testingGpuDynRes && values.testingDynResQuality &&
-            values.testingAdaptiveSharpen
+    private fun saverMatches(): Boolean {
+        val p = DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true)
+        return values.scene == p.sceneScalePercent && values.scale == p.renderScale &&
+            values.resolutionScale == p.resolutionScale && values.crowd == p.crowd &&
+            values.msaa == p.multisampling && values.fsr == p.fsr &&
+            values.fsrSharpness == p.fsrSharpness && values.fps == p.fpsLimit &&
+            values.frameGeneration == p.frameGeneration && values.force60Fps == p.force60Fps &&
+            values.lowMemory == p.lowMemory && values.heat == p.heatScale &&
+            values.loadScale == p.loadScale && values.prewarm == p.prewarmAllShaders &&
+            values.perfHint == p.perfHint && values.textureBudgetMB == p.textureBudgetMB &&
+            values.testingCrowdReduced == p.testingCrowdReduced &&
+            values.testingGpuDynRes == p.gpuDynRes &&
+            values.testingCpuAffinity == p.cpuAffinity &&
+            values.testingDisplayPacing == p.displayPacing &&
+            values.testingBindless == p.bindless && values.testingHudFit == p.hudFit &&
+            values.testingGuestCpu == p.guestCpu &&
+            values.testingLeanBarriers == p.leanBarriers &&
+            values.testingDynResQuality == p.dynResQuality &&
+            values.testingAdaptiveSharpen == p.adaptiveSharpen &&
+            values.testingFramegenLite == p.framegenLite
+    }
 
     /**
      * The saver button wears the chosen tab's treatment — the cyan bar

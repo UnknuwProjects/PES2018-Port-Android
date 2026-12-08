@@ -98,7 +98,7 @@ class SettingsActivity : LocalizedActivity() {
         // ---- graphics: preset, display, image quality ----
         presets()
         bar(R.id.resolution, R.id.resolution_label, 65, ((prefs.resolutionScale * 100f) - 35f).roundToInt(),
-            { getString(R.string.resolution, it + 35) }) { prefs.resolutionScale = (it + 35) / 100f }
+            { getString(R.string.resolution, it + 35) }) { prefs.resolutionScale = (it + 35) / 100f; presetTouched() }
         switch(R.id.widescreen, prefs.widescreen) { prefs.widescreen = it }
         switch(R.id.fill_screen, prefs.fillScreen) { prefs.fillScreen = it }
         bar(R.id.ball_scale, R.id.ball_scale_label, 20, (prefs.ballScalePercent - 100) / 10,
@@ -124,21 +124,23 @@ class SettingsActivity : LocalizedActivity() {
         switch(R.id.exp_dynamic_depth, prefs.expDynamicDepth) { prefs.expDynamicDepth = it }
         switch(R.id.exp_sync_large, prefs.syncLargePipelines) { prefs.syncLargePipelines = it }
         bar(R.id.fsr_sharp, R.id.fsr_sharp_label, 20, (prefs.fsrSharpness * 10f).roundToInt(),
-            { getString(R.string.fsr_sharp, it / 10f) }) { prefs.fsrSharpness = it / 10f }
+            { getString(R.string.fsr_sharp, it / 10f) }) { prefs.fsrSharpness = it / 10f; presetTouched() }
 
         // ---- performance: frame rate, heat and battery ----
         bar(R.id.fps_limit, R.id.fps_limit_label, 6, (prefs.fpsLimit - 30) / 5,
             { if (it == 6) getString(R.string.fps_limit_off) else getString(R.string.fps_limit, 30 + it * 5) }) {
             prefs.fpsLimit = 30 + it * 5; presetTouched()
         }
-        switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it }
+        switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it; presetTouched() }
+        // Force 60 rides on every preset; it is not a preset change.
+        switch(R.id.force60, prefs.force60Fps) { prefs.force60Fps = it }
         // Off / Minimal / Normal / Complete, in Prefs.HUD_* order.
         val hudChoices = intArrayOf(R.id.hud_off, R.id.hud_minimal, R.id.hud_normal, R.id.hud_complete)
         val hudLevel: android.widget.RadioGroup = findViewById(R.id.hud_level)
         hudLevel.check(hudChoices[prefs.hudLevel])
         hudLevel.setOnCheckedChangeListener { _, id -> prefs.hudLevel = hudChoices.indexOf(id).coerceAtLeast(0) }
         switch(R.id.heat_scale, prefs.heatScale) { prefs.heatScale = it; presetTouched() }
-        switch(R.id.perf_hint, prefs.perfHint) { prefs.perfHint = it }
+        switch(R.id.perf_hint, prefs.perfHint) { prefs.perfHint = it; presetTouched() }
         // Full / Reduced / Off, in CrowdMode's order.
         val crowdChoices = intArrayOf(R.id.crowd_full, R.id.crowd_reduced, R.id.crowd_off)
         val crowd: android.widget.RadioGroup = findViewById(R.id.crowd)
@@ -176,7 +178,7 @@ class SettingsActivity : LocalizedActivity() {
         // 0 means "let the runtime decide"; then 128 MB steps to 2 GB.
         bar(R.id.texture_budget, R.id.texture_label, 15,
             if (prefs.textureBudgetMB <= 0) 0 else (prefs.textureBudgetMB / 128).coerceIn(1, 15),
-            { textureText(it) }) { prefs.textureBudgetMB = if (it == 0) 0 else it * 128 }
+            { textureText(it) }) { prefs.textureBudgetMB = if (it == 0) 0 else it * 128; presetTouched() }
         switch(R.id.prewarm_all, prefs.prewarmAllShaders) { prefs.prewarmAllShaders = it; presetTouched() }
         switch(R.id.gamepad_p2, prefs.padAsPlayer2) { prefs.padAsPlayer2 = it }
         // The test options only exist for someone who turned the developer tools on.

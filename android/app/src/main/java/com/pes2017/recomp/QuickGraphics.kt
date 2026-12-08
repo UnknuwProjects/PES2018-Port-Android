@@ -49,6 +49,8 @@ object QuickGraphics {
     private const val X_TEXTURE = "gfx_texture"
     private const val X_BALL = "gfx_ball"
     private const val X_PREWARM = "gfx_prewarm"
+    private const val X_FORCE_60 = "gfx_force_60"
+    private const val X_RESOLUTION = "gfx_resolution"
     private const val X_LANGUAGE = "gfx_language"
 
     /** Every restart-only setting the pause panel can stage, in one place. */
@@ -94,6 +96,10 @@ object QuickGraphics {
         var testingDynResQuality: Boolean,
         /** The Testing tab's adaptive FSR sharpening switch, staged like the rest. */
         var testingAdaptiveSharpen: Boolean,
+        /** Force 60 FPS (Prefs.force60Fps), staged like the rest. */
+        var force60Fps: Boolean,
+        /** The surface resolution scale, staged so a preset can set it whole. */
+        var resolutionScale: Float,
         /** The Testing tab's frame generation lite switch, staged like the rest. */
         var testingFramegenLite: Boolean,
     ) {
@@ -119,6 +125,7 @@ object QuickGraphics {
                 testingLeanBarriers == prefs.testingLeanBarriers &&
                 testingDynResQuality == prefs.testingDynResQuality &&
                 testingAdaptiveSharpen == prefs.testingAdaptiveSharpen &&
+                force60Fps == prefs.force60Fps && resolutionScale == prefs.resolutionScale &&
                 testingFramegenLite == prefs.testingFramegenLite
 
         companion object {
@@ -131,7 +138,8 @@ object QuickGraphics {
                 prefs.testingCrowdReduced, prefs.testingGpuDynRes, prefs.testingCpuAffinity,
                 prefs.testingDisplayPacing, prefs.testingBindless, prefs.testingHudFit,
                 prefs.testingGuestCpu, prefs.testingLeanBarriers, prefs.testingDynResQuality,
-                prefs.testingAdaptiveSharpen, prefs.testingFramegenLite,
+                prefs.testingAdaptiveSharpen, prefs.force60Fps, prefs.resolutionScale,
+                prefs.testingFramegenLite,
             )
         }
     }
@@ -160,6 +168,7 @@ object QuickGraphics {
             .putExtra(X_TESTING_LEAN_BARRIERS, v.testingLeanBarriers)
             .putExtra(X_TESTING_DYNRES_QUALITY, v.testingDynResQuality)
             .putExtra(X_TESTING_ADAPTIVE_SHARPEN, v.testingAdaptiveSharpen)
+            .putExtra(X_FORCE_60, v.force60Fps).putExtra(X_RESOLUTION, v.resolutionScale)
             .putExtra(X_TESTING_FRAMEGEN_LITE, v.testingFramegenLite)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
@@ -194,8 +203,8 @@ object QuickGraphics {
         if (intent.hasExtra(X_PREWARM)) {
             prefs.prewarmAllShaders = intent.getBooleanExtra(X_PREWARM, prefs.prewarmAllShaders)
         }
-        // The Testing switches stand on their own too: they are no preset's
-        // business, and storing them must not wait on a picture block.
+        // The Testing switches stand on their own too: a preset sets
+        // them, but storing them must not wait on a picture block.
         if (intent.hasExtra(X_TESTING_CROWD_REDUCED)) {
             prefs.testingCrowdReduced =
                 intent.getBooleanExtra(X_TESTING_CROWD_REDUCED, prefs.testingCrowdReduced)
@@ -235,6 +244,12 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_ADAPTIVE_SHARPEN)) {
             prefs.testingAdaptiveSharpen =
                 intent.getBooleanExtra(X_TESTING_ADAPTIVE_SHARPEN, prefs.testingAdaptiveSharpen)
+        }
+        if (intent.hasExtra(X_FORCE_60)) {
+            prefs.force60Fps = intent.getBooleanExtra(X_FORCE_60, prefs.force60Fps)
+        }
+        if (intent.hasExtra(X_RESOLUTION)) {
+            prefs.resolutionScale = intent.getFloatExtra(X_RESOLUTION, prefs.resolutionScale)
         }
         if (intent.hasExtra(X_TESTING_FRAMEGEN_LITE)) {
             prefs.testingFramegenLite =

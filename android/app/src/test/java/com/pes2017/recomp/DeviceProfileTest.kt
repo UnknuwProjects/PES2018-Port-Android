@@ -92,24 +92,38 @@ class DeviceProfileTest {
     /** Off Mali, the tiers keep their own settings; Low carries the saver bundle. */
     @Test
     fun nonMaliPresetsAreUnchanged() {
-        assertEquals(
-            DeviceProfile.Preset(85, multisampling = true, fsr = false, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false),
-            DeviceProfile.preset(DeviceProfile.Tier.HIGH),
-        )
-        assertEquals(
-            DeviceProfile.Preset(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true, fpsLimit = 60, frameGeneration = false, lowMemory = false, heatScale = true, loadScale = false, prewarmAllShaders = false),
-            DeviceProfile.preset(DeviceProfile.Tier.MEDIUM),
-        )
-        assertEquals(
-            DeviceProfile.Preset(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true, fpsLimit = 30, frameGeneration = true, lowMemory = true, heatScale = true, loadScale = true, prewarmAllShaders = true, gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true),
-            DeviceProfile.preset(DeviceProfile.Tier.LOW),
-        )
+        val high = DeviceProfile.preset(DeviceProfile.Tier.HIGH)
+        assertEquals(85, high.sceneScalePercent)
+        assertTrue(high.multisampling)
+        assertFalse(high.fsr)
+        assertEquals(60, high.fpsLimit)
+        assertFalse(high.frameGeneration)
+        assertFalse(high.lowMemory)
+        assertTrue(high.heatScale)
+        assertFalse(high.loadScale)
+        assertFalse(high.prewarmAllShaders)
+
+        val medium = DeviceProfile.preset(DeviceProfile.Tier.MEDIUM)
+        assertEquals(75, medium.sceneScalePercent)
+        assertEquals(CrowdMode.REDUCED, medium.crowd)
+        assertTrue(medium.multisampling)
+        assertTrue(medium.fsr)
+        assertEquals(60, medium.fpsLimit)
+        assertFalse(medium.frameGeneration)
+        assertFalse(medium.prewarmAllShaders)
+
+        val low = DeviceProfile.preset(DeviceProfile.Tier.LOW)
+        assertEquals(60, low.sceneScalePercent)
+        assertEquals(CrowdMode.OFF, low.crowd)
+        assertFalse(low.multisampling)
+        assertTrue(low.fsr)
+        assertEquals(30, low.fpsLimit)
+        assertTrue(low.frameGeneration)
+        assertTrue(low.lowMemory)
+        assertTrue(low.prewarmAllShaders)
     }
 
-    /**
-     * The weakest bundles carry the quality switches; the rest have no
-     * opinion, so a player's own Testing choices stand there.
-     */
+    /** The weakest bundles carry the quality switches; Maxed carries no adaptive lowering. */
     @Test
     fun weakestPresetsCarryTheQualitySwitches() {
         val weakest = listOf(
@@ -119,22 +133,94 @@ class DeviceProfileTest {
             DeviceProfile.preset(DeviceProfile.Tier.MEDIUM, mali = true),
         )
         for (p in weakest) {
-            assertEquals(true, p.gpuDynRes)
-            assertEquals(true, p.dynResQuality)
-            assertEquals(true, p.adaptiveSharpen)
+            assertTrue(p.gpuDynRes)
+            assertTrue(p.dynResQuality)
+            assertTrue(p.adaptiveSharpen)
             // The scene is not cut for them: Potato's 50% is the floor.
             assertTrue(p.sceneScalePercent >= 50)
         }
-        val rest = listOf(
+        val maxed = DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED)
+        assertFalse(maxed.gpuDynRes)
+        assertFalse(maxed.dynResQuality)
+        assertFalse(maxed.adaptiveSharpen)
+        assertFalse(maxed.heatScale)
+        assertFalse(maxed.loadScale)
+    }
+
+    /**
+     * Every preset decides every performance and graphics setting: no
+     * field is nullable, the key list names them all, and the shared
+     * bundle's values are the same known ones on every preset.
+     */
+    @Test
+    fun everyPresetDecidesEverySetting() {
+        val fields = DeviceProfile.Preset::class.java.declaredFields
+            .filter { !it.isSynthetic }
+        assertEquals(DeviceProfile.PRESET_KEYS.size, fields.size)
+        assertEquals(DeviceProfile.PRESET_KEYS.toSet(), fields.map { it.name }.toSet())
+
+        val all = listOf(
+            DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO),
+            DeviceProfile.preset(DeviceProfile.Tier.LOW),
+            DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true),
             DeviceProfile.preset(DeviceProfile.Tier.MEDIUM),
+            DeviceProfile.preset(DeviceProfile.Tier.MEDIUM, mali = true),
             DeviceProfile.preset(DeviceProfile.Tier.HIGH),
             DeviceProfile.preset(DeviceProfile.Tier.HIGH, mali = true),
             DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED),
         )
-        for (p in rest) {
-            assertEquals(null, p.gpuDynRes)
-            assertEquals(null, p.dynResQuality)
-            assertEquals(null, p.adaptiveSharpen)
+        for (p in all) {
+            for (field in fields) {
+                field.isAccessible = true
+                assertTrue("${field.name} undecided", field.get(p) != null)
+            }
+            // The shared bundle, stated once in DeviceProfile.
+            assertEquals(1.0f, p.resolutionScale)
+            assertEquals(0, p.textureBudgetMB)
+            assertTrue(p.perfHint)
+            assertTrue(p.prefer60Hz)
+            assertTrue(p.testingCrowdReduced)
+            assertTrue(p.cpuAffinity)
+            assertTrue(p.displayPacing)
+            assertFalse(p.force60Fps)
+            // Unproven experiments are off in every preset.
+            assertFalse(p.bindless)
+            assertFalse(p.hudFit)
+            assertFalse(p.guestCpu)
+            assertFalse(p.leanBarriers)
+            assertFalse(p.framegenLite)
         }
+    }
+
+    /** Potato and Low keep the picture sharp: FSR at its sharpest, quality switches on. */
+    @Test
+    fun potatoPresetsKeepThePictureSharp() {
+        for (p in listOf(
+            DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO),
+            DeviceProfile.preset(DeviceProfile.Tier.LOW),
+            DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true),
+        )) {
+            assertTrue(p.fsr)
+            assertEquals(0.0f, p.fsrSharpness)
+            assertTrue(p.dynResQuality)
+            assertTrue(p.adaptiveSharpen)
+            assertEquals(1, p.renderScale)
+            assertTrue(p.sceneScalePercent >= 50)
+        }
+    }
+
+    /**
+     * Force 60 means the game's own 60: limit 60, frame generation
+     * off, whatever the preset paired. Off hands the stored pairing
+     * back exactly.
+     */
+    @Test
+    fun force60MeansTheGamesOwnFrames() {
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 30, true))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 45, false))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 60, false))
+        assertEquals(30 to true, DeviceProfile.effectiveFrameRate(false, 30, true))
+        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(false, 45, false))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(false, 60, false))
     }
 }

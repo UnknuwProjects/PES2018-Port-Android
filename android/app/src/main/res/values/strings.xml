@@ -341,7 +341,7 @@
     <string name="preset_potato">Potato</string>
     <string name="preset_maxed">Maxed</string>
     <string name="preset_custom">Custom</string>
-    <string name="preset_detected">This phone looks like %1$s (%2$s; %3$s, %4$d fast cores at %5$d MHz, %6$.1f GB). A preset sets render quality, the heat and GPU-load rules, multisampling, FSR, the frame-rate limit and low-memory mode, and the lowest presets also turn on quality-first scaling with adaptive sharpening; change any of them afterwards and the preset reads Custom.</string>
+    <string name="preset_detected">This phone looks like %1$s (%2$s; %3$s, %4$d fast cores at %5$d MHz, %6$.1f GB). A preset sets every performance and graphics setting: scene and internal resolution, crowd, multisampling, FSR and its sharpness, frame rate, frame generation, the heat, load and dynamic-resolution rules, low memory, shader prewarm, texture budget and the Testing switches. The driver, language, controls and screen shape stay yours. Change any preset setting afterwards and it reads Custom; Force 60 FPS rides on every preset without changing it.</string>
     <string name="preset_gpu_unknown">GPU unknown</string>
     <string name="section_sound">Sound</string>
     <string name="section_controls">Controls</string>
@@ -391,6 +391,8 @@
     <string name="fps_limit">Frame rate limit: %1$d FPS</string>
     <string name="fps_limit_off">Frame rate limit: off (60 FPS)</string>
     <string name="fps_limit_hint">Takes the match off the 60 Hz pacing and limits it to this many frames a second. Lower is cooler and longer-lasting. On a 60 Hz screen 30 gives the most even motion; 35 to 55 can judder.</string>
+    <string name="force_60">Force 60 FPS</string>
+    <string name="force_60_hint">On every preset: the limit becomes 60 and frame generation turns off, so the 60 is the game\'s own frames, never made ones. Dynamic resolution and the heat and load rules stay as the preset set them, so they still help hold it. Off hands the preset\'s own limit back. Applies at the next start.</string>
     <string name="low_memory">Low-memory mode</string>
     <string name="low_memory_hint">Skips the large vertex shadow buffer. Use it on 6 GB phones or less, or if the match is killed in the background.</string>
     <string name="texture_budget_auto">Texture memory: chosen for this phone</string>

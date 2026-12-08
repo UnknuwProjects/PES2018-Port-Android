@@ -368,7 +368,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         Trail.note(this, "game: sustained performance mode ${if (noSustained) "off" else "on"}")
         watchThermalStatus()
         // Frame generation pairs a 30 fps game with a 60 Hz screen (PES17_FRAMEGEN).
-        if (prefs.prefer60Hz || prefs.frameGeneration) {
+        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.force60Fps) {
             val attributes = window.attributes
             attributes.preferredRefreshRate = 60f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -816,10 +816,20 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         val fpsOverride = try {
             getExternalFilesDir(null)?.let { File(it, "fps_limit") }?.takeIf { it.isFile }?.readText()?.trim()
         } catch (_: Exception) { null }
-        NativeBridge.nativeSetOption("PES17_FRAMEGEN", if (prefs.frameGeneration) "1" else "")
+        // Force 60: the limit is 60 and frame generation is off, so the
+        // 60 is the game's own frames (DeviceProfile.effectiveFrameRate).
+        val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
+            prefs.force60Fps, prefs.fpsLimit, prefs.frameGeneration,
+        )
+        Trail.note(
+            this,
+            "game: frame rate ${if (prefs.force60Fps) "forced 60" else "$effectiveFps"} fps" +
+                if (effectiveFrameGen) " with frame generation" else "",
+        )
+        NativeBridge.nativeSetOption("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
         val fpsLimit = when {
-            prefs.frameGeneration -> "30"
-            prefs.fpsLimit < 60 -> prefs.fpsLimit.toString()
+            effectiveFrameGen -> "30"
+            effectiveFps < 60 -> effectiveFps.toString()
             else -> ""
         }
         NativeBridge.nativeSetOption("PES17_FPS_LIMIT", fpsOverride?.takeIf { it.isNotEmpty() } ?: fpsLimit)

@@ -242,7 +242,7 @@ class Prefs(context: Context) {
     /**
      * The pause panel's Testing tab: frame generation lite
      * (PES17_TESTING_FRAMEGEN_LITE). Off by default while it is tested,
-     * and in no preset: on, frame generation makes no frame in a menu,
+     * and every preset sets it off: on, frame generation makes no frame in a menu,
      * none for a pair that missed its blank or lost a frame between its
      * two, keeps a still interface steadier in the made frame, and
      * skips a fetch where two motion candidates are near enough the
@@ -325,6 +325,19 @@ class Prefs(context: Context) {
                 else if (store.getBoolean(KEY_CAP30, false)) 30 else 60
         set(value) = store.edit().putInt(KEY_FPS_LIMIT, value.coerceIn(30, 60)).apply()
 
+    /**
+     * Force 60 FPS, on every preset: while on, the run's limit is 60
+     * and frame generation is off, so the 60 is the game's own frames
+     * (DeviceProfile.effectiveFrameRate). The stored limit and frame
+     * generation choice are untouched underneath, so off hands the
+     * preset's own pairing back. Every preset sets it off; turning it
+     * on is not a preset change, so the preset line stands. Read at
+     * the next start, like the limit itself.
+     */
+    var force60Fps: Boolean
+        get() = store.getBoolean(KEY_FORCE_60, false)
+        set(value) = store.edit().putBoolean(KEY_FORCE_60, value).apply()
+
     /** Skip the large vertex shadow buffer (PES17_NO_SHADOW), for phones with little memory. */
     var lowMemory: Boolean
         get() = store.getBoolean(KEY_LOW_MEMORY, false)
@@ -340,7 +353,15 @@ class Prefs(context: Context) {
 
     /** Whether the player set any of the settings a preset sets, before presets existed. */
     fun hasTunedPerformance(): Boolean =
-        listOf(KEY_SCENE_SCALE, KEY_MSAA, KEY_FSR, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_LOW_MEMORY, KEY_PREWARM_ALL).any { store.contains(it) }
+        listOf(
+            KEY_SCENE_SCALE, KEY_RENDER_SCALE, KEY_RESOLUTION, KEY_CROWD_MODE, KEY_MSAA,
+            KEY_FSR, KEY_FSR_SHARP, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_FORCE_60,
+            KEY_LOW_MEMORY, KEY_HEAT_SCALE, KEY_LOAD_SCALE, KEY_PREWARM_ALL, KEY_PERF_HINT,
+            KEY_60HZ, KEY_TEXTURE_MB, KEY_TESTING_CROWD_REDUCED, KEY_TESTING_GPU_DYNRES,
+            KEY_TESTING_CPU_AFFINITY, KEY_TESTING_DISPLAY_PACING, KEY_TESTING_BINDLESS,
+            KEY_TESTING_HUD_FIT, KEY_TESTING_GUEST_CPU, KEY_TESTING_LEAN_BARRIERS,
+            KEY_TESTING_DYNRES_QUALITY, KEY_TESTING_ADAPTIVE_SHARPEN, KEY_TESTING_FRAMEGEN_LITE,
+        ).any { store.contains(it) }
 
     /** The GPU's GL renderer name, as read on the build `key` (DeviceProfile). */
     fun cachedGpu(key: String): String? =
@@ -614,6 +635,7 @@ class Prefs(context: Context) {
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
+        private const val KEY_FORCE_60 = "force60Fps"
         private const val KEY_WIDESCREEN = "widescreen"
         private const val KEY_FILL_SCREEN = "fillScreen"
         private const val KEY_LOW_MEMORY = "lowMemory"
