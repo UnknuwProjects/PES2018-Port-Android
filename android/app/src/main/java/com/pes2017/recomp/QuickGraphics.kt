@@ -134,10 +134,10 @@ object QuickGraphics {
                 testingDynResQuality == prefs.testingDynResQuality &&
                 testingAdaptiveSharpen == prefs.testingAdaptiveSharpen &&
                 force60Fps == prefs.force60Fps && resolutionScale == prefs.resolutionScale &&
-                testingFramegenLite == prefs.testingFramegenLite
-                testingDeepQueue == prefs.testingDeepQueue
-                testingAmbientCull == prefs.testingAmbientCull
-                testingConstTrim == prefs.testingConstTrim
+                testingFramegenLite == prefs.testingFramegenLite &&
+                testingDeepQueue == prefs.testingDeepQueue &&
+                testingAmbientCull == prefs.testingAmbientCull &&
+                testingConstTrim == prefs.testingConstTrim &&
                 testingUploadTrim == prefs.testingUploadTrim
 
         companion object {
