@@ -1123,6 +1123,10 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
                            VK_FILTER_LINEAR);
     });
 
+    // The copy above is recorded: if this was a crowd atlas address, its
+    // retained copy now holds this frame's sprites (renderer_draw.cpp).
+    detail::NoteCrowdAtlasResolveRecorded(destination);
+
     // The corner a smaller fetch of this surface reads (ResolveRing::exact),
     // copied while the image is still a transfer destination's.
     ResolveRing& ring = g.resolvedTo[destination];

@@ -165,12 +165,3 @@ namespace vk::ambientcull
         void Reset() { draws = indices = 0; }
     };
 }
-
-namespace vk::renderer::detail
-{
-    // States the ambient-cull switch and the table size at boot
-    // (renderer_draw.cpp). Declared here so the boot log can call it
-    // beside LogCrowdMode/LogHudFitMode without a renderer_state.h edit
-    // in this change; the call site is the integrator's to add.
-    void LogAmbientCullMode();
-}

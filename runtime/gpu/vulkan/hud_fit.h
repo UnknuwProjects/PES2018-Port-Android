@@ -66,16 +66,19 @@ namespace vk::hudfit
     }
 
     // The resolve that arms classification for the rest of the frame: the
-    // whole finished screen copied into a 1280x720 texture. The scene's
-    // own resolve out of its float target and the front buffer's resolve
-    // are the same size and are not it -- the first is before the post
-    // chain, the second after the interface -- so both are named and
-    // excluded by the caller.
+    // whole finished screen copied into a frame-width texture. The height
+    // is not pinned to 720 -- the guest rectangle can come back shorter
+    // than the authored frame -- only held to a frame-like reach, so a
+    // strip or a blur level does not arm it. The scene's own resolve out
+    // of its float target and the front buffer's resolve are the same
+    // size and are not it -- the first is before the post chain, the
+    // second after the interface -- so both are named and excluded by
+    // the caller.
     inline bool IsPreInterfaceResolve(uint32_t width, uint32_t height,
                                       uint32_t destX, uint32_t destY,
                                       bool floatSource, bool frontBuffer)
     {
-        return width == 1280 && height == 720 && destX == 0 && destY == 0 &&
+        return width == 1280 && height >= 600 && destX == 0 && destY == 0 &&
                !floatSource && !frontBuffer;
     }
 
@@ -94,6 +97,7 @@ namespace vk::hudfit
         uint32_t stencilWriteMask = 0;
         uint32_t primitive = 0;          // 1 points, 2/3 lines
         uint64_t pixelShader = 0;
+        uint32_t scissorWidth = 0, scissorHeight = 0;  // the draw's clip, guest pixels
         bool colourMask = false;
         bool viewportTransform = false;  // clip space, not window coordinates
         bool clearRectangle = false;
@@ -113,6 +117,13 @@ namespace vk::hudfit
         if (draw.depthWrite || (draw.depthTest && draw.depthFunc != 7))
             return Kind::None;
         if (!draw.colourMask || !draw.viewportTransform || draw.clearRectangle)
+            return Kind::None;
+        // A draw clipped to (nearly) the whole frame is a full-screen
+        // pass -- a fade, a wash -- whatever shader it carries; shrinking
+        // it would leave its edges uncovered. Interface elements clip to
+        // themselves, well inside this.
+        if (uint64_t(draw.scissorWidth) * 100 >= uint64_t(draw.targetWidth) * 95 &&
+            uint64_t(draw.scissorHeight) * 100 >= uint64_t(draw.targetHeight) * 95)
             return Kind::None;
         if (draw.pixelShader == kUiSpritePixelShader) return Kind::Sprite;
         // A panel writes the stencil mask its sprites then test against;

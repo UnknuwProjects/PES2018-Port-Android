@@ -744,6 +744,9 @@ namespace vk::renderer::detail
     bool CrowdOff();
     bool CrowdReduced();
     bool SuppressCrowdAtlasResolve(uint32_t destination);
+    // A crowd atlas resolve was recorded into its retained copy: that
+    // address (only) is ready to be held back on odd reduced frames.
+    void NoteCrowdAtlasResolveRecorded(uint32_t destination);
     void LogCrowdMode();
     void FlipCrowdEvery();
     // Undistorted interface (hud_fit.h, renderer_draw.cpp): the Testing

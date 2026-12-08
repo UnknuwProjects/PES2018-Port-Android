@@ -66,27 +66,46 @@ namespace vk::renderer::detail
         return reduced;
     }
     // The atlas resolves to these guest addresses (docs/PORTING.md "Crowd,
-    // second pass"). On an odd reduced frame the resolve is suppressed, so
-    // the guest's clear of the atlas target cannot overwrite the retained
-    // copy the billboards sample. Nothing is dropped until an atlas resolve
-    // has landed once, so a crowd first appearing on an odd frame still
-    // draws in full.
-    static bool g_crowdAtlasReady = false;
+    // second pass"). Each address keeps its own retained copy, so readiness
+    // is per address: one atlas landing says nothing about the other. A
+    // copy counts as ready only once its resolve has actually been
+    // recorded (NoteCrowdAtlasResolveRecorded, from the resolve path) --
+    // an attempt that finds no source surface or no destination image
+    // records nothing and must not mark anything retained. On an odd
+    // reduced frame a ready address's resolve is suppressed, so the
+    // guest's clear of the atlas target cannot overwrite the retained
+    // copy the billboards sample. The person-sprite draw is dropped only
+    // when BOTH copies are ready; while either is not, the draw runs, so
+    // a not-ready address's resolve -- which is let through to make it
+    // ready -- copies freshly drawn sprites, never the bare clear, over
+    // whatever it held. A crowd first appearing on an odd frame therefore
+    // still draws and resolves in full.
+    static bool g_crowdAtlasReady[2] = {};
+    int CrowdAtlasIndex(uint32_t destination)
+    {
+        return destination == 0x06C50000u ? 0 : destination == 0x06EA0000u ? 1 : -1;
+    }
     bool SuppressCrowdAtlasResolve(uint32_t destination)
     {
-        if (destination != 0x06C50000u && destination != 0x06EA0000u) return false;
-        if (CrowdReduced() && (g.frames & 1) && g_crowdAtlasReady)
+        const int index = CrowdAtlasIndex(destination);
+        if (index < 0 || !g_crowdAtlasReady[index]) return false;
+        if (CrowdReduced() && (g.frames & 1))
         {
             static bool told = false;
             if (!told) { told = true; LOGI("renderer: crowd atlas retained on odd frames"); }
             return true;
         }
-        g_crowdAtlasReady = true;
         return false;
+    }
+    void NoteCrowdAtlasResolveRecorded(uint32_t destination)
+    {
+        const int index = CrowdAtlasIndex(destination);
+        if (index >= 0) g_crowdAtlasReady[index] = true;
     }
     bool CrowdAtlasDrawDropped(uint64_t pixelHash)
     {
-        return CrowdReduced() && (g.frames & 1) && g_crowdAtlasReady &&
+        return CrowdReduced() && (g.frames & 1) &&
+               g_crowdAtlasReady[0] && g_crowdAtlasReady[1] &&
                (pixelHash >> 32) == 0xAB28D67Aull;
     }
     void LogCrowdMode()
@@ -138,6 +157,10 @@ namespace vk::renderer::detail
     {
         uint64_t vertexShader, pixelShader;
         uint32_t indexCount;
+        // Part of the tuple, as in a fingerprint: an auto draw's count is
+        // a vertex count, so the same shaders and number indexed and not
+        // are different meshes and must not merge in the census.
+        bool indexed;
         bool operator==(const AmbientCensusKey&) const = default;
     };
     struct AmbientCensusHash
@@ -147,12 +170,13 @@ namespace vk::renderer::detail
             uint64_t hash = key.vertexShader * 0x9E3779B97F4A7C15ull;
             hash ^= key.pixelShader + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
             hash ^= uint64_t(key.indexCount) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            hash ^= uint64_t(key.indexed ? 1 : 0) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
             return size_t(hash);
         }
     };
     struct AmbientCensusEntry
     {
-        uint64_t draws = 0, colourDraws = 0, depthOnlyDraws = 0, indexedDraws = 0;
+        uint64_t draws = 0, colourDraws = 0, depthOnlyDraws = 0;
     };
     // The map is capped: a window that names more tuples than this is
     // counting something that is not staff, and the overflow counter
@@ -210,7 +234,8 @@ namespace vk::renderer::detail
         }
         if (!ambientcull::IsCandidate(draw)) return false;
         g_ambientCandidateUnculled++;
-        const AmbientCensusKey key{ draw.vertexShader, draw.pixelShader, draw.indexCount };
+        const AmbientCensusKey key{ draw.vertexShader, draw.pixelShader, draw.indexCount,
+                                    draw.indexed };
         auto found = g_ambientCensus.find(key);
         if (found == g_ambientCensus.end())
         {
@@ -225,7 +250,6 @@ namespace vk::renderer::detail
         entry.draws++;
         if (draw.colourWrite) entry.colourDraws++;
         else entry.depthOnlyDraws++;
-        if (draw.indexed) entry.indexedDraws++;
         return false;
     }
 
@@ -256,31 +280,32 @@ namespace vk::renderer::detail
         if (g_ambientCensusOverflow)
             LOGI("renderer: ambient census overflow: %llu candidate draws past the %zu-tuple cap",
                  (unsigned long long)g_ambientCensusOverflow, kAmbientCensusCap);
-        // The candidates, most-drawn first: vs/ps/indexCount, draws in
-        // the window, and the colour/depth-only/indexed split that says
-        // which passes a fingerprint would have to name.
+        // The candidates, most-drawn first: vs/ps/indexCount with the
+        // indexed flag as an i1/i0 suffix, draws in the window, and the
+        // colour/depth-only split that says which passes a fingerprint
+        // would have to name.
         std::vector<std::pair<AmbientCensusKey, AmbientCensusEntry>> tuples(
             g_ambientCensus.begin(), g_ambientCensus.end());
         std::sort(tuples.begin(), tuples.end(),
                   [](const auto& a, const auto& b) { return a.second.draws > b.second.draws; });
         std::string top;
         char item[112];
-        for (size_t i = 0; i < tuples.size() && i < 10; i++)
+        for (size_t i = 0; i < tuples.size() && i < 25; i++)
         {
             const AmbientCensusKey& key = tuples[i].first;
             const AmbientCensusEntry& entry = tuples[i].second;
             std::snprintf(item, sizeof item,
-                          " %016llX/%016llX/%u x%llu (c%llu d%llu i%llu)",
+                          " %016llX/%016llX/%u i%d x%llu (c%llu d%llu)",
                           (unsigned long long)key.vertexShader,
                           (unsigned long long)key.pixelShader, key.indexCount,
+                          key.indexed ? 1 : 0,
                           (unsigned long long)entry.draws,
                           (unsigned long long)entry.colourDraws,
-                          (unsigned long long)entry.depthOnlyDraws,
-                          (unsigned long long)entry.indexedDraws);
+                          (unsigned long long)entry.depthOnlyDraws);
             top += item;
         }
         if (!top.empty())
-            LOGI("renderer: ambient census top tuples (vs/ps/indices):%s", top.c_str());
+            LOGI("renderer: ambient census top tuples (vs/ps/indices indexed):%s", top.c_str());
         g_ambientCensus.clear();
         g_ambientCandidateUnculled = g_ambientCensusOverflow = 0;
         g_ambientCulledColour = g_ambientCulledDepthOnly = 0;
@@ -320,7 +345,11 @@ namespace vk::renderer::detail
     }
     bool HudFitActive() { return HudFitOn() && HudFitCorrection().active; }
     static bool g_hudArmed = false;
-    static uint32_t g_hudFrontBuffer = 0;
+    // The last two distinct front buffers the swap named: the title
+    // alternates between two, and either one's resolve must not arm the
+    // next frame -- remembering only the latest let the other's resolve
+    // through as the pre-interface copy.
+    static uint32_t g_hudFrontBuffers[2] = {};
     static uint64_t g_hudArmedFrames = 0, g_hudSwaps = 0;
     static uint64_t g_hudCorrected[3] = {};   // sprite, panel, line
     static uint64_t g_hudUnarmedSprites = 0, g_hudUnclassified = 0;
@@ -341,7 +370,8 @@ namespace vk::renderer::detail
     {
         if (!HudFitActive() || g_hudArmed) return;
         if (!hudfit::IsPreInterfaceResolve(width, height, destX, destY, floatSource,
-                                           destination == g_hudFrontBuffer))
+                                           destination == g_hudFrontBuffers[0] ||
+                                           destination == g_hudFrontBuffers[1]))
             return;
         g_hudArmed = true;
         g_hudArmedFrames++;
@@ -355,7 +385,12 @@ namespace vk::renderer::detail
     void NoteHudSwap(uint32_t frontBuffer)
     {
         AmbientCullNoteSwap();
-        g_hudFrontBuffer = frontBuffer & ~0xFFFu;
+        const uint32_t front = frontBuffer & ~0xFFFu;
+        if (front && front != g_hudFrontBuffers[0])
+        {
+            g_hudFrontBuffers[1] = g_hudFrontBuffers[0];
+            g_hudFrontBuffers[0] = front;
+        }
         g_hudArmed = false;
         if (!HudFitActive() || ++g_hudSwaps % 600) return;
         // The coverage, stated: what was corrected, in how many frames the
@@ -2488,6 +2523,8 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         hud.stencilWriteMask = gpu::StencilRefMask{ r[gpu::RB_STENCILREFMASK] }.WriteMask();
         hud.primitive = call.primitive;
         hud.pixelShader = call.pixelHash;
+        hud.scissorWidth = scissor.extent.width;
+        hud.scissorHeight = scissor.extent.height;
         hud.colourMask = (r[gpu::RB_COLOR_MASK] & 0xFFFF) != 0;
         hud.viewportTransform = viewportControl.XScale() && viewportControl.YScale();
         hud.clearRectangle = clearRectangles || stencilClearRectangle;

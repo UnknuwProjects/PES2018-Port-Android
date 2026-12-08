@@ -154,6 +154,15 @@ namespace
     void Widen()
     {
         const double aspect = env::Real("PES17_ASPECT");
+        // Fill-screen is a plain stretch of the 16:9 frame over the whole
+        // window (present_fit.h): the cameras stay at 16:9, or the pair
+        // would widen the picture and then stretch the widening again.
+        if (env::Flag("PES17_FILL_SCREEN"))
+        {
+            if (aspect >= 1.2 && aspect <= 3.0)
+                LOGI("widescreen: fill-screen, cameras left at 16:9 for a plain stretch");
+            return;
+        }
         if (aspect < 1.2 || aspect > 3.0 ||
             (aspect <= 16.0 / 9.0 + 0.01 && aspect >= 16.0 / 9.0 - 0.01))
             return;

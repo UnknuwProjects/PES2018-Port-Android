@@ -96,6 +96,8 @@ namespace
         draw.colourMask = true;
         draw.viewportTransform = true;
         draw.pixelShader = kUiSpritePixelShader;
+        draw.scissorWidth = 228;    // an element's own clip, not the frame's
+        draw.scissorHeight = 115;
         return draw;
     }
 
@@ -156,8 +158,28 @@ namespace
             draw.colourMask = false;
             Check(Classify(draw) == Kind::None, "a draw writing no colour moves nothing");
         }
+        {
+            // A full-screen draw is a fade or a wash, whatever shader it
+            // carries: clipped to the whole frame it is never shrunk.
+            Draw draw = Interface();
+            draw.scissorWidth = 1280;
+            draw.scissorHeight = 720;
+            Check(Classify(draw) == Kind::None, "a full-frame scissor is not the interface");
+            draw.scissorWidth = 1216;   // exactly 95% each way
+            draw.scissorHeight = 684;
+            Check(Classify(draw) == Kind::None, "a 95% scissor is still full-screen");
+            draw.scissorWidth = 1215;   // just inside, one dimension short
+            Check(Classify(draw) == Kind::Sprite, "under 95% across classifies again");
+            draw = Interface();
+            draw.scissorWidth = 1280;   // full width, an element's height
+            Check(Classify(draw) == Kind::Sprite, "a full-width strip is an element");
+        }
         // The resolve that arms it, and the two same-sized ones that must not.
         Check(IsPreInterfaceResolve(1280, 720, 0, 0, false, false), "the blur copy arms");
+        Check(IsPreInterfaceResolve(1280, 640, 0, 0, false, false),
+              "a shorter-than-720 guest rectangle still arms");
+        Check(IsPreInterfaceResolve(1280, 600, 0, 0, false, false), "600 rows arms");
+        Check(!IsPreInterfaceResolve(1280, 599, 0, 0, false, false), "599 rows does not");
         Check(!IsPreInterfaceResolve(1280, 720, 0, 0, true, false), "the scene resolve does not");
         Check(!IsPreInterfaceResolve(1280, 720, 0, 0, false, true), "the front buffer does not");
         Check(!IsPreInterfaceResolve(640, 360, 0, 0, false, false), "a smaller copy does not");

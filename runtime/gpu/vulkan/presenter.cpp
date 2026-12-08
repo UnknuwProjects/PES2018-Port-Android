@@ -151,7 +151,8 @@ namespace
             VkImage image = VK_NULL_HANDLE;
             VkDeviceMemory memory = VK_NULL_HANDLE;
             VkFormat format = VK_FORMAT_UNDEFINED;
-            bool ready = false;          // cleared and in TRANSFER_SRC layout
+            bool ready = false;          // clear submitted; in TRANSFER_SRC layout
+            bool clearPending = false;   // clear recorded, not yet submitted
         } black;
 
         std::thread worker;
@@ -1060,7 +1061,11 @@ namespace
     }
 
     // The black texel, made and cleared on first use. The clear is recorded
-    // into `frame`'s commands ahead of the bar blits that read it.
+    // into `frame`'s commands ahead of the bar blits that read it, but the
+    // texel counts as ready only once that submission succeeds
+    // (SubmitAndPresent): a recorded clear whose submit failed never ran,
+    // and the next frame must record it again rather than blit from an
+    // image still in UNDEFINED layout holding whatever it was made with.
     bool EnsureBlack(Frame& frame)
     {
         auto& b = g.black;
@@ -1103,8 +1108,9 @@ namespace
             }
             b.format = g.swapchainFormat;
             b.ready = false;
+            b.clearPending = false;
         }
-        if (!b.ready)
+        if (!b.ready && !b.clearPending)
         {
             vk::util::Barrier(frame.commands, b.image, VK_IMAGE_ASPECT_COLOR_BIT,
                               VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1119,7 +1125,7 @@ namespace
                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                               VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-            b.ready = true;
+            b.clearPending = true;
         }
         return true;
     }
@@ -1179,7 +1185,19 @@ namespace
         // untouched. The repaint blits end at the window's edge, where
         // any tile rounding of their own is clipped away.
         const int32_t right = blit.dstOffsets[1].x, bottom = blit.dstOffsets[1].y;
-        if ((right < int32_t(g.extent.width) || bottom < int32_t(g.extent.height)) && EnsureBlack(frame))
+        const bool repaint = right < int32_t(g.extent.width) ||
+                             bottom < int32_t(g.extent.height);
+        if (repaint && !EnsureBlack(frame))
+        {
+            static bool told = false;
+            if (!told)
+            {
+                told = true;
+                LOGW("presenter: no black texel; the bars past the picture's right and "
+                     "bottom edges are not repainted");
+            }
+        }
+        else if (repaint)
         {
             vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1246,6 +1264,10 @@ namespace
         }
         if (submitRes != VK_SUCCESS)
         {
+            // The recorded black-texel clear went out with this submission
+            // or not at all: it did not, so the next frame records it
+            // again instead of trusting a texel never cleared.
+            g.black.clearPending = false;
             vk::pipeline::Failed(submitRes, "the presenter's submission");
             VkSubmitInfo emptySubmit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
             const auto lockFrom = std::chrono::steady_clock::now();
@@ -1258,6 +1280,9 @@ namespace
             g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
+        // The black texel's clear is in the queue now, ahead of every later
+        // bar blit on this queue: it is ready from here on.
+        if (g.black.clearPending) { g.black.clearPending = false; g.black.ready = true; }
         // The copy is in the queue ahead of anything the renderer submits from
         // now on, so the renderer may draw over the image.
         if (taken)

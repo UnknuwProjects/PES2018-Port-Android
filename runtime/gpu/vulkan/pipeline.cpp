@@ -671,6 +671,9 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
         dynamicRendering.pNext = chain;
         chain = &dynamicRendering;
     }
+    // The chain without the descriptor-indexing features, kept so a
+    // refused device creation can be retried without them (below).
+    void* const chainWithoutIndexing = chain;
     if (g.partiallyBound)
     {
         indexing.pNext = chain;
@@ -703,17 +706,65 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     info.ppEnabledExtensionNames = extensions.data();
     info.pEnabledFeatures = &enabled;
     VkDevice device = VK_NULL_HANDLE;
-    VkResult r = vkCreateDevice(physical, &info, nullptr, &device);
+    const auto createDevice = [&]() {
+        info.enabledExtensionCount = uint32_t(extensions.size());
+        info.ppEnabledExtensionNames = extensions.data();
+        return vkCreateDevice(physical, &info, nullptr, &device);
+    };
+    const auto dropPriority = [&]() {
+        queue.pNext = nullptr;
+        extensions.erase(std::remove(extensions.begin(), extensions.end(), priorityExtension),
+                         extensions.end());
+    };
+    VkResult r = createDevice();
     if ((r == VK_ERROR_NOT_PERMITTED_KHR || r == VK_ERROR_INITIALIZATION_FAILED) && queue.pNext)
     {
         // The priority was refused (Android lets an app have some levels and not others).
         LOGW("vulkan: queue priority %d refused (%s); the default instead",
              int(globalPriority.globalPriority), Explain(r));
-        queue.pNext = nullptr;
-        extensions.erase(std::remove(extensions.begin(), extensions.end(), priorityExtension), extensions.end());
-        info.enabledExtensionCount = uint32_t(extensions.size());
-        info.ppEnabledExtensionNames = extensions.data();
-        r = vkCreateDevice(physical, &info, nullptr, &device);
+        dropPriority();
+        r = createDevice();
+    }
+    if (r != VK_SUCCESS && (g.partiallyBound || g.fullBindless))
+    {
+        // Descriptor indexing was asked for and the device was refused
+        // whole. That can be the ask itself, not the device: the instance
+        // is created at 1.1 or 1.3, never 1.2 (presenter.cpp), so on a
+        // 1.2 device the indexing features arrive as a core-1.2 struct
+        // under a 1.1 instance, which some drivers reject outright
+        // instead of ignoring. Retry once without the indexing chain and
+        // without either extension that carried it; the pooled texture
+        // sets still run (g.bindless stays), writing stale slots back to
+        // the fallback as they do where partially bound is not offered.
+        LOGW("vulkan: device creation refused with descriptor indexing (%s); "
+             "retrying without it, pooled texture sets instead", Explain(r));
+        g.partiallyBound = false;
+        g.fullBindless = false;
+        enabled.shaderSampledImageArrayDynamicIndexing = VK_FALSE;
+        const auto dropExtension = [&](const char* name) {
+            extensions.erase(std::remove_if(extensions.begin(), extensions.end(),
+                                            [&](const char* each) {
+                                                return std::strcmp(each, name) == 0;
+                                            }),
+                             extensions.end());
+        };
+        dropExtension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        dropExtension(VK_KHR_MAINTENANCE3_EXTENSION_NAME);
+        void* retryChain = chainWithoutIndexing;
+        if (fault.deviceFault) { fault.pNext = retryChain; retryChain = &fault; }
+        info.pNext = retryChain;
+        if (g.nonSeamlessCubes) { nonSeamless.pNext = retryChain; info.pNext = &nonSeamless; }
+        r = createDevice();
+        if ((r == VK_ERROR_NOT_PERMITTED_KHR || r == VK_ERROR_INITIALIZATION_FAILED) && queue.pNext)
+        {
+            LOGW("vulkan: queue priority %d refused (%s); the default instead",
+                 int(globalPriority.globalPriority), Explain(r));
+            dropPriority();
+            r = createDevice();
+        }
+        if (r == VK_SUCCESS)
+            LOGI("bindless descriptors: descriptor indexing dropped at device creation; "
+                 "pooled texture sets run, stale slots written back to the fallback");
     }
     if (r != VK_SUCCESS) { LOGW("vulkan: no device (%s)", Explain(r)); return false; }
     if (queue.pNext) LOGI("vulkan: the queue runs at global priority %d", int(globalPriority.globalPriority));

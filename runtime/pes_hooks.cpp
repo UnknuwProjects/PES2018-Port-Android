@@ -168,13 +168,18 @@ namespace
     }
 }
 
-// Replay-skip diagnostics, on only with the same switch as the widened
-// edge below (PES17_REPLAY_EDGE_WIDE=1): the widened edge alone did not
-// make replays skippable on device, and the log said nothing about why.
-// These probes answer, from one run, whether the flow script asks
-// CheckPadInput at all during a replay, what it asks for, whether live
-// button bits ever enter the history ring, and how often the widened
-// edge fires. Log-only: no answer the title gets is changed.
+// Replay-skip assist and diagnostics, on only with the same switch as
+// the widened edge below (PES17_REPLAY_EDGE_WIDE=1): the widened edge
+// alone did not make replays skippable on device, and the log said
+// nothing about why. The switch is NOT log-only: beside the widened
+// edge (sub_82A92210) it answers the demo input lock "unlocked" in
+// exactly the state where the title's skip remap applies
+// (sub_83AA0B90 below), so live pad input reaches the history ring
+// during a replay. The probes around those two answer, from one run,
+// whether the flow script asks CheckPadInput at all during a replay,
+// what it asks for, whether live button bits ever enter the ring, and
+// how often the widened edge fires; the probes themselves change no
+// answer the title gets.
 //
 // Throttling: CheckPadInput lines are sampled to at most four a second,
 // plus every hit (result 1) up to a hundred; ring pushes are sampled
@@ -190,8 +195,9 @@ namespace replayprobe
         {
             static std::atomic<int> announced{ 0 };
             if (announced++ == 0)
-                LOGI("replayprobe: active (CheckPadInput, ring push and widened-edge "
-                     "counters; sampled, see pes_hooks.cpp)");
+                LOGI("replayprobe: active (widened edge, demo input-lock unlock in "
+                     "match mode 2 phase 5, CheckPadInput and ring-push counters; "
+                     "sampled, see pes_hooks.cpp)");
         }
         return on;
     }
@@ -414,6 +420,86 @@ GUEST_HOOK(83AA0B90)
         LOGI("replayprobe: input lock set (match mode %u phase %u, %s)", mode, phase,
              unlock ? "answering unlocked" : "lock stands");
     if (unlock) ctx.r3.u64 = 0;
+}
+
+// Widescreen VFOV diagnostics (PES17_WSDIAG=1, off by default): whether
+// the title keeps its authored vertical FOV when PES17_ASPECT widens or
+// narrows the cameras (Hor+/Vert+) or derives it from the aspect
+// (Vert-) is still open (main.cpp's Widen). Two sampled, log-only hooks
+// answer it from one run: the atan-based FOV conversion (sub_82AB52C0,
+// angle in f1, divisor in f2, converted angle back in f1 -- the
+// character viewer's script classes pass the aspect copy at 0x8236E784
+// as that divisor) and the display singleton's GetAspect
+// (sub_831B4F60, self in r3, aspect back in f1: the camera module's
+// source, 0x8203F618, or the width/height fields when byte +12 is
+// set). Args, return and caller are logged, nothing is changed: no
+// camera field is overwritten and 0x8203765C -- a squared-distance
+// threshold, not an aspect -- is never patched (title.h). Sampled to
+// the first sixteen calls of each and every 600th after, so a match
+// does not flood the log; unset, each hook is the original alone.
+namespace wsdiag
+{
+    bool On()
+    {
+        static const bool on = env::Flag("PES17_WSDIAG");
+        if (on)
+        {
+            static std::atomic<int> announced{ 0 };
+            if (announced++ == 0)
+                LOGI("wsdiag: active (FOV conversion sub_82AB52C0 and GetAspect "
+                     "sub_831B4F60, sampled log-only; see pes_hooks.cpp)");
+        }
+        return on;
+    }
+
+    bool Sample(std::atomic<uint64_t>& counter, uint64_t& call)
+    {
+        call = counter.fetch_add(1, std::memory_order_relaxed) + 1;
+        return call <= 16 || call % 600 == 0;
+    }
+}
+
+GUEST_HOOK(82AB52C0)
+{
+    if (!wsdiag::On())
+    {
+        GUEST_ORIG(82AB52C0)(ctx, base);
+        return;
+    }
+    const double angle = ctx.f1.f64, divisor = ctx.f2.f64;
+    const uint32_t caller = uint32_t(ctx.lr);
+    GUEST_ORIG(82AB52C0)(ctx, base);
+    static std::atomic<uint64_t> calls{ 0 };
+    uint64_t call = 0;
+    if (wsdiag::Sample(calls, call))
+        LOGI("wsdiag: FOV conversion #%llu f1 %.6f f2 %.6f -> f1 %.6f (caller %08X)",
+             (unsigned long long)call, angle, divisor, ctx.f1.f64, caller);
+}
+
+GUEST_HOOK(831B4F60)
+{
+    if (!wsdiag::On())
+    {
+        GUEST_ORIG(831B4F60)(ctx, base);
+        return;
+    }
+    const uint32_t self = ctx.r3.u32;
+    const uint32_t caller = uint32_t(ctx.lr);
+    GUEST_ORIG(831B4F60)(ctx, base);
+    static std::atomic<uint64_t> calls{ 0 };
+    uint64_t call = 0;
+    if (wsdiag::Sample(calls, call))
+    {
+        // The fields GetAspect itself reads, guarded the way the replay
+        // probes guard theirs: byte +12 picks width/height (+32/+36)
+        // over the aspect constant.
+        const bool readable = EdgeReadable(self) && EdgeReadable(self + 36);
+        const uint32_t mode = readable ? replayprobe::Word(self + 12) >> 24 : 0xDEADDEADu;
+        const uint32_t width = readable ? replayprobe::Word(self + 32) : 0;
+        const uint32_t height = readable ? replayprobe::Word(self + 36) : 0;
+        LOGI("wsdiag: GetAspect #%llu self %08X mode %u %ux%u -> f1 %.6f (caller %08X)",
+             (unsigned long long)call, self, mode, width, height, ctx.f1.f64, caller);
+    }
 }
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits

@@ -2,9 +2,10 @@
 // classification behind guards no fingerprint overrides, the denylist
 // (ball, interface sprite, crowd), the census window, and the per-frame
 // cap. Stage A's verified table is empty, so classification is tabled
-// against a fabricated table through ClassifyIn; the production table
-// itself is checked empty, which is the guarantee that the switch culls
-// nothing until a device-proven entry lands.
+// against a fabricated table through ClassifyIn; the production table's
+// entries are validated as they land (a real category, never a
+// denylisted tuple, no duplicates), so admitting a device-proven entry
+// does not break this test.
 #include "gpu/vulkan/ambient_cull.h"
 
 #include <array>
@@ -50,11 +51,37 @@ namespace
                  draw.indexed, category };
     }
 
-    void EmptyTable()
+    void VerifiedTable()
     {
-        Check(kVerified.empty(), "stage A table is empty");
-        Check(Classify(Scene()) == Category::None,
-              "empty table culls nothing");
+        // Whatever has been admitted so far -- nothing, in stage A --
+        // every entry must name a real category, must not be a tuple
+        // the denylist refuses outright, must classify as itself, and
+        // must not repeat a tuple another entry already names.
+        for (size_t i = 0; i < kVerified.size(); i++)
+        {
+            const Fingerprint& entry = kVerified[i];
+            const std::string what = "verified entry " + std::to_string(i);
+            Check(entry.category != Category::None, what + " has a category");
+            Draw draw = Scene();
+            draw.vertexShader = entry.vertexShader;
+            draw.pixelShader = entry.pixelShader;
+            draw.indexCount = entry.indexCount;
+            draw.indexed = entry.indexed;
+            Check(!Denylisted(draw), what + " is not denylisted");
+            Check(Classify(draw) == entry.category, what + " classifies as itself");
+            for (size_t j = i + 1; j < kVerified.size(); j++)
+            {
+                const Fingerprint& other = kVerified[j];
+                Check(entry.vertexShader != other.vertexShader ||
+                          entry.pixelShader != other.pixelShader ||
+                          entry.indexCount != other.indexCount ||
+                          entry.indexed != other.indexed,
+                      what + " is not duplicated by entry " + std::to_string(j));
+            }
+        }
+        if (kVerified.empty())
+            Check(Classify(Scene()) == Category::None,
+                  "empty table culls nothing");
         Check(IsCandidate(Scene()), "scene draw is a census candidate");
     }
 
@@ -213,7 +240,7 @@ namespace
 
 int main()
 {
-    EmptyTable();
+    VerifiedTable();
     ExactTuple();
     Denylist();
     Guards();
