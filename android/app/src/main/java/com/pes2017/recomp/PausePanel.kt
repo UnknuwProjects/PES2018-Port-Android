@@ -1,6 +1,9 @@
 package com.pes2017.recomp
 
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -88,11 +91,6 @@ class PausePanel(
         const val TAB_CHEATS = 4
         const val TAB_TESTING = 5
         const val TAB_COUNT = 6
-
-        private const val DIR_LEFT = 1
-        private const val DIR_RIGHT = 2
-        private const val DIR_UP = 3
-        private const val DIR_DOWN = 4
 
         private val NAV_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -183,10 +181,31 @@ class PausePanel(
     private val lastFocus = arrayOfNulls<View>(TAB_COUNT)
 
     // Stick navigation repeats while held, at a pace a menu can follow.
+    // A steady hold sends no new motion events, so a ticker steps the
+    // held direction itself; the pad only says what is held now.
     private var stickDirection = 0
     private var stickSteppedAt = 0L
     private var sliderDirection = 0
     private var sliderSteppedAt = 0L
+    private var scrollPush = 0f
+    private var scrollTickedAt = 0L
+    private val navHandler = Handler(Looper.getMainLooper())
+    private val navTicker = object : Runnable {
+        override fun run() {
+            if (!isOpen) return
+            tickSticks(SystemClock.uptimeMillis())
+            if (stickDirection != PanelNav.NONE || sliderDirection != 0 || scrollPush != 0f) {
+                navHandler.postDelayed(this, PanelNav.SCROLL_TICK_MS)
+            }
+        }
+    }
+
+    private fun armNavTicker() {
+        navHandler.removeCallbacks(navTicker)
+        if (stickDirection != PanelNav.NONE || sliderDirection != 0 || scrollPush != 0f) {
+            navHandler.postDelayed(navTicker, PanelNav.SCROLL_TICK_MS)
+        }
+    }
 
     var isOpen = false
         private set
@@ -752,6 +771,8 @@ class PausePanel(
         view.clearFocus()
         stickDirection = 0
         sliderDirection = 0
+        scrollPush = 0f
+        navHandler.removeCallbacks(navTicker)
         view.visibility = View.GONE
         isOpen = false
     }
@@ -778,8 +799,9 @@ class PausePanel(
     // so nothing below can leak into the match. L1/R1 walk the tabs --
     // L1 to the tab on the left, R1 to the tab on the right, wrapping at
     // the ends -- the d-pad and left stick walk the controls, A presses
-    // the focused one, B closes. Sliders step with left/right or the
-    // right stick, through the same handlers a finger uses, so their
+    // the focused one, B closes. The right stick scrolls the page;
+    // sliders step with left/right or the right stick sideways,
+    // through the same handlers a finger uses, so their
     // labels (the dynamic resolution sizes included) follow at once.
 
     /** Every control the pad can land on, header, page, then footer. */
@@ -810,7 +832,14 @@ class PausePanel(
                 is ScrollView -> view.isFocusable = false
                 is Button, is SwitchCompat, is RadioButton, is SeekBar -> {
                     view.isFocusable = true
-                    view.isFocusableInTouchMode = false
+                    // Focusable in touch mode too: the phone is in touch
+                    // mode whenever a finger opened the panel (or touched
+                    // the match last), and a control that cannot take
+                    // focus there leaves the d-pad and sticks stepping a
+                    // focus that never landed -- L1/R1 still switched
+                    // tabs, nothing else moved. A tap focusing the row
+                    // it pressed is the same selection, shown.
+                    view.isFocusableInTouchMode = true
                     view.foreground = wash?.constantState?.newDrawable()?.mutate()
                     view.setOnFocusChangeListener { focused, hasFocus ->
                         if (hasFocus) {
@@ -983,51 +1012,97 @@ class PausePanel(
     }
 
     /**
-     * Sticks for the open panel: left stick and hat walk the controls,
-     * right stick steps a focused slider. Steps repeat while held.
-     * These are the pad's physical axes, read straight off the event --
-     * never the remapped guest axes -- so a bad axis remap cannot lock
-     * the player out of the panel that would undo it.
+     * Sticks for the open panel: the d-pad hat and the left stick walk
+     * the controls, the right stick scrolls the page and steps a
+     * focused slider or switch sideways. Steps repeat while held --
+     * the ticker, not the pad, because a steady hold sends no new
+     * motion events. These are the pad's physical axes, read straight
+     * off the event -- never the remapped guest axes -- so a bad axis
+     * remap cannot lock the player out of the panel that would undo it.
      */
     fun handleMotionEvent(event: MotionEvent): Boolean {
         if (!isOpen || event.action != MotionEvent.ACTION_MOVE) return false
-        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
-        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        val x = if (hatX != 0f) hatX else event.getAxisValue(MotionEvent.AXIS_X)
-        val y = if (hatY != 0f) hatY else event.getAxisValue(MotionEvent.AXIS_Y)
-        val direction = when {
-            kotlin.math.abs(x) > 0.55f && kotlin.math.abs(x) >= kotlin.math.abs(y) ->
-                if (x > 0) DIR_RIGHT else DIR_LEFT
-            kotlin.math.abs(y) > 0.55f -> if (y > 0) DIR_DOWN else DIR_UP
-            else -> 0
-        }
-        if (direction == 0) {
-            stickDirection = 0
-        } else if (direction != stickDirection || event.eventTime - stickSteppedAt >= 220L) {
+        val direction = PanelNav.direction(
+            event.getAxisValue(MotionEvent.AXIS_HAT_X),
+            event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+            event.getAxisValue(MotionEvent.AXIS_X),
+            event.getAxisValue(MotionEvent.AXIS_Y),
+        )
+        if (direction == PanelNav.NONE) {
+            stickDirection = PanelNav.NONE
+        } else if (PanelNav.stepDue(
+                direction, stickDirection, event.eventTime, stickSteppedAt,
+                PanelNav.FOCUS_REPEAT_MS,
+            )
+        ) {
+            // A fresh ask steps at once; the ticker repeats the hold.
             stickDirection = direction
             stickSteppedAt = event.eventTime
-            when (direction) {
-                DIR_LEFT -> moveFocus(-1, horizontal = true)
-                DIR_RIGHT -> moveFocus(1, horizontal = true)
-                DIR_UP -> moveFocus(-1, horizontal = false)
-                DIR_DOWN -> moveFocus(1, horizontal = false)
-            }
+            stepDirection(direction)
+        } else {
+            stickDirection = direction
         }
 
         val rx = event.getAxisValue(MotionEvent.AXIS_Z)
             .takeIf { it != 0f } ?: event.getAxisValue(MotionEvent.AXIS_RX)
-        val slider = when {
-            rx > 0.55f -> 1
-            rx < -0.55f -> -1
-            else -> 0
-        }
+        val slider = PanelNav.sliderStep(rx)
         if (slider == 0) {
             sliderDirection = 0
-        } else if (slider != sliderDirection || event.eventTime - sliderSteppedAt >= 160L) {
+        } else if (PanelNav.stepDue(
+                slider, sliderDirection, event.eventTime, sliderSteppedAt,
+                PanelNav.SLIDER_REPEAT_MS,
+            )
+        ) {
             sliderDirection = slider
             sliderSteppedAt = event.eventTime
-            (view.findFocus() as? SeekBar)?.let { adjustBar(it, slider) }
+            stepSlider(slider)
+        } else {
+            sliderDirection = slider
         }
+
+        val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
+            .takeIf { it != 0f } ?: event.getAxisValue(MotionEvent.AXIS_RY)
+        scrollPush = if (PanelNav.scrollPixels(ry) == 0) 0f else ry
+        armNavTicker()
         return true
+    }
+
+    /** One ticker beat: repeat whatever the sticks are still holding. */
+    private fun tickSticks(nowMs: Long) {
+        if (stickDirection != PanelNav.NONE &&
+            nowMs - stickSteppedAt >= PanelNav.FOCUS_REPEAT_MS
+        ) {
+            stickSteppedAt = nowMs
+            stepDirection(stickDirection)
+        }
+        if (sliderDirection != 0 &&
+            nowMs - sliderSteppedAt >= PanelNav.SLIDER_REPEAT_MS
+        ) {
+            sliderSteppedAt = nowMs
+            stepSlider(sliderDirection)
+        }
+        if (scrollPush != 0f && nowMs - scrollTickedAt >= PanelNav.SCROLL_TICK_MS) {
+            scrollTickedAt = nowMs
+            (tabPages.getOrNull(tab) as? ScrollView)?.scrollBy(
+                0, PanelNav.scrollPixels(scrollPush),
+            )
+        }
+    }
+
+    private fun stepDirection(direction: Int) {
+        when (direction) {
+            PanelNav.LEFT -> moveFocus(-1, horizontal = true)
+            PanelNav.RIGHT -> moveFocus(1, horizontal = true)
+            PanelNav.UP -> moveFocus(-1, horizontal = false)
+            PanelNav.DOWN -> moveFocus(1, horizontal = false)
+        }
+    }
+
+    private fun stepSlider(step: Int) {
+        when (val focused = view.findFocus()) {
+            is SeekBar -> adjustBar(focused, step)
+            is SwitchCompat -> focused.isChecked = step > 0
+            else -> Unit
+        }
     }
 }

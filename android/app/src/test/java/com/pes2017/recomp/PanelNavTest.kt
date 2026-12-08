@@ -1,0 +1,69 @@
+package com.pes2017.recomp
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The pause panel's pad arithmetic: hat, left stick, right stick, repeats. */
+class PanelNavTest {
+
+    @Test
+    fun theHatWalksTheControls() {
+        assertEquals(PanelNav.UP, PanelNav.direction(0f, -1f, 0f, 0f))
+        assertEquals(PanelNav.DOWN, PanelNav.direction(0f, 1f, 0f, 0f))
+        assertEquals(PanelNav.LEFT, PanelNav.direction(-1f, 0f, 0f, 0f))
+        assertEquals(PanelNav.RIGHT, PanelNav.direction(1f, 0f, 0f, 0f))
+    }
+
+    @Test
+    fun theLeftStickWalksTheControls() {
+        assertEquals(PanelNav.UP, PanelNav.direction(0f, 0f, 0.1f, -0.9f))
+        assertEquals(PanelNav.DOWN, PanelNav.direction(0f, 0f, -0.1f, 0.9f))
+        assertEquals(PanelNav.LEFT, PanelNav.direction(0f, 0f, -0.9f, 0.2f))
+        assertEquals(PanelNav.RIGHT, PanelNav.direction(0f, 0f, 0.9f, -0.2f))
+    }
+
+    @Test
+    fun restAndDriftAskForNothing() {
+        assertEquals(PanelNav.NONE, PanelNav.direction(0f, 0f, 0f, 0f))
+        assertEquals(PanelNav.NONE, PanelNav.direction(0f, 0f, 0.4f, -0.4f))
+        assertEquals(0, PanelNav.sliderStep(0.4f))
+        assertEquals(0, PanelNav.scrollPixels(0.2f))
+        assertEquals(0, PanelNav.scrollPixels(-0.2f))
+    }
+
+    @Test
+    fun theHatOutvotesARestingStick() {
+        assertEquals(PanelNav.DOWN, PanelNav.direction(0f, 1f, -0.9f, 0f))
+        assertEquals(PanelNav.LEFT, PanelNav.direction(-1f, 0f, 0f, 0.9f))
+    }
+
+    @Test
+    fun aDiagonalWalksTheStrongerAxis() {
+        assertEquals(PanelNav.RIGHT, PanelNav.direction(0f, 0f, 0.95f, 0.7f))
+        assertEquals(PanelNav.DOWN, PanelNav.direction(0f, 0f, 0.7f, 0.95f))
+    }
+
+    @Test
+    fun theRightStickStepsSidewaysAndScrollsVertically() {
+        assertEquals(1, PanelNav.sliderStep(0.9f))
+        assertEquals(-1, PanelNav.sliderStep(-0.9f))
+        assertTrue(PanelNav.scrollPixels(1f) > PanelNav.scrollPixels(0.5f))
+        assertTrue(PanelNav.scrollPixels(0.5f) > 0)
+        assertTrue(PanelNav.scrollPixels(-1f) < 0)
+        assertEquals(-PanelNav.scrollPixels(1f), PanelNav.scrollPixels(-1f))
+    }
+
+    @Test
+    fun aFreshAskStepsAtOnceAndAHoldRepeatsOnPace() {
+        // First ask, and a change of mind, step immediately.
+        assertTrue(PanelNav.stepDue(PanelNav.DOWN, PanelNav.NONE, 1000, 0, 220))
+        assertTrue(PanelNav.stepDue(PanelNav.UP, PanelNav.DOWN, 1010, 1000, 220))
+        // The same hold waits its pace, then steps again.
+        assertFalse(PanelNav.stepDue(PanelNav.DOWN, PanelNav.DOWN, 1100, 1000, 220))
+        assertTrue(PanelNav.stepDue(PanelNav.DOWN, PanelNav.DOWN, 1220, 1000, 220))
+        // Nothing asked, nothing steps.
+        assertFalse(PanelNav.stepDue(PanelNav.NONE, PanelNav.DOWN, 5000, 1000, 220))
+    }
+}

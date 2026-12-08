@@ -1123,7 +1123,12 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         event.source and android.view.InputDevice.SOURCE_GAMEPAD ==
             android.view.InputDevice.SOURCE_GAMEPAD ||
             event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
-            android.view.InputDevice.SOURCE_JOYSTICK
+            android.view.InputDevice.SOURCE_JOYSTICK ||
+            // Some pads report the d-pad under its own source alone;
+            // without this its keys took the keyboard branch and any
+            // pad, not just player 1's, could walk the panel.
+            event.source and android.view.InputDevice.SOURCE_DPAD ==
+            android.view.InputDevice.SOURCE_DPAD
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The dialogs, the editor and the pause panel come first; a pad
@@ -1174,20 +1179,29 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (panelOpen &&
-            event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
+    /**
+     * Motion is caught at dispatch, before the view hierarchy: the
+     * focused surface, scroll page or slider gets first refusal in
+     * onGenericMotionEvent, and a pad whose d-pad is a hat (motion,
+     * not keys) then never reaches the panel at all -- L1/R1 switched
+     * tabs while the d-pad and sticks did nothing.
+     */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
             android.view.InputDevice.SOURCE_JOYSTICK
         ) {
-            // Sticks follow the same rule as keys: player 1 navigates,
-            // every other pad is consumed before the match sees it.
-            if (prefs.gamepadEnabled && pads.slotForDevice(event.deviceId) == 0) {
-                pausePanel?.handleMotionEvent(event)
+            if (panelOpen) {
+                // Sticks follow the same rule as keys: player 1
+                // navigates, every other pad is consumed before the
+                // match sees it.
+                if (prefs.gamepadEnabled && pads.slotForDevice(event.deviceId) == 0) {
+                    pausePanel?.handleMotionEvent(event)
+                }
+                return true
             }
-            return true
+            if (started && !overlay.editing && pads.onMotion(event)) return true
         }
-        if (started && !overlay.editing && !panelOpen && pads.onMotion(event)) return true
-        return super.onGenericMotionEvent(event)
+        return super.dispatchGenericMotionEvent(event)
     }
 
     // ---- lifecycle ---------------------------------------------------------------------

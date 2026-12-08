@@ -1,0 +1,77 @@
+package com.pes2017.recomp
+
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * The pause panel's pad arithmetic, kept free of Android views so the
+ * host tests can walk it: which way the d-pad hat or the left stick is
+ * asking, what the right stick scrolls and steps, and when a held
+ * stick repeats. The panel itself only moves real focus and sliders.
+ *
+ * Left stick and hat walk the controls; the right stick scrolls the
+ * page up and down and steps a focused slider or switch sideways --
+ * the split Connor asked for, and the one THPS4's panel uses.
+ */
+object PanelNav {
+
+    const val NONE = 0
+    const val LEFT = 1
+    const val RIGHT = 2
+    const val UP = 3
+    const val DOWN = 4
+
+    /** Past this the stick is asking; inside it, drift and rest. */
+    const val DEADZONE = 0.55f
+
+    /** A held direction steps again after this long. */
+    const val FOCUS_REPEAT_MS = 220L
+
+    /** A held right stick steps a slider again after this long. */
+    const val SLIDER_REPEAT_MS = 160L
+
+    /** Scroll ticks while the right stick is held off centre. */
+    const val SCROLL_TICK_MS = 50L
+
+    /**
+     * The direction the hat or left stick asks for. The hat wins over
+     * the stick on its own axis, because many pads report the d-pad
+     * only as hat axes and a resting stick must not outvote it. The
+     * stronger axis wins, so a diagonal still walks one way.
+     */
+    fun direction(hatX: Float, hatY: Float, stickX: Float, stickY: Float): Int {
+        val x = if (hatX != 0f) hatX else stickX
+        val y = if (hatY != 0f) hatY else stickY
+        return when {
+            abs(x) > DEADZONE && abs(x) >= abs(y) -> if (x > 0) RIGHT else LEFT
+            abs(y) > DEADZONE -> if (y > 0) DOWN else UP
+            else -> NONE
+        }
+    }
+
+    /** The slider step the right stick's sideways push asks for. */
+    fun sliderStep(rightX: Float): Int = when {
+        rightX > DEADZONE -> 1
+        rightX < -DEADZONE -> -1
+        else -> 0
+    }
+
+    /**
+     * Pixels one scroll tick moves the page for the right stick's
+     * vertical push: nothing inside a smaller deadzone, then growing
+     * with the push so a nudge creeps and full tilt flies.
+     */
+    fun scrollPixels(rightY: Float): Int {
+        if (abs(rightY) <= 0.25f) return 0
+        return (rightY * 260f).roundToInt()
+    }
+
+    /**
+     * Whether a held input steps now: at once when it first asks or
+     * changes its mind, then every [repeatMs] while it keeps asking.
+     * A steady hold sends no new motion events, so the panel ticks
+     * this itself instead of waiting for the pad to speak again.
+     */
+    fun stepDue(asked: Int, held: Int, nowMs: Long, steppedAtMs: Long, repeatMs: Long): Boolean =
+        asked != NONE && (asked != held || nowMs - steppedAtMs >= repeatMs)
+}
