@@ -213,6 +213,30 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_LEAN_BARRIERS, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_LEAN_BARRIERS, value).apply()
 
+    /**
+     * The pause panel's Testing tab: quality-first dynamic resolution
+     * (PES17_TESTING_DYNRES_QUALITY). Off by default while it is tested:
+     * on, the adaptive scene scale's floor is raised to within three
+     * sixteenths of the player's scale, a step down needs a longer
+     * sustained overrun, and the way back up needs a shorter calm, so a
+     * brief dip is ridden out at full picture instead of answered with a
+     * blurrier one. Stored and staged like the other Testing switches.
+     */
+    var testingDynResQuality: Boolean
+        get() = store.getBoolean(KEY_TESTING_DYNRES_QUALITY, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_DYNRES_QUALITY, value).apply()
+
+    /**
+     * The pause panel's Testing tab: adaptive FSR sharpening
+     * (PES17_TESTING_ADAPTIVE_SHARPEN). Off by default while it is tested:
+     * on, RCAS's stop count follows the scene scale behind the frame and
+     * the stretch to the window, and a near-1x picture is left to the
+     * plain blit. Stored and staged like the other Testing switches.
+     */
+    var testingAdaptiveSharpen: Boolean
+        get() = store.getBoolean(KEY_TESTING_ADAPTIVE_SHARPEN, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_ADAPTIVE_SHARPEN, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -568,6 +592,8 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_HUD_FIT = "testingHudFit"
         private const val KEY_TESTING_GUEST_CPU = "testingGuestCpu"
         private const val KEY_TESTING_LEAN_BARRIERS = "testingLeanBarriers"
+        private const val KEY_TESTING_DYNRES_QUALITY = "testingDynResQuality"
+        private const val KEY_TESTING_ADAPTIVE_SHARPEN = "testingAdaptiveSharpen"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"

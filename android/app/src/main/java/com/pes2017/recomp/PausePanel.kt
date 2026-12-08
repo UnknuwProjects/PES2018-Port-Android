@@ -148,6 +148,8 @@ class PausePanel(
     private lateinit var testingHudFitSwitch: SwitchCompat
     private lateinit var testingGuestCpuSwitch: SwitchCompat
     private lateinit var testingLeanBarriersSwitch: SwitchCompat
+    private lateinit var testingDynResQualitySwitch: SwitchCompat
+    private lateinit var testingAdaptiveSharpenSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
@@ -291,7 +293,7 @@ class PausePanel(
             sceneBar.isEnabled = values.scale == 1
             touched()
         }
-        bindBar(sceneBar) { values.scene = 50 + it * 5; sceneLabel.text = sceneLabelText(); touched() }
+        bindBar(sceneBar) { values.scene = ResolutionLabels.scenePercentForStep(it); sceneLabel.text = sceneLabelText(); touched() }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
         bindBar(fpsBar) { values.fps = 30 + it * 5; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
         bindBar(textureBar) {
@@ -388,6 +390,20 @@ class PausePanel(
                 refreshFooter()
             }
         }
+        testingDynResQualitySwitch = panel.findViewById(R.id.panel_testing_dynres_quality)
+        testingDynResQualitySwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingDynResQuality = on
+                refreshFooter()
+            }
+        }
+        testingAdaptiveSharpenSwitch = panel.findViewById(R.id.panel_testing_adaptive_sharpen)
+        testingAdaptiveSharpenSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingAdaptiveSharpen = on
+                refreshFooter()
+            }
+        }
 
         // The language is staged like the picture settings, not live like
         // the rest of its page -- and staging it is not a picture change,
@@ -431,7 +447,7 @@ class PausePanel(
         } else {
             R.string.qg_scene_unused
         }
-        return activity.getString(label, values.scene, size.width, size.height)
+        return activity.getString(label, ResolutionLabels.sceneEffectivePercent(values.scene), size.width, size.height)
     }
 
     /** A staged control moved by hand: the preset no longer describes the values. */
@@ -454,7 +470,7 @@ class PausePanel(
             if (values.preset == DeviceProfile.PRESET_CUSTOM) View.VISIBLE else View.GONE
         scaleBar.progress = values.scale - 1
         scaleLabel.text = scaleLabelText()
-        sceneBar.progress = (values.scene - 50) / 5
+        sceneBar.progress = ResolutionLabels.sceneStep(values.scene)
         sceneBar.isEnabled = values.scale == 1
         sceneLabel.text = sceneLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
@@ -480,6 +496,8 @@ class PausePanel(
         testingHudFitSwitch.isChecked = values.testingHudFit
         testingGuestCpuSwitch.isChecked = values.testingGuestCpu
         testingLeanBarriersSwitch.isChecked = values.testingLeanBarriers
+        testingDynResQualitySwitch.isChecked = values.testingDynResQuality
+        testingAdaptiveSharpenSwitch.isChecked = values.testingAdaptiveSharpen
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()

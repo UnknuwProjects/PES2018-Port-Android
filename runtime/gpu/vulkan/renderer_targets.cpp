@@ -1,6 +1,7 @@
 // EDRAM surfaces as Vulkan images: making them, reading them back, the
 // rendering instances they are drawn in, and clearing them.
 #include "renderer_state.h"
+#include "upscaler.h"
 #include "../../log.h"
 
 #include <algorithm>
@@ -576,6 +577,7 @@ namespace vk::renderer::detail
             else ++found;
         }
         g.sceneScale = wanted;
+        vk::upscale::SetSceneScale(wanted);
         if (g.gpuDynRes && !logDue)
         {
             logPending = true;

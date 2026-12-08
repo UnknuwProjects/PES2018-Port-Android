@@ -6,6 +6,9 @@
 // Off by default (it costs about 5 fps on a throttled phone): PES17_UPSCALER=fsr or `touch files/upscaler_on` turns it on,
 // `touch files/upscaler_off` forces it off; PES17_FSR_SHARPNESS is RCAS's
 // sharpness reduction in stops, 0 the sharpest (default 0.2, as Xenia).
+// PES17_TESTING_ADAPTIVE_SHARPEN (the Testing tab, off by default) moves
+// that stop count with the scene scale behind the frame and the stretch to
+// the window (sharpen.h), and leaves a near-1x picture to the plain blit.
 #include <cstdint>
 #include "loader.h"
 
@@ -13,6 +16,14 @@ namespace vk::upscale
 {
     // Whether to upscale this frame. Cheap; asked once a present.
     bool Enabled();
+
+    // The Testing tab's adaptive sharpening switch, as stated at boot.
+    bool AdaptiveSharpen();
+
+    // The scene scale behind the frame now (1 at internal scale above 1),
+    // for adaptive sharpening. The renderer states it at boot and whenever
+    // the dynamic scale moves it; read on the present thread.
+    void SetSceneScale(float scale);
 
     // Records the two passes into `commands`. `source` is in TRANSFER_SRC layout and is left in it.
     // `slot` is the presenter's frame-in-flight index: each slot has its own images and descriptor

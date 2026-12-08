@@ -256,7 +256,7 @@
                             android:id="@+id/panel_scene"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:max="10" />
+                            android:max="8" />
                     </LinearLayout>
 
                     <androidx.appcompat.widget.SwitchCompat
@@ -987,6 +987,19 @@
                         android:text="@string/testing_gpu_dynres_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_dynres_quality"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_testing_cpu_affinity"
                         style="@style/PanelSwitch"
                         android:layout_width="match_parent"
@@ -1063,6 +1076,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/testing_lean_barriers_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_adaptive_sharpen"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_adaptive_sharpen" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_adaptive_sharpen_hint" />
 
                     <TextView
                         style="@style/PanelHint"

@@ -309,6 +309,11 @@ namespace vk::renderer::detail
         // `gpuDynRes` whether it is actually steering (internal scale 1 and a
         // device that can timestamp); the rest is what the boot line reports.
         bool gpuDynResWanted = false, gpuDynRes = false, gpuDynResFailedLogged = false;
+        // PES17_TESTING_DYNRES_QUALITY (the Testing tab, off by default):
+        // quality-first dynamic resolution (dynamic_scale.h) -- the floor
+        // below is raised toward the player's scale and the GPU-ms rule
+        // steps down later and back up sooner.
+        bool dynResQuality = false;
         uint32_t gpuDynResTargetFps = 60, gpuDynResFloor = 8, gpuDynResCeiling = 16;
         vk::dynscale::Controller dynScale;
         std::atomic<int> thermalStatus{ 0 };

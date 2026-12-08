@@ -53,7 +53,9 @@
     <string name="testing_crowd_reduced">Torcida em ritmo reduzido</string>
     <string name="testing_crowd_reduced_hint">Interruptor principal da torcida reduzida (Gráficos &gt; Torcida &gt; Reduzida): ligado, o atlas de sprites da torcida é atualizado a cada dois quadros; desligado, Reduzida o atualiza em cada quadro. Precisa reiniciar.</string>
     <string name="testing_gpu_dynres">Resolução dinâmica pela GPU</string>
-    <string name="testing_gpu_dynres_hint">Ligado, a escala da cena desce por passos rumo a 50% enquanto o tempo de GPU dos passes de renderização passa do quadro (30 fps com geração de quadros, senão o limite de FPS) e volta à sua escala de cena quando há folga; nunca passa do seu ajuste, e se a medição da GPU falhar deixa a escala fixa. Enquanto ligado, substitui a regra adaptativa por carga; a regra do calor continua valendo. Precisa reiniciar.</string>
+    <string name="testing_gpu_dynres_hint">Ligado, a escala da cena desce por passos rumo a 50% (mais alto com prioridade em qualidade abaixo) enquanto o tempo de GPU dos passes de renderização passa do quadro (30 fps com geração de quadros, senão o limite de FPS) e volta à sua escala de cena quando há folga; nunca passa do seu ajuste, e se a medição da GPU falhar deixa a escala fixa. Enquanto ligado, substitui a regra adaptativa por carga; a regra do calor continua valendo. Precisa reiniciar.</string>
+    <string name="testing_dynres_quality">Resolução dinâmica com prioridade em qualidade</string>
+    <string name="testing_dynres_quality_hint">Ligado, a escala adaptativa da cena para a três passos da sua escala (nunca abaixo de 50%), uma queda breve é aguentada antes de descer, e volta a subir mais cedo quando há folga. A imagem fica mais nítida; um celular quente ou fraco pode ficar mais lento. Desligado por padrão. Precisa reiniciar.</string>
     <string name="testing_cpu_affinity">Afinidade de CPU</string>
     <string name="testing_cpu_affinity_hint">Ligado, as threads são fixadas nos grupos de núcleos lidos do telefone na abertura: a thread principal nos núcleos mais rápidos, as threads do jogo e de comandos no grupo de desempenho e a compilação em segundo plano nos núcleos de trabalho. Desligado não fixa nada e deixa a colocação para o sistema. Precisa reiniciar.</string>
     <string name="testing_display_pacing">Ritmo da tela</string>
@@ -66,6 +68,8 @@
     <string name="testing_guest_cpu_hint">Ligado, as threads do jogo são amostradas 250 vezes por segundo e as funções guest mais ocupadas são escritas no log a cada 10 segundos, para uma partida lenta poder ser lida depois e a próxima correção ir ao lugar certo. É uma ferramenta de medição, não um ajuste de velocidade: deixe desligado para jogar normal. Desligado por padrão. Precisa reiniciar.</string>
     <string name="testing_lean_barriers">Barreiras de passe leves</string>
     <string name="testing_lean_barriers_hint">Ligado, um passe de renderização que começa logo depois que o anterior termina pula sua barreira inicial, que o passe anterior já cobriu: uma barreira global de GPU a menos na maioria das trocas de passe de um quadro de partida, sem mudar a imagem. Desligado por padrão. Precisa reiniciar.</string>
+    <string name="testing_adaptive_sharpen">Nitidez FSR adaptativa</string>
+    <string name="testing_adaptive_sharpen_hint">Ligado, a nitidez do FSR acompanha a escala da cena e o esticamento para a tela: mais forte quando a resolução dinâmica baixou a cena, mais suave com a cena cheia ou esticamento perto de 1x, onde o esticamento comum é usado. Só age com o FSR ligado. Desligado por padrão. Precisa reiniciar.</string>
     <string name="done">Pronto</string>
     <string name="share">Compartilhar</string>
     <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>
@@ -346,7 +350,7 @@
     <string name="scene_scale_unused">Qualidade de renderização da partida: %1$d%% (sem uso acima de 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Tamanho da bola: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Desenha a bola da partida deste tamanho maior para acompanhá-la melhor numa tela pequena. 100% é o tamanho original.</string>
-    <string name="scene_scale_hint" formatted="false">O tamanho em que a cena 3D é desenhada antes de ser esticada para o quadro. 75% é o padrão: cerca de 44% menos pixels para uma imagem que a maioria dos jogadores não distingue. Vá a 100% num celular forte.</string>
+    <string name="scene_scale_hint" formatted="false">O tamanho em que a cena 3D é desenhada antes de ser esticada para o quadro, nos passos que o renderizador realmente usa. Seu preset escolhe o valor inicial; mais baixo desenha menos pixels e fica mais suave, 100% é o mais nítido e o mais pesado.</string>
     <string name="heat_scale">Reduzir a qualidade quando quente</string>
     <string name="heat_scale_hint" formatted="false">A qualidade de renderização da partida acima vira o máximo em que a imagem é desenhada. Conforme o Android relata o celular esquentando (moderado, severo, crítico), a imagem é reduzida, até 50%, antes de a GPU ser limitada, e volta a subir quando esfria. Os passos são mantidos por alguns segundos; um deles aparece como a cena sendo redesenhada por um momento.</string>
     <string name="load_scale">Reduzir a qualidade quando a GPU ficar para trás</string>
@@ -361,7 +365,7 @@
     <string name="fsr_hint">Usa um passe de upscale e nitidez AMD FSR em vez de um esticamento simples. Custa alguns quadros num celular quente.</string>
     <string name="frame_gen">Geração de quadros (30 para 60)</string>
     <string name="frame_gen_hint">O jogo desenha 30 quadros por segundo e um quadro gerado entre cada dois preenche as lacunas, então a tela de 60 Hz fica suave com cerca de metade do trabalho e do calor. Movimento rápido pode parecer macio. Define o limite de 30 fps enquanto estiver ligado.</string>
-    <string name="fsr_sharp">Nitidez: %1$.1f</string>
+    <string name="fsr_sharp">Suavidade da nitidez FSR: %1$.1f (0 = mais forte)</string>
     <string name="widescreen">Câmera conforme a tela (celulares largos, tablets)</string>
     <string name="fill_screen">Esticar para preencher (telas estreitas)</string>
     <string name="fill_screen_hint">Estica o jogo por toda a tela numa tela mais estreita que 16:9, como um tablet, em vez de mostrar faixas pretas em cima e embaixo. A imagem fica esticada fora de forma; a câmera conforme a tela preenche um tablet sem deformar a imagem. Vale no próximo início.</string>

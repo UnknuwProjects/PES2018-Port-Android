@@ -30,8 +30,11 @@ bool vk::upscale::Enabled()
 VkImage vk::upscale::Record(VkDevice, VkPhysicalDevice, VkCommandBuffer, uint32_t, VkImage, uint32_t,
                             uint32_t, uint32_t, uint32_t) { return VK_NULL_HANDLE; }
 void vk::upscale::Destroy(VkDevice) {}
+bool vk::upscale::AdaptiveSharpen() { return false; }
+void vk::upscale::SetSceneScale(float) {}
 #else
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -39,6 +42,7 @@ void vk::upscale::Destroy(VkDevice) {}
 #include <map>
 #include <string>
 #include <unistd.h>
+#include "sharpen.h"
 #include "util.h"
 #include "../../env.h"
 #include "../../log.h"
@@ -90,7 +94,13 @@ namespace
         uint32_t width = 0, height = 0;                  // the size the slots' images were made for
         std::map<VkImage, VkImageView> sourceViews;      // the renderer's present images, viewed once
         float sharpness = 1.0f;
+        float userStops = 0.2f;                          // PES17_FSR_SHARPNESS, before any adapting
+        float loggedStops = -1.0f;                       // the last adaptive stop count logged
+        bool loggedSkip = false;                         // the near-1x skip, logged once
     } g;
+
+    // The scene scale behind the frame, stated by the renderer (upscaler.h).
+    std::atomic<float> gSceneScale{ 1.0f };
 
     bool Check(VkResult result, const char* what)
     {
@@ -212,7 +222,10 @@ namespace
     bool Setup(VkDevice device)
     {
         g.tried = true;
-        const double stops = std::getenv("PES17_FSR_SHARPNESS") ? std::atof(std::getenv("PES17_FSR_SHARPNESS")) : 0.2;
+        const double stops = std::clamp(
+            std::getenv("PES17_FSR_SHARPNESS") ? std::atof(std::getenv("PES17_FSR_SHARPNESS")) : 0.2,
+            0.0, 2.0);
+        g.userStops = float(stops);
         g.sharpness = std::exp2f(-float(stops));          // FsrRcasCon's const0.x
 
         VkSamplerCreateInfo sampler{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -262,7 +275,8 @@ namespace
         g.easuPipeline = Pipeline(device, g.easuPs, g.easuLayout, g.easuPass);
         g.rcasPipeline = Pipeline(device, g.rcasPs, g.rcasLayout, g.rcasPass);
         if (!g.easuPipeline || !g.rcasPipeline) return false;
-        LOGI("upscaler: FSR 1 (EASU + RCAS, sharpness %.2f stops) for the window", stops);
+        LOGI("upscaler: FSR 1 (EASU + RCAS, sharpness %.2f stops%s) for the window", stops,
+             vk::upscale::AdaptiveSharpen() ? ", adaptive (Testing)" : "");
         return true;
     }
 
@@ -398,12 +412,52 @@ bool vk::upscale::Enabled()
 #endif
 }
 
+bool vk::upscale::AdaptiveSharpen()
+{
+    static const bool on = env::Flag("PES17_TESTING_ADAPTIVE_SHARPEN");
+    return on;
+}
+
+void vk::upscale::SetSceneScale(float scale)
+{
+    gSceneScale.store(std::clamp(scale, 0.5f, 1.0f), std::memory_order_relaxed);
+}
+
 VkImage vk::upscale::Record(VkDevice device, VkPhysicalDevice physical, VkCommandBuffer commands, uint32_t slot,
                             VkImage source, uint32_t sourceWidth, uint32_t sourceHeight,
                             uint32_t width, uint32_t height)
 {
+    if (!sourceWidth || !sourceHeight || !width || !height) return VK_NULL_HANDLE;
+    const float stretchX = float(width) / float(sourceWidth);
+    // Adaptive sharpening (sharpen.h) leaves a near-1x picture to the blit,
+    // before any pipeline is made for it.
+    if (AdaptiveSharpen() &&
+        !vk::sharpen::WorthUpscaling(stretchX, float(height) / float(sourceHeight)))
+    {
+        if (!g.loggedSkip)
+        {
+            g.loggedSkip = true;
+            LOGI("upscaler: adaptive sharpening (Testing) leaves the %ux%u picture to the plain "
+                 "blit at a %.2fx stretch", width, height, stretchX);
+        }
+        return VK_NULL_HANDLE;
+    }
     if (!g.tried) g.ready = Setup(device);
-    if (!g.ready || slot >= kSlots || !source || !sourceWidth || !sourceHeight || !width || !height) return VK_NULL_HANDLE;
+    if (!g.ready || slot >= kSlots || !source) return VK_NULL_HANDLE;
+    // The stop count follows the scene scale and the stretch (sharpen.h).
+    float sharpness = g.sharpness;
+    if (AdaptiveSharpen())
+    {
+        const float scene = gSceneScale.load(std::memory_order_relaxed);
+        const float stops = vk::sharpen::AdaptiveStops(g.userStops, scene, stretchX);
+        sharpness = std::exp2f(-stops);
+        if (g.loggedStops < 0.0f || std::fabs(stops - g.loggedStops) >= 0.05f)
+        {
+            g.loggedStops = stops;
+            LOGI("upscaler: adaptive sharpening (Testing) %.2f stops (slider %.2f, scene %.4g, "
+                 "stretch %.2fx)", stops, g.userStops, scene, stretchX);
+        }
+    }
     if (!Resize(device, physical, width, height)) { g.ready = false; return VK_NULL_HANDLE; }
     Slot& s = g.slots[slot];
 
@@ -428,7 +482,7 @@ VkImage vk::upscale::Record(VkDevice device, VkPhysicalDevice physical, VkComman
     const Easu easu{ { float(sourceWidth) / float(width), float(sourceHeight) / float(height) },
                      { 1.0f / float(sourceWidth), 1.0f / float(sourceHeight) } };
     Draw(commands, g.easuPass, s.easu.framebuffer, g.easuPipeline, g.easuLayout, s.sourceSet, &easu, sizeof(easu));
-    const Rcas rcas{ { 0, 0 }, g.sharpness };
+    const Rcas rcas{ { 0, 0 }, sharpness };
     Draw(commands, g.rcasPass, s.rcas.framebuffer, g.rcasPipeline, g.rcasLayout, s.easuSet, &rcas, sizeof(rcas));
 
     vk::util::Barrier(commands, source, VK_IMAGE_ASPECT_COLOR_BIT,

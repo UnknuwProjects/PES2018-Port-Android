@@ -53,7 +53,9 @@
     <string name="testing_crowd_reduced">Penonton setengah laju</string>
     <string name="testing_crowd_reduced_hint">Switch utama penonton dikurangi (Grafis &gt; Penonton &gt; Dikurangi): menyala, atlas sprite penonton diperbarui tiap dua frame; mati, Dikurangi memperbaruinya tiap frame. Perlu mulai ulang.</string>
     <string name="testing_gpu_dynres">Resolusi dinamis GPU</string>
-    <string name="testing_gpu_dynres_hint">Menyala, skala adegan turun bertahap menuju 50% saat waktu GPU render pass melebihi frame-nya (30 fps dengan frame generation, selain itu batas FPS) dan naik lagi ke skala adegan pilihanmu saat ada ruang; tidak pernah di atas pilihanmu, dan bila pengukuran waktu GPU gagal skalanya dibiarkan tetap. Selama menyala ia menggantikan aturan adaptif beban; aturan panas tetap berlaku. Perlu mulai ulang.</string>
+    <string name="testing_gpu_dynres_hint">Menyala, skala adegan turun bertahap menuju 50% (lebih tinggi dengan utamakan kualitas di bawah) saat waktu GPU render pass melebihi frame-nya (30 fps dengan frame generation, selain itu batas FPS) dan naik lagi ke skala adegan pilihanmu saat ada ruang; tidak pernah di atas pilihanmu, dan bila pengukuran waktu GPU gagal skalanya dibiarkan tetap. Selama menyala ia menggantikan aturan adaptif beban; aturan panas tetap berlaku. Perlu mulai ulang.</string>
+    <string name="testing_dynres_quality">Resolusi dinamis utamakan kualitas</string>
+    <string name="testing_dynres_quality_hint">Menyala, skala adegan adaptif berhenti dalam tiga langkah dari skala adegan pilihanmu (tidak pernah di bawah 50%), penurunan sesaat ditahan dulu sebelum turun, dan naik lagi lebih cepat saat ada ruang. Gambar tetap lebih tajam; HP panas atau lemah bisa jadi lebih lambat. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="testing_cpu_affinity">Afinita CPU</string>
     <string name="testing_cpu_affinity_hint">Menyala, thread dipin ke klaster core yang dibaca dari HP saat boot: thread utama di core tercepat, thread game dan perintah di klaster performa, kompilasi latar di core worker. Mati tidak memin apa pun dan menyerahkan penempatan ke sistem. Perlu mulai ulang.</string>
     <string name="testing_display_pacing">Pacing display</string>
@@ -66,6 +68,8 @@
     <string name="testing_guest_cpu_hint">Menyala, thread game diambil sampelnya 250 kali per detik dan fungsi guest tersibuk ditulis ke log setiap 10 detik, jadi pertandingan yang lambat bisa dibaca sesudahnya dan perbaikan berikutnya diarahkan ke tempat yang tepat. Ini alat ukur, bukan pengaturan kecepatan: biarkan mati untuk main biasa. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="testing_lean_barriers">Barrier pass ramping</string>
     <string name="testing_lean_barriers_hint">Menyala, render pass yang mulai tepat setelah pass sebelumnya selesai melewatkan barrier pembukanya, yang sudah dicakup pass sebelumnya: satu barrier GPU global lebih sedikit di sebagian besar pergantian pass dalam frame pertandingan, gambar tidak berubah. Mati secara bawaan. Perlu mulai ulang.</string>
+    <string name="testing_adaptive_sharpen">Penajaman FSR adaptif</string>
+    <string name="testing_adaptive_sharpen_hint">Menyala, penajaman FSR mengikuti skala adegan dan regangan ke layar: lebih kuat saat resolusi dinamis menurunkan adegan, lebih lembut di skala adegan penuh atau regangan mendekati 1x, yang memakai regangan biasa. Hanya bekerja saat FSR menyala. Mati secara bawaan. Perlu mulai ulang.</string>
     <string name="done">Selesai</string>
     <string name="share">Bagikan</string>
     <string name="status_library_missing">Runtime tidak bisa dimuat:\n%1$s</string>
@@ -346,7 +350,7 @@
     <string name="scene_scale_unused">Kualitas render pertandingan: %1$d%% (tidak dipakai di atas 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Ukuran bola: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Menggambar bola pertandingan sebesar ini lebih besar supaya lebih mudah diikuti di layar kecil. 100% adalah ukuran aslinya.</string>
-    <string name="scene_scale_hint" formatted="false">Seberapa besar adegan 3D digambar sebelum diregangkan ke frame. 75% adalah bawaannya: piksel berkurang sekitar 44% untuk gambar yang kebanyakan pemain tidak bisa bedakan. Naikkan ke 100% di HP yang kuat.</string>
+    <string name="scene_scale_hint" formatted="false">Seberapa besar adegan 3D digambar sebelum diregangkan ke frame, dalam langkah yang benar-benar dipakai renderer. Presetmu memilih nilai awalnya; lebih rendah menggambar lebih sedikit piksel dan terlihat lebih lembut, 100% paling tajam dan paling berat.</string>
     <string name="heat_scale">Turunkan kualitas saat panas</string>
     <string name="heat_scale_hint" formatted="false">Kualitas render pertandingan di atas menjadi batas tertinggi gambar digambar. Saat Android melaporkan HP memanas (sedang, parah, kritis) gambar diturunkan, sampai 50%, sebelum GPU dibatasi, dan dinaikkan lagi saat mendingin. Langkahnya ditahan beberapa detik; satu langkah tampil sebagai adegan yang digambar ulang sesaat.</string>
     <string name="load_scale">Turunkan kualitas saat GPU tertinggal</string>
@@ -361,7 +365,7 @@
     <string name="fsr_hint">Memakai pass upscale dan penajaman AMD FSR, bukan peregangan biasa. Memakan beberapa frame di HP yang panas.</string>
     <string name="frame_gen">Frame generation (30 ke 60)</string>
     <string name="frame_gen_hint">Game menggambar 30 frame per detik dan satu frame buatan di antara tiap dua frame mengisi celahnya, jadi layar 60 Hz tetap mulus dengan kira-kira separuh kerja dan panas. Gerakan cepat bisa terlihat lembut. Mengatur batas 30 fps selama menyala.</string>
-    <string name="fsr_sharp">Ketajaman: %1$.1f</string>
+    <string name="fsr_sharp">Kelembutan penajaman FSR: %1$.1f (0 = terkuat)</string>
     <string name="widescreen">Kamera mengikuti bentuk layar (HP lebar, tablet)</string>
     <string name="fill_screen">Regangkan isi layar (layar sempit)</string>
     <string name="fill_screen_hint">Meregangkan game ke seluruh layar pada layar yang lebih sempit dari 16:9, seperti tablet, bukan menampilkan bar hitam di atas dan bawah. Gambarnya teregang tidak proporsional; kamera mengikuti bentuk layar mengisi tablet tanpa mengubah proporsi gambar. Berlaku saat game berikutnya dimulai.</string>

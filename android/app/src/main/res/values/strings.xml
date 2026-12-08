@@ -53,7 +53,9 @@
     <string name="testing_crowd_reduced">Reduced-rate crowd</string>
     <string name="testing_crowd_reduced_hint">Master switch for the reduced crowd (Graphics &gt; Crowd &gt; Reduced): on, the crowd sprite atlas updates every other frame; off, Reduced updates it every frame. Needs a restart.</string>
     <string name="testing_gpu_dynres">GPU dynamic resolution</string>
-    <string name="testing_gpu_dynres_hint">On, the scene scale steps down toward 50% while the render passes\' GPU time runs over the frame (30 fps with frame generation, else the FPS limit) and back up to your scene scale when there is room; it never goes above your setting, and if the GPU timing fails it leaves the scale fixed. It replaces the load-adaptive rule while on; the heat rule still applies. Needs a restart.</string>
+    <string name="testing_gpu_dynres_hint">On, the scene scale steps down toward 50% (higher with quality-first below) while the render passes\' GPU time runs over the frame (30 fps with frame generation, else the FPS limit) and back up to your scene scale when there is room; it never goes above your setting, and if the GPU timing fails it leaves the scale fixed. It replaces the load-adaptive rule while on; the heat rule still applies. Needs a restart.</string>
+    <string name="testing_dynres_quality">Quality-first dynamic resolution</string>
+    <string name="testing_dynres_quality_hint">On, the adaptive scene scale stops within three steps of your scene scale (never below 50%), a brief slowdown is ridden out before stepping down, and it steps back up sooner when there is room. The picture stays sharper; a hot or weak phone may run slower instead. Off by default. Needs a restart.</string>
     <string name="testing_cpu_affinity">CPU affinity</string>
     <string name="testing_cpu_affinity_hint">On, threads are pinned to core clusters read from the phone at boot: the main thread on the fastest cores, the game and command threads on the performance cluster, background compiling on the worker cores. Off pins nothing and leaves placement to the system. Needs a restart.</string>
     <string name="testing_display_pacing">Display pacing</string>
@@ -66,6 +68,8 @@
     <string name="testing_guest_cpu_hint">On, the game threads are sampled 250 times a second and the busiest guest functions are written to the log every 10 seconds, so a slow match can be read afterwards and the next fix aimed at the right place. It is a measuring tool, not a speed setting: leave it off for normal play. Off by default. Needs a restart.</string>
     <string name="testing_lean_barriers">Lean pass barriers</string>
     <string name="testing_lean_barriers_hint">On, a render pass that begins right after the last one ended skips its opening barrier, which the ended pass already covered: one global GPU barrier fewer at most pass switches in a match frame, with the picture unchanged. Off by default. Needs a restart.</string>
+    <string name="testing_adaptive_sharpen">Adaptive FSR sharpening</string>
+    <string name="testing_adaptive_sharpen_hint">On, FSR sharpening follows the scene scale and the stretch to the screen: stronger when dynamic resolution has stepped the scene down, gentler at full scene scale or a near-1x stretch, where the plain stretch is used instead. Only acts while FSR is on. Off by default. Needs a restart.</string>
     <string name="done">Done</string>
     <string name="share">Share</string>
     <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>
@@ -352,7 +356,7 @@
     <string name="scene_scale_unused">Match render quality: %1$d%% (unused above 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Ball size: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Draws the match ball this much larger so it is easier to follow on a small screen. 100% is the original size.</string>
-    <string name="scene_scale_hint" formatted="false">How large the 3D scene is drawn before it is stretched to the frame. 75% is the default: about 44% fewer pixels for a picture most players cannot tell apart. Go to 100% on a strong phone.</string>
+    <string name="scene_scale_hint" formatted="false">How large the 3D scene is drawn before it is stretched to the frame, in the steps the renderer actually uses. Your preset picks the starting value; lower draws fewer pixels and looks softer, 100% is the sharpest and the heaviest.</string>
     <string name="heat_scale">Lower quality when hot</string>
     <string name="heat_scale_hint" formatted="false">Match render quality above becomes the most the picture is drawn at. As Android reports the phone heating up (moderate, severe, critical) the picture is lowered, down to 50%, before the GPU is throttled, and raised again as it cools. Steps are held a few seconds; one shows as the scene being redrawn for a moment.</string>
     <string name="load_scale">Lower quality when the GPU falls behind</string>
@@ -367,7 +371,7 @@
     <string name="fsr_hint">Uses an AMD FSR upscale and sharpen pass instead of a plain stretch. Costs a few frames on a hot phone.</string>
     <string name="frame_gen">Frame generation (30 to 60)</string>
     <string name="frame_gen_hint">The game draws 30 frames a second and a frame made between each two fills the gaps, so the 60 Hz screen stays smooth for about half the work and heat. Fast movement can look soft. Sets the 30 fps limit while on.</string>
-    <string name="fsr_sharp">Sharpness: %1$.1f</string>
+    <string name="fsr_sharp">FSR sharpening softness: %1$.1f (0 = strongest)</string>
     <string name="widescreen">Screen-shape camera (wide phones, tablets)</string>
     <string name="fill_screen">Stretch to fill (narrow screens)</string>
     <string name="fill_screen_hint">Stretches the game over the whole screen on a screen narrower than 16:9, such as a tablet, instead of showing black bars above and below. The picture is stretched out of shape; the screen-shape camera fills a tablet without deforming it. Takes effect on the next start.</string>

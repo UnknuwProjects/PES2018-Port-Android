@@ -254,3 +254,12 @@ add_executable(pass-trim-test
     "${CMAKE_CURRENT_SOURCE_DIR}/pass_trim_test.cpp")
 target_include_directories(pass-trim-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME pass-trim COMMAND pass-trim-test)
+
+# ---- adaptive FSR sharpening -------------------------------------------------
+# The RCAS stop count as a function of the scene scale and the stretch to
+# the window, and when a near-1x picture is left to the blit
+# (runtime/gpu/vulkan/sharpen.h). Header-only arithmetic.
+add_executable(sharpen-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/sharpen_test.cpp")
+target_include_directories(sharpen-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME sharpen COMMAND sharpen-test)

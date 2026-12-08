@@ -32,6 +32,7 @@ bool vk::renderer::DumpingDraws() { return false; }
 #endif
 #include "display_table.h"
 #include "texture_cache.h"
+#include "upscaler.h"
 #include "../memory_watch.h"
 #include "../../guest_memory.h"
 #include "../../crash.h"
@@ -268,6 +269,7 @@ bool vk::renderer::Initialise()
             const bool both = env::Flag("PES17_DYNAMIC_SCALE");
             g.heatScale = both || env::Flag("PES17_HEAT_SCALE");
             g.loadScale = both || env::Flag("PES17_LOAD_SCALE");
+            g.dynResQuality = env::Flag("PES17_TESTING_DYNRES_QUALITY");
             g.gpuDynResWanted = env::Flag("PES17_TESTING_GPU_DYNRES");
             g.gpuDynRes = g.gpuDynResWanted;
             g.gpuDynResFailedLogged = false;
@@ -277,15 +279,22 @@ bool vk::renderer::Initialise()
                 uint32_t target = limit ? std::min(limit, 240u) : 60u;
                 if (env::Flag("PES17_FRAMEGEN")) target = std::min(target, 30u);
                 g.gpuDynResTargetFps = target;
-                g.gpuDynResFloor = 8;
                 g.gpuDynResCeiling = uint32_t(std::lround(g.sceneScale * 16.0f));
+                // Quality-first raises the floor toward the player's scale
+                // (dynamic_scale.h); every rule sharing the bounds -- heat
+                // included -- then stays inside the narrower range.
+                g.gpuDynResFloor = g.dynResQuality
+                    ? uint32_t(vk::dynscale::Controller::QualityFloor(int(g.gpuDynResCeiling)))
+                    : 8;
             }
+            vk::upscale::SetSceneScale(g.sceneScale);
             if (g.dynamicScale)
             {
                 const double period = 1000.0 / double(g.gpuDynResTargetFps);
                 g.dynScale.Configure(int(g.gpuDynResCeiling), int(g.gpuDynResFloor), period * 0.78);
                 g.dynScale.SetRules(g.heatScale, g.loadScale);
                 g.dynScale.SetGpuMs(g.gpuDynRes);
+                g.dynScale.SetQualityFirst(g.dynResQuality);
                 g.dynScale.SetThermal(g.thermalStatus.load());
                 LOGI("renderer: the scene scale moves with %s%s%s: %u/16 to %u/16, passes under %.1f ms",
                      g.heatScale ? "the phone's heat" : "",
@@ -302,13 +311,16 @@ bool vk::renderer::Initialise()
             // that moves it is inert here; the switch is still stated for the
             // boot line below.
             g.gpuDynResWanted = env::Flag("PES17_TESTING_GPU_DYNRES");
+            g.dynResQuality = env::Flag("PES17_TESTING_DYNRES_QUALITY");
             g.gpuDynRes = false;
             const uint32_t limit = frame_rate::Limit();
             uint32_t target = limit ? std::min(limit, 240u) : 60u;
             if (env::Flag("PES17_FRAMEGEN")) target = std::min(target, 30u);
             g.gpuDynResTargetFps = target;
-            g.gpuDynResFloor = 8;
             g.gpuDynResCeiling = 16;
+            g.gpuDynResFloor = g.dynResQuality
+                ? uint32_t(vk::dynscale::Controller::QualityFloor(16)) : 8;
+            vk::upscale::SetSceneScale(1.0f);
         }
     }
 
@@ -422,6 +434,20 @@ bool vk::renderer::Initialise()
              g.gpuDynResWanted && g.scale > 1 ? " (inert above internal scale 1)" : "",
              g.gpuDynResWanted && g.scale == 1 && !g.gpuDynRes
                  ? " (off for this run: no GPU timing, scale left fixed)" : "");
+        // The two quality switches, stated either way like the one above:
+        // quality-first bounds the adaptive scale from below, adaptive
+        // sharpening moves RCAS's stop count with the scale it stands at.
+        LOGI("renderer: quality-first dynamic resolution (Testing) %s "
+             "(PES17_TESTING_DYNRES_QUALITY=%d): scene scale floor %u/16 under a %u/16 ceiling%s",
+             g.dynResQuality ? "on" : "off", g.dynResQuality ? 1 : 0,
+             g.gpuDynResFloor, g.gpuDynResCeiling,
+             g.dynResQuality && g.scale > 1 ? " (inert above internal scale 1)" : "");
+        LOGI("renderer: adaptive FSR sharpening (Testing) %s "
+             "(PES17_TESTING_ADAPTIVE_SHARPEN=%d)%s",
+             vk::upscale::AdaptiveSharpen() ? "on" : "off",
+             vk::upscale::AdaptiveSharpen() ? 1 : 0,
+             vk::upscale::AdaptiveSharpen() && !vk::upscale::Enabled()
+                 ? " (FSR itself is off, so it does nothing this run)" : "");
     }
 
     VkFenceCreateInfo fence{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };

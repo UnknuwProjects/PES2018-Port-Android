@@ -103,8 +103,11 @@ class SettingsActivity : LocalizedActivity() {
         switch(R.id.fill_screen, prefs.fillScreen) { prefs.fillScreen = it }
         bar(R.id.ball_scale, R.id.ball_scale_label, 20, (prefs.ballScalePercent - 100) / 10,
             { getString(R.string.ball_scale, 100 + it * 10) }) { prefs.ballScalePercent = 100 + it * 10 }
-        bar(R.id.scene_scale, R.id.scene_scale_label, 10, (prefs.sceneScalePercent - 50) / 5,
-            { sceneScaleLabel(50 + it * 5) }) { prefs.sceneScalePercent = 50 + it * 5; presetTouched() }
+        bar(R.id.scene_scale, R.id.scene_scale_label, ResolutionLabels.SCENE_STEPS,
+            ResolutionLabels.sceneStep(prefs.sceneScalePercent),
+            { sceneScaleLabel(ResolutionLabels.scenePercentForStep(it)) }) {
+            prefs.sceneScalePercent = ResolutionLabels.scenePercentForStep(it); presetTouched()
+        }
         switch(R.id.msaa, prefs.multisampling) { prefs.multisampling = it; presetTouched() }
         switch(R.id.fsr, prefs.fsr) { prefs.fsr = it; presetTouched() }
         switch(R.id.frame_gen, prefs.frameGeneration) { prefs.frameGeneration = it; presetTouched() }
@@ -758,7 +761,7 @@ class SettingsActivity : LocalizedActivity() {
         } else {
             R.string.scene_scale_unused
         }
-        return getString(label, percent, size.width, size.height)
+        return getString(label, ResolutionLabels.sceneEffectivePercent(percent), size.width, size.height)
     }
 
     private fun switch(id: Int, initial: Boolean, onChange: (Boolean) -> Unit) {

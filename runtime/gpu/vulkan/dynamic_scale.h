@@ -25,6 +25,16 @@
 // rule off for the session and puts the scale back at the player's, under the
 // heat ceiling: a broken clock must not hold the picture down.
 //
+// Quality-first (PES17_TESTING_DYNRES_QUALITY, the Testing tab, off by
+// default) trades frame rate for picture inside the same rules: the floor
+// the renderer hands in is raised to within three sixteenths of the player's
+// scale (QualityFloor below, still never under 8/16), a step down needs a
+// longer sustained overrun -- a brief dip is ridden out at full picture
+// instead of answered with a blurrier one -- and the way back up needs a
+// shorter calm, probing above the learned floor included. The hysteresis
+// band and the cooldown are unchanged, so it cannot hunt faster than the
+// ordinary rule; it only stays higher and returns sooner.
+//
 // The scale is counted in sixteenths of 1280x720, as the renderer rounds it:
 // 16 is 1280x720, 12 is 960x540, 8 is 640x360.
 #include <algorithm>
@@ -65,7 +75,21 @@ namespace vk::dynscale
         static constexpr int kProbeFrames = 900;     // calm frames before probing above the learned floor
         static constexpr int kLearnFrames = 60;      // fitting frames that teach the learned floor
         static constexpr int kBadLimit = 90;         // nonsense timings in a row before it gives up
+        // Quality-first (above): longer to step down, sooner back up.
+        static constexpr int kQualityOverFrames = 75;
+        static constexpr int kQualityUpFrames = 120;
+        static constexpr int kQualityProbeFrames = 450;
+
         static constexpr double kMaxSampleMs = 250.0; // a pass total past this is a broken clock, not a frame
+
+        // The floor quality-first asks for under a player's ceiling: within
+        // three sixteenths of it, and never under the ordinary 8/16 floor --
+        // a ceiling at or under 11/16 keeps the ordinary floor, so the
+        // weakest presets are unchanged.
+        static constexpr int QualityFloor(int ceiling)
+        {
+            return std::max(8, std::clamp(ceiling, 4, 16) - 3);
+        }
 
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,
         // `budgetMs` the passes' share of a frame (a frame period, less what is not
@@ -97,6 +121,10 @@ namespace vk::dynscale
         // the window rule never runs, whatever SetRules said about `load`.
         void SetGpuMs(bool on) { gpuMs_ = on; }
         bool GpuMs() const { return gpuMs_; }
+        // Quality-first (above): only the GPU-ms rule's patience changes here;
+        // the raised floor arrives through Configure's `floor`.
+        void SetQualityFirst(bool on) { qualityFirst_ = on; }
+        bool QualityFirst() const { return qualityFirst_; }
         // The timing gave up (kBadLimit nonsense samples): the scale is back at
         // the player's and Note() moves nothing for the rest of the session.
         bool Failed() const { return failed_; }
@@ -280,7 +308,7 @@ namespace vk::dynscale
                 // average's tail stays over the budget for a while on frames
                 // that already fit, and that tail is not an overrun.
                 if (ms <= budget_) { over_ = 0; return changed; }
-                if (++over_ < kOverFrames || current_ <= floor_) return changed;
+                if (++over_ < (qualityFirst_ ? kQualityOverFrames : kOverFrames) || current_ <= floor_) return changed;
                 over_ = 0;
                 int target = current_;
                 while (target > floor_ && Cost(ema_, target, current_) > budget_ * 0.92) target--;
@@ -299,7 +327,8 @@ namespace vk::dynscale
                 // the session already learned is slower still, so a scale that
                 // was needed once is not re-tried every few seconds.
                 const int needed = (learned_ < ceiling_ && current_ >= learned_)
-                                       ? kProbeFrames : kUpFrames;
+                                       ? (qualityFirst_ ? kQualityProbeFrames : kProbeFrames)
+                                       : (qualityFirst_ ? kQualityUpFrames : kUpFrames);
                 if (++calmFrames_ >= needed)
                 {
                     Move(current_ + 1);
@@ -340,7 +369,7 @@ namespace vk::dynscale
         double fastSum_ = 0;
         int fastFrames_ = 0, fastHold_ = 0;
         bool urgent_ = false;
-        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false;
+        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false, qualityFirst_ = false;
         double ema_ = -1.0;
         int over_ = 0, calmFrames_ = 0, cooldownFrames_ = 0, fitFrames_ = 0, bad_ = 0;
         int learned_ = 12;

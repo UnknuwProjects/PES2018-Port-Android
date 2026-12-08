@@ -53,7 +53,9 @@
     <string name="testing_crowd_reduced">Público a mitad de ritmo</string>
     <string name="testing_crowd_reduced_hint">Interruptor principal del público reducido (Gráficos &gt; Público &gt; Reducido): activado, el atlas de sprites del público se actualiza cada dos fotogramas; desactivado, Reducido lo actualiza en cada fotograma. Necesita un reinicio.</string>
     <string name="testing_gpu_dynres">Resolución dinámica por GPU</string>
-    <string name="testing_gpu_dynres_hint">Activado, la escala de la escena baja por pasos hacia el 50% mientras el tiempo de GPU de las pasadas de renderizado supera el fotograma (30 fps con generación de fotogramas, si no el límite de FPS) y vuelve a tu escala de escena cuando hay margen; nunca supera tu ajuste, y si la medición de la GPU falla deja la escala fija. Mientras está activado sustituye la regla adaptativa por carga; la regla del calor sigue aplicando. Necesita un reinicio.</string>
+    <string name="testing_gpu_dynres_hint">Activado, la escala de la escena baja por pasos hacia el 50% (más alto con prioridad en calidad abajo) mientras el tiempo de GPU de las pasadas de renderizado supera el fotograma (30 fps con generación de fotogramas, si no el límite de FPS) y vuelve a tu escala de escena cuando hay margen; nunca supera tu ajuste, y si la medición de la GPU falla deja la escala fija. Mientras está activado sustituye la regla adaptativa por carga; la regla del calor sigue aplicando. Necesita un reinicio.</string>
+    <string name="testing_dynres_quality">Resolución dinámica con prioridad en calidad</string>
+    <string name="testing_dynres_quality_hint">Activado, la escala adaptativa de la escena se detiene a tres pasos de tu escala (nunca por debajo del 50%), una bajada breve se aguanta antes de bajar, y vuelve a subir antes cuando hay margen. La imagen se mantiene más nítida; un teléfono caliente o débil puede ir más lento. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="testing_cpu_affinity">Afinidad de CPU</string>
     <string name="testing_cpu_affinity_hint">Activado, los hilos se fijan a los grupos de núcleos leídos del teléfono al arrancar: el hilo principal en los núcleos más rápidos, los hilos del juego y de comandos en el grupo de rendimiento y la compilación en segundo plano en los núcleos de trabajo. Desactivado no fija nada y deja la colocación al sistema. Necesita un reinicio.</string>
     <string name="testing_display_pacing">Ritmo de pantalla</string>
@@ -66,6 +68,8 @@
     <string name="testing_guest_cpu_hint">Activado, los hilos del juego se muestrean 250 veces por segundo y las funciones guest más ocupadas se escriben en el registro cada 10 segundos, para poder leer un partido lento después y dirigir la siguiente corrección al sitio correcto. Es una herramienta de medición, no un ajuste de velocidad: déjalo desactivado para jugar normal. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="testing_lean_barriers">Barreras de pase ligeras</string>
     <string name="testing_lean_barriers_hint">Activado, un pase de renderizado que empieza justo después de terminar el anterior omite su barrera inicial, que el pase anterior ya cubrió: una barrera global de GPU menos en la mayoría de los cambios de pase de un fotograma de partido, sin cambiar la imagen. Desactivado por defecto. Necesita un reinicio.</string>
+    <string name="testing_adaptive_sharpen">Enfoque FSR adaptativo</string>
+    <string name="testing_adaptive_sharpen_hint">Activado, el enfoque de FSR sigue la escala de la escena y el estiramiento a la pantalla: más fuerte cuando la resolución dinámica ha bajado la escena, más suave con la escena completa o un estiramiento cercano a 1x, donde se usa el estiramiento normal. Solo actúa con FSR activado. Desactivado por defecto. Necesita un reinicio.</string>
     <string name="done">Listo</string>
     <string name="share">Compartir</string>
     <string name="status_library_missing">El motor no se pudo cargar:\n%1$s</string>
@@ -346,7 +350,7 @@
     <string name="scene_scale_unused">Calidad de renderizado del partido: %1$d%% (sin uso por encima de 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Tamaño del balón: %1$d%%</string>
     <string name="ball_scale_hint" formatted="false">Dibuja el balón del partido así de grande para seguirlo mejor en una pantalla pequeña. 100% es el tamaño original.</string>
-    <string name="scene_scale_hint" formatted="false">Qué tan grande se dibuja la escena 3D antes de estirarla al fotograma. 75% es el valor por defecto: unos 44% menos píxeles para una imagen que la mayoría de jugadores no distingue. Sube a 100% en un teléfono potente.</string>
+    <string name="scene_scale_hint" formatted="false">Qué tan grande se dibuja la escena 3D antes de estirarla al fotograma, en los pasos que el renderizador usa de verdad. Tu preset elige el valor inicial; más bajo dibuja menos píxeles y se ve más suave, 100% es lo más nítido y lo más pesado.</string>
     <string name="heat_scale">Bajar la calidad con el calor</string>
     <string name="heat_scale_hint" formatted="false">La calidad de renderizado del partido de arriba pasa a ser lo máximo a lo que se dibuja la imagen. Cuando Android informa de que el teléfono se calienta (moderado, grave, crítico) la imagen se baja, hasta el 50%, antes de que la GPU se limite, y vuelve a subir al enfriarse. Los pasos se mantienen unos segundos; uno se muestra como la escena redibujándose un momento.</string>
     <string name="load_scale">Bajar la calidad cuando la GPU se queda atrás</string>
@@ -361,7 +365,7 @@
     <string name="fsr_hint">Usa una pasada de escalado y enfoque AMD FSR en lugar de un estiramiento simple. Cuesta unos fotogramas en un teléfono caliente.</string>
     <string name="frame_gen">Generación de fotogramas (30 a 60)</string>
     <string name="frame_gen_hint">El juego dibuja 30 fotogramas por segundo y un fotograma generado entre cada dos rellena los huecos, así que la pantalla de 60 Hz se mantiene fluida con cerca de la mitad de trabajo y calor. El movimiento rápido puede verse suave. Fija el límite de 30 fps mientras está activo.</string>
-    <string name="fsr_sharp">Nitidez: %1$.1f</string>
+    <string name="fsr_sharp">Suavidad del enfoque FSR: %1$.1f (0 = más fuerte)</string>
     <string name="widescreen">Cámara según la pantalla (móviles anchos, tabletas)</string>
     <string name="fill_screen">Estirar para llenar (pantallas estrechas)</string>
     <string name="fill_screen_hint">Estira el juego sobre toda la pantalla en una pantalla más estrecha que 16:9, como una tableta, en lugar de mostrar bandas negras arriba y abajo. La imagen se deforma; la cámara según la pantalla llena una tableta sin deformarla. Surte efecto en el próximo arranque.</string>
