@@ -54,6 +54,22 @@ class MainActivity : LocalizedActivity() {
     private var detectedSource: GameSource? = null
     private var detectedSources: List<GameSource> = emptyList()
     private var nativeReady = false
+    private var patchGate = PatchesRepository.PatchGate.READY
+    private val patchGateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var patchGatePolling = false
+    private val patchGatePoll = object : Runnable {
+        override fun run() {
+            patchGatePolling = false
+            if (isFinishing || isDestroyed) return
+            refresh()
+            refreshDetail()
+            if (patchGate != PatchesRepository.PatchGate.READY &&
+                patchGate != PatchesRepository.PatchGate.NEEDS_ATTENTION
+            ) {
+                schedulePatchGatePoll()
+            }
+        }
+    }
     private var hasAutoLaunched = false
 
     /** The match asked to be started again with new settings (QuickGraphics). */
@@ -296,6 +312,7 @@ class MainActivity : LocalizedActivity() {
         recoverPatchesIfIdle()
         refresh()
         refreshDetail()
+        schedulePatchGatePoll()
         // The download can finish while this activity is not listening (a
         // killed process loses the broadcast): ask the manager directly.
         reconcilePendingDownload()
@@ -306,6 +323,12 @@ class MainActivity : LocalizedActivity() {
             pendingUpdateUrl = null
             startUpdateDownload(waiting, pendingUpdateTag, pendingUpdateSha)
         }
+    }
+
+    override fun onPause() {
+        patchGateHandler.removeCallbacks(patchGatePoll)
+        patchGatePolling = false
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -325,7 +348,28 @@ class MainActivity : LocalizedActivity() {
      * KICK OFF's detail is the menu's own status line.
      */
     private fun refreshDetail() {
-        if (selectedEntry === play) showDetail(getString(R.string.play), status.text.toString())
+        if (selectedEntry !== play) return
+        // The status line already carries the gate verdict; the detail
+        // panel says what happens next instead of repeating it verbatim.
+        val detail = when (patchGate) {
+            PatchesRepository.PatchGate.RUNNING ->
+                getString(R.string.patch_import_busy_detail)
+            PatchesRepository.PatchGate.RECOVERING ->
+                getString(R.string.patch_recovering_detail)
+            PatchesRepository.PatchGate.NEEDS_ATTENTION ->
+                getString(R.string.patch_needs_attention_detail)
+            PatchesRepository.PatchGate.READY -> status.text.toString()
+        }
+        showDetail(getString(R.string.play), detail)
+    }
+
+    private fun schedulePatchGatePoll() {
+        if (patchGatePolling || isFinishing || isDestroyed) return
+        if (patchGate == PatchesRepository.PatchGate.READY ||
+            patchGate == PatchesRepository.PatchGate.NEEDS_ATTENTION
+        ) return
+        patchGatePolling = true
+        patchGateHandler.postDelayed(patchGatePoll, 1_000)
     }
 
     /**
@@ -338,6 +382,17 @@ class MainActivity : LocalizedActivity() {
         val context = applicationContext
         thread(name = "patch-recover", isDaemon = true) {
             runCatching { PatchesRepository.recover(context) }
+            // Recovery is what clears a stale lock/journal, and it runs
+            // after refresh() has already disabled Play for it. Without
+            // this redraw the button stayed dead until the player left
+            // and came back, with nothing actually running.
+            patchGateHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    refresh()
+                    refreshDetail()
+                    schedulePatchGatePoll()
+                }
+            }
         }
     }
 
@@ -366,6 +421,7 @@ class MainActivity : LocalizedActivity() {
 
     private fun refresh() {
         if (!nativeReady) {
+            patchGate = PatchesRepository.PatchGate.READY
             status.text = getString(
                 R.string.status_library_missing,
                 NativeBridge.loadError() ?: getString(R.string.unknown_reason),
@@ -394,15 +450,21 @@ class MainActivity : LocalizedActivity() {
         val installed = gameDirectory.isNotEmpty() && safely(false) {
             NativeBridge.nativeGameInstalled(gameDirectory)
         }
-        val installing = PatchesRepository.isInstalling(this)
+        patchGate = PatchesRepository.patchGate(this)
+        val installing = patchGate != PatchesRepository.PatchGate.READY
 
         if (installed) {
             play.isEnabled = !installing
             play.text = getString(R.string.play)
-            status.text = if (installing) {
-                getString(R.string.patch_import_busy)
-            } else {
-                getString(if (autoFound) R.string.status_ready_auto else R.string.status_ready, gameDirectory)
+            status.text = when (patchGate) {
+                PatchesRepository.PatchGate.RUNNING ->
+                    getString(R.string.patch_import_busy)
+                PatchesRepository.PatchGate.RECOVERING ->
+                    getString(R.string.patch_recovering)
+                PatchesRepository.PatchGate.NEEDS_ATTENTION ->
+                    getString(R.string.patch_needs_attention)
+                PatchesRepository.PatchGate.READY ->
+                    getString(if (autoFound) R.string.status_ready_auto else R.string.status_ready, gameDirectory)
             }
             directLaunchSwitch.visibility = android.view.View.GONE
 
@@ -568,8 +630,21 @@ class MainActivity : LocalizedActivity() {
 
     private fun startGame() {
         if (!nativeReady) return
-        if (PatchesRepository.isInstalling(this)) {
-            message(getString(R.string.patch_import_busy))
+        patchGate = PatchesRepository.patchGate(this)
+        if (patchGate != PatchesRepository.PatchGate.READY) {
+            message(
+                getString(
+                    when (patchGate) {
+                        PatchesRepository.PatchGate.RECOVERING -> R.string.patch_recovering
+                        PatchesRepository.PatchGate.NEEDS_ATTENTION ->
+                            R.string.patch_needs_attention
+                        else -> R.string.patch_import_busy
+                    },
+                ),
+            )
+            refresh()
+            refreshDetail()
+            schedulePatchGatePoll()
             return
         }
         // A copy of the saves before every run (SaveBackup), taken before the

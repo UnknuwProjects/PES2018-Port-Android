@@ -654,6 +654,11 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="patch_import_source_moved">The patch file was deleted after the verified install.</string>
     <string name="patch_import_source_kept">The patch file could not be deleted, so it is still where it was. The install itself finished.</string>
     <string name="patch_import_busy">ANOTHER PATCH OPERATION IS RUNNING. WAIT FOR IT TO FINISH.</string>
+    <string name="patch_recovering">FINISHING THE LAST PATCH OPERATION…</string>
+    <string name="patch_recovering_detail">Play unlocks by itself as soon as this is done.</string>
+    <string name="patch_needs_attention">THE LAST PATCH OPERATION NEEDS ATTENTION. OPEN PATCH.</string>
+    <string name="patch_needs_attention_detail">Recovery could not put everything back. The PATCH screen shows the installed data and its backup.</string>
+    <string name="patch_import_busy_detail">Play unlocks by itself when the patch operation finishes. Progress and STOP are on the PATCH screen.</string>
     <string name="patch_import_cancel">CANCEL</string>
     <string name="patch_import_installing">INSTALLING PATCH…</string>
     <string name="patch_import_progress">%1$s  (%2$d%%)</string>

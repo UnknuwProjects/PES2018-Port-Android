@@ -648,6 +648,11 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="patch_import_source_moved">El archivo del parche se eliminó después de la instalación verificada.</string>
     <string name="patch_import_source_kept">El archivo del parche no se pudo eliminar, así que sigue donde estaba. La instalación sí terminó.</string>
     <string name="patch_import_busy">OTRA OPERACIÓN DE PARCHE ESTÁ EN CURSO. ESPERA A QUE TERMINE.</string>
+    <string name="patch_recovering">TERMINANDO LA ÚLTIMA OPERACIÓN DE PARCHE…</string>
+    <string name="patch_recovering_detail">Jugar se desbloquea solo en cuanto esto termine.</string>
+    <string name="patch_needs_attention">LA ÚLTIMA OPERACIÓN DE PARCHE NECESITA ATENCIÓN. ABRE PARCHE.</string>
+    <string name="patch_needs_attention_detail">La recuperación no pudo restaurarlo todo. La pantalla PARCHE muestra los datos instalados y su copia.</string>
+    <string name="patch_import_busy_detail">Jugar se desbloquea solo cuando la operación de parche termina. El progreso y DETENER están en la pantalla PARCHE.</string>
     <string name="patch_import_cancel">CANCELAR</string>
     <string name="patch_import_installing">INSTALANDO EL PARCHE…</string>
     <string name="patch_import_progress">%1$s  (%2$d%%)</string>

@@ -266,6 +266,20 @@ class PatchInstallerTest {
     }
 
     @Test
+    fun staleLockIsRecoveryNotALiveOperation() {
+        val f = fixture()
+        assertEquals(PatchInstaller.Pending.NONE, PatchInstaller.pendingState(f.root))
+        File(f.root, ".patch-install.lock").writeText("started=1\n")
+        // No process holds the lock: this is recovery waiting to run, and
+        // the launcher must not call it an operation still running.
+        assertEquals(PatchInstaller.Pending.STALE, PatchInstaller.pendingState(f.root))
+        assertTrue(PatchInstaller.pending(f.root))
+        PatchInstaller(f.root, freeSpace = { Long.MAX_VALUE }).recover()
+        assertEquals(PatchInstaller.Pending.NONE, PatchInstaller.pendingState(f.root))
+        assertFalse(PatchInstaller.pending(f.root))
+    }
+
+    @Test
     fun failedKeepInstallRestoresThePreviousBackupToo() {
         val f = fixture()
         val oldBackup = File(f.root, "patch-backups/patch/20200101-000000")

@@ -58,6 +58,8 @@ class PatchInstaller(
     private val stagingRoot = File(gameRoot, "patch-staging")
     private val backupRoot = File(gameRoot, "patch-backups")
     private val journalFile = File(gameRoot, "patch-journal.properties")
+
+    enum class Pending { NONE, LIVE, STALE }
     private val lockFile = File(gameRoot, LOCK_NAME)
     private var lockFailure: String? = null
 
@@ -2008,9 +2010,22 @@ class PatchInstaller(
 
         fun lockFile(root: File): File = File(root, LOCK_NAME)
 
+        /**
+         * [LIVE] is a transaction in this process. [STALE] is only its lock
+         * or journal left on disk: no operation is running, recovery just
+         * has not put the slots back yet. The two must not share a message:
+         * calling a stale lock "running" left Play disabled with nothing
+         * left to finish.
+         */
+        fun pendingState(root: File): Pending = when {
+            PROCESS_LOCK.get() -> Pending.LIVE
+            lockFile(root).isFile || File(root, "patch-journal.properties").isFile ->
+                Pending.STALE
+            else -> Pending.NONE
+        }
+
         /** True when a slot transaction is running or a journal is still waiting for recovery. */
-        fun pending(root: File): Boolean =
-            PROCESS_LOCK.get() || lockFile(root).isFile || File(root, "patch-journal.properties").isFile
+        fun pending(root: File): Boolean = pendingState(root) != Pending.NONE
     }
 }
 

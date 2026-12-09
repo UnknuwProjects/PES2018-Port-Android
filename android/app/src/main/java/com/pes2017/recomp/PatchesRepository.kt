@@ -264,7 +264,7 @@ object PatchesRepository {
             systemUpdated = systemIsOurs(root, meta),
             hasGameFolder = true,
             root = root,
-            installing = PatchInstaller.busy(),
+            installing = patchGate(context) != PatchGate.READY,
             journalPending = journal || PatchInstaller.lockFile(root).isFile,
             systemSaveBytes = sizeOf(File(root, SYSTEM_SAVE)),
             patchLayout = patchLayout(patchDir),
@@ -310,11 +310,30 @@ object PatchesRepository {
         return total
     }
 
-    fun isInstalling(context: Context): Boolean {
-        val root = gameRoot(context)
-        if (root == null) return PatchInstaller.busy()
-        return PatchInstaller.pending(root)
+    /** Why Play is held, so the launcher can say the true thing. */
+    enum class PatchGate { READY, RUNNING, RECOVERING, NEEDS_ATTENTION }
+
+    fun patchGate(context: Context): PatchGate {
+        // The service scans before the installer takes its lock; that whole
+        // run holds Play, not only the swap at the end of it.
+        if (PatchInstallService.runningNow || PatchInstaller.busy()) {
+            return PatchGate.RUNNING
+        }
+        val root = gameRoot(context) ?: return PatchGate.READY
+        return when (PatchInstaller.pendingState(root)) {
+            PatchInstaller.Pending.NONE -> PatchGate.READY
+            PatchInstaller.Pending.LIVE -> PatchGate.RUNNING
+            PatchInstaller.Pending.STALE ->
+                if (lastRecoveryReport?.problems?.isNotEmpty() == true) {
+                    PatchGate.NEEDS_ATTENTION
+                } else {
+                    PatchGate.RECOVERING
+                }
+        }
     }
+
+    fun isInstalling(context: Context): Boolean =
+        patchGate(context) != PatchGate.READY
 
     /** Called from the Application on a background thread. */
     fun recover() {
@@ -326,7 +345,9 @@ object PatchesRepository {
         val report = synchronized(recoveryLock) {
             runCatching { PatchInstaller(root).recover() }.getOrNull()
         }
-        lastRecoveryReport = report
+        // A busy answer says nothing about the journal; keep the report
+        // that does. A clean pass clears an older problem verdict.
+        if (report != null && !report.busy) lastRecoveryReport = report
         // The installer wrote the same facts to recovery.properties in the game
         // root; the log line is what makes them findable without adb.
         if (report != null && (report.changed || report.problems.isNotEmpty())) {
@@ -365,7 +386,7 @@ object PatchesRepository {
         if (SaveBackup.gameRunning(ctx)) {
             return OperationResult(Failure.GAME_RUNNING, "quit the game first")
         }
-        if (PatchInstaller.busy()) {
+        if (patchGate(ctx) != PatchGate.READY) {
             return OperationResult(Failure.BUSY, "another patch operation is running")
         }
         val root = gameRoot(ctx)
