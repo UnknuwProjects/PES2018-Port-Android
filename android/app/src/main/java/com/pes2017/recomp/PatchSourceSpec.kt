@@ -3,6 +3,8 @@ package com.pes2017.recomp
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import com.pes2017.recomp.patch.PatchSource
 import com.pes2017.recomp.patch.PatchSources
 import java.io.File
@@ -44,6 +46,37 @@ internal data class PatchSourceSpec(
             File(path ?: throw IllegalArgumentException("path source has no path")),
             password,
         )
+    }
+
+    /**
+     * Whether the move choice can be offered for this source: one archive
+     * file can be deleted after a verified install; a folder tree cannot
+     * (its other parts and files are not ours to remove), and a multi-part
+     * set picked as one document would leave its sibling parts behind.
+     */
+    fun moveEligible(partCount: Int): Boolean = kind != Kind.TREE && partCount <= 1
+
+    /**
+     * Deletes the source archive. Only ever called after the install has
+     * committed; returns false when the provider or filesystem refuses,
+     * which the result screen reports instead of hiding.
+     */
+    fun deleteSource(context: Context): Boolean = when (kind) {
+        Kind.ARCHIVE -> {
+            val target = uri ?: return false
+            runCatching {
+                DocumentFile.fromSingleUri(context, target)?.delete() == true
+            }.getOrDefault(false) || runCatching {
+                DocumentsContract.deleteDocument(context.contentResolver, target)
+            }.getOrDefault(false)
+        }
+
+        Kind.PATH -> {
+            val file = path?.let(::File) ?: return false
+            file.isFile && runCatching { file.delete() }.getOrDefault(false)
+        }
+
+        Kind.TREE -> false
     }
 
     fun put(intent: Intent): Intent {

@@ -33,11 +33,23 @@ enum class InstallSlot(val key: String, val relativePath: String) {
     }
 }
 
-/** What the summary screen has ticked. */
+/**
+ * What the summary screen has ticked.
+ *
+ * [cpkNames] is the component selection inside the patch: null installs
+ * every CPK the plan carries, a set installs exactly those (matched
+ * case-insensitively, as the game reads the names). [moveSource] is the
+ * copy/move choice: false keeps the source archive where it is, true asks
+ * for it to be deleted once the install is verified and committed — never
+ * on failure, cancel, or a partial selection that left components behind
+ * in it (the caller refuses that combination before starting).
+ */
 data class InstallSelection(
     val patch: Boolean = true,
     val editedData: Boolean = true,
     val system: Boolean = false,
+    val cpkNames: Set<String>? = null,
+    val moveSource: Boolean = false,
 ) {
     val any: Boolean get() = patch || editedData || system
 
@@ -49,9 +61,23 @@ data class InstallSelection(
 
     fun slots(): List<InstallSlot> = InstallSlot.values().filter { includes(it) }
 
+    /** The CPKs of [plan] this selection installs. */
+    fun selectedCpks(plan: PatchPlan) =
+        if (cpkNames == null) {
+            plan.cpks
+        } else {
+            val wanted = cpkNames.map { it.lowercase() }.toSet()
+            plan.cpks.filter { it.innerName.lowercase() in wanted }
+        }
+
+    /** True when some but not all of the plan's CPKs are selected. */
+    fun isPartialComponents(plan: PatchPlan): Boolean =
+        cpkNames != null && selectedCpks(plan).size < plan.cpks.size
+
     /** The selection restricted to what this plan actually carries. */
     fun availableIn(plan: PatchPlan): InstallSelection = copy(
-        patch = patch && (plan.cpks.isNotEmpty() || plan.dpFileList != null),
+        patch = patch && (selectedCpks(plan).isNotEmpty() ||
+            (plan.cpks.isEmpty() && plan.dpFileList != null)),
         editedData = editedData && plan.saves.any { it.slot == SaveSlot.EDIT },
         system = system && plan.saves.any { it.slot == SaveSlot.SYSTEM },
     )
@@ -87,6 +113,14 @@ sealed class InstallResult {
         val slots: List<InstallSlot>,
         val bytes: Long,
         val backup: InstallBackupPolicy,
+        /** The move choice was honoured: the source archive is deleted. */
+        val sourceMoved: Boolean = false,
+        /**
+         * Move was chosen and the install committed, but the source could
+         * not be deleted (no write grant, provider refused). The install
+         * stands; the player is told the archive is still there.
+         */
+        val sourceDeleteFailed: Boolean = false,
     ) : InstallResult()
 
     data class Cancelled(

@@ -59,6 +59,12 @@ data class PlannedDpFileList(
     val entries: List<DpFileListEntry>,
     /** True when the source entry is DpFileList.bin itself, not a CON. */
     val loose: Boolean = false,
+    /**
+     * True when this list was rebuilt for a partial component selection:
+     * [entries] are the records that land and the bytes are serialized from
+     * them, not read out of the source.
+     */
+    val generated: Boolean = false,
 )
 
 /**

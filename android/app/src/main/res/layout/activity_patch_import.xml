@@ -218,6 +218,38 @@
                             android:minHeight="48dp"
                             android:checked="true" />
 
+                        <!-- Patch contents by category; rows are built from
+                             the scan, one switch per category and CPK. -->
+                        <TextView
+                            android:id="@+id/contents_heading"
+                            style="@style/SectionHeading"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/patch_import_contents" />
+
+                        <TextView
+                            android:id="@+id/contents_hint"
+                            style="@style/SettingHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/patch_import_contents_hint" />
+
+                        <Button
+                            android:id="@+id/keep_stock_presentation"
+                            style="@style/QuietButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="start|center_vertical"
+                            android:paddingStart="10dp"
+                            android:text="@string/patch_import_keep_stock" />
+
+                        <LinearLayout
+                            android:id="@+id/contents_group"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+
                         <Button
                             android:id="@+id/advanced_toggle"
                             style="@style/QuietButton"

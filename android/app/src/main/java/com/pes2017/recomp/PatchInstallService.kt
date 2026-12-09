@@ -251,6 +251,10 @@ class PatchInstallService : Service() {
             patch = intent.getBooleanExtra(EXTRA_PATCH, true),
             editedData = intent.getBooleanExtra(EXTRA_EDIT, true),
             system = intent.getBooleanExtra(EXTRA_SYSTEM, false),
+            // Absent means every component; present (even empty) is the
+            // exact set the summary screen ticked.
+            cpkNames = intent.getStringArrayListExtra(EXTRA_CPKS)?.toSet(),
+            moveSource = intent.getBooleanExtra(EXTRA_MOVE, false),
         )
         val policy = runCatching {
             PatchesRepository.BackupPolicy.valueOf(
@@ -307,6 +311,10 @@ class PatchInstallService : Service() {
         // comes after the scan, where the plan's size is known.
         PatchInstallLiveStore.clear(runRoot)
         writeRunning(InstallPhase.PREPARING, 0, "")
+        // Move deletes the source archive, so it is only honoured for a
+        // complete install: a partial component selection leaves the
+        // uninstalled components inside that archive.
+        var moveAllowed = selection.moveSource
         try {
             var source: PatchSource? = null
             val result = try {
@@ -336,6 +344,7 @@ class PatchInstallService : Service() {
                         PatchesRepository.backupBytes(selection),
                     )
                     rememberPlan(plan)
+                    if (selection.isPartialComponents(plan)) moveAllowed = false
                     val filtered = selection.availableIn(plan)
                     EventLog.note(
                         this,
@@ -402,7 +411,27 @@ class PatchInstallService : Service() {
             } finally {
                 runCatching { source?.close() }
             }
-            finish(result)
+            // The move half of copy/move, and only here: the install has
+            // committed and been verified, the source is closed, and a
+            // failure or cancel above never reaches this line with a
+            // Success. A refused delete does not undo the install; it is
+            // reported on the result instead.
+            val finalResult = if (result is InstallResult.Success && selection.moveSource) {
+                val deleted = moveAllowed && spec.deleteSource(this)
+                EventLog.note(
+                    this,
+                    if (deleted) "install.source_deleted" else "install.source_kept",
+                    "id" to installId.orEmpty(),
+                    "source" to spec.displayName,
+                )
+                result.copy(
+                    sourceMoved = deleted,
+                    sourceDeleteFailed = !deleted,
+                )
+            } else {
+                result
+            }
+            finish(finalResult)
         } finally {
             working = false
         }
@@ -588,7 +617,16 @@ class PatchInstallService : Service() {
             is InstallResult.Success -> recordOf(
                 PatchInstallResultStore.State.SUCCESS,
                 phase,
-                getString(R.string.patch_install_done),
+                listOfNotNull(
+                    getString(R.string.patch_install_done),
+                    when {
+                        result.sourceMoved ->
+                            getString(R.string.patch_import_source_moved)
+                        result.sourceDeleteFailed ->
+                            getString(R.string.patch_import_source_kept)
+                        else -> null
+                    },
+                ).joinToString(" "),
                 result.slots,
                 result.bytes,
             )
@@ -956,6 +994,8 @@ class PatchInstallService : Service() {
         private const val EXTRA_EDIT = "patch_install.edit"
         private const val EXTRA_SYSTEM = "patch_install.system"
         private const val EXTRA_POLICY = "patch_install.policy"
+        private const val EXTRA_CPKS = "patch_install.cpks"
+        private const val EXTRA_MOVE = "patch_install.move"
 
         @Volatile
         var runningNow: Boolean = false
@@ -978,6 +1018,10 @@ class PatchInstallService : Service() {
             intent.putExtra(EXTRA_EDIT, selection.editedData)
             intent.putExtra(EXTRA_SYSTEM, selection.system)
             intent.putExtra(EXTRA_POLICY, policy.name)
+            selection.cpkNames?.let {
+                intent.putStringArrayListExtra(EXTRA_CPKS, ArrayList(it))
+            }
+            intent.putExtra(EXTRA_MOVE, selection.moveSource)
             ContextCompat.startForegroundService(context, intent)
         }
 

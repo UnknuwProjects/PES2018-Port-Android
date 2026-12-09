@@ -72,6 +72,7 @@ class PatchInstaller(
         selection: InstallSelection,
         policy: InstallBackupPolicy,
     ): InstallSpace {
+        val plan = effectivePlan(plan, selection)
         val selected = selection.availableIn(plan)
         var staging = 0L
         if (selected.patch) {
@@ -110,7 +111,9 @@ class PatchInstaller(
         if (plan.sourceKind != PatchSourceKind.FOLDER) {
             if (selected.patch) {
                 for (cpk in plan.cpks) spool = maxOf(spool, cpk.outerSize)
-                plan.dpFileList?.let { spool = maxOf(spool, it.size) }
+                // A generated list is serialized in place, never spooled.
+                plan.dpFileList?.takeIf { !it.generated }
+                    ?.let { spool = maxOf(spool, it.size) }
             }
             for (save in plan.saves) {
                 if (selected.includes(InstallSlot.forSave(save.slot))) {
@@ -147,6 +150,7 @@ class PatchInstaller(
         progress: (InstallProgress) -> Unit = {},
         installId: String? = null,
     ): InstallResult {
+        val plan = effectivePlan(plan, selection)
         val selected = selection.availableIn(plan)
         if (!selected.any) {
             return InstallResult.Failed(
@@ -493,6 +497,58 @@ class PatchInstaller(
         }
     }
 
+    /**
+     * The plan as the component selection leaves it.
+     *
+     * Installing every CPK keeps the scanned plan untouched, DpFileList
+     * bytes included. Installing a subset rebuilds the list from the
+     * records that name a selected CPK, preserving their order and
+     * priority, so the game is never sent after a CPK the player left
+     * behind. A subset with no listed CPK drops the list entirely, which
+     * makes the run a partial patch that merges with the installed one —
+     * the same shape a CPK-only pack already has.
+     */
+    private fun effectivePlan(plan: PatchPlan, selection: InstallSelection): PatchPlan {
+        if (selection.cpkNames == null) return plan
+        val cpks = selection.selectedCpks(plan)
+        if (cpks.size == plan.cpks.size) return plan
+        val wanted = cpks.map { it.innerName.lowercase(Locale.US) }.toSet()
+        val dp = plan.dpFileList?.let { scanned ->
+            val entries = scanned.entries.filter {
+                it.name.lowercase(Locale.US) in wanted
+            }
+            if (entries.isEmpty()) {
+                null
+            } else {
+                val bytes = DpFileListParser.serialize(entries)
+                scanned.copy(
+                    size = bytes.size.toLong(),
+                    sha256 = sha256(bytes),
+                    entries = entries,
+                    generated = true,
+                )
+            }
+        }
+        val cpkBytes = cpks.sumOf { it.size }
+        val dpBytes = dp?.size ?: 0L
+        val raw = InstallSpace.safeAdd(
+            InstallSpace.safeAdd(cpkBytes, dpBytes),
+            plan.saves.sumOf { it.outerSize },
+        )
+        return plan.copy(
+            cpks = cpks,
+            dpFileList = dp,
+            cpkBytes = cpkBytes,
+            dpFileListBytes = dpBytes,
+            rawBytes = raw,
+            stagingBytes = raw,
+            peakBytes = InstallSpace.safeAdd(
+                plan.sourcePartsBytes,
+                InstallSpace.safeAdd(raw, plan.backupBytes),
+            ),
+        )
+    }
+
     // ---- extraction ------------------------------------------------------
 
     private fun extract(
@@ -521,7 +577,10 @@ class PatchInstaller(
                 val entry = session.next() ?: break
                 if (entry.isDirectory) continue
                 val items = remaining.remove(entry.path) ?: continue
-                process(items, entry, session, workRoot, tracker, cancelled)
+                process(
+                    items, entry, session, workRoot, tracker, cancelled,
+                    selection.moveSource,
+                )
             }
         } finally {
             runCatching { session.close() }
@@ -531,6 +590,13 @@ class PatchInstaller(
                 "the source no longer contains " +
                     remaining.keys.take(3).joinToString(", "),
             )
+        }
+        if (selection.patch) {
+            plan.dpFileList?.takeIf { it.generated }?.let { dp ->
+                val target = stagedFile(workRoot, InstallSlot.PATCH, "DpFileList.bin")
+                target.writeBytes(DpFileListParser.serialize(dp.entries))
+                tracker.add(dp.size, "DpFileList.bin")
+            }
         }
         if (selection.patch && isPartialPatch(plan)) mergeInstalledPatch(workRoot)
         for (slot in selection.slots()) {
@@ -563,12 +629,15 @@ class PatchInstaller(
         workRoot: File,
         tracker: Tracker,
         cancelled: () -> Boolean,
+        moveSource: Boolean = false,
     ) {
         val loose = items.filter { it.loose }
         val wrapped = items.filter { !it.loose }
         val direct = entry.file
         if (direct != null && direct.isFile) {
-            for (item in loose) copyLoose(direct, item, workRoot, tracker, cancelled)
+            for (item in loose) {
+                copyLoose(direct, item, workRoot, tracker, cancelled, moveSource)
+            }
             if (wrapped.isEmpty()) return
             for (item in wrapped) {
                 if (item.expectedOuter > 0 && entry.size > 0 &&
@@ -629,6 +698,7 @@ class PatchInstaller(
         workRoot: File,
         tracker: Tracker,
         cancelled: () -> Boolean,
+        moveSource: Boolean = false,
     ) {
         val (name, size) = when (item) {
             is WorkItem.CpkWork -> item.stagedName to item.cpk.size
@@ -636,10 +706,24 @@ class PatchInstaller(
             is WorkItem.SaveWork -> throw InstallVerifyException("loose save is not supported")
         }
         val target = stagedFile(workRoot, item.slot, name)
-        sourceFile.inputStream().use { input ->
-            CheckingOutputStream(
-                FileOutputStream(target), tracker, item.path, cancelled,
-            ).use { out -> input.copyTo(out, 64 * 1024) }
+        // Move on one filesystem: a hard link stages a loose file instantly
+        // and takes no second copy of its bytes; deleting the source after
+        // the commit then leaves the installed file as the only name. Any
+        // refusal (different filesystem, shared-storage rules) falls back
+        // to the plain copy, and the source is untouched either way until
+        // the install has committed.
+        val linked = moveSource && runCatching {
+            Files.createLink(target.toPath(), sourceFile.toPath())
+            true
+        }.getOrDefault(false)
+        if (linked) {
+            tracker.add(size, item.path)
+        } else {
+            sourceFile.inputStream().use { input ->
+                CheckingOutputStream(
+                    FileOutputStream(target), tracker, item.path, cancelled,
+                ).use { out -> input.copyTo(out, 64 * 1024) }
+            }
         }
         if (target.length() != size) {
             throw InstallVerifyException("$name: wrote ${target.length()} of $size bytes")
@@ -1368,7 +1452,8 @@ class PatchInstaller(
                     ),
                 )
             }
-            plan.dpFileList?.let { items.add(WorkItem.DpWork(it.sourcePath, it)) }
+            plan.dpFileList?.takeIf { !it.generated }
+                ?.let { items.add(WorkItem.DpWork(it.sourcePath, it)) }
         }
         for (save in plan.saves) {
             val slot = InstallSlot.forSave(save.slot)

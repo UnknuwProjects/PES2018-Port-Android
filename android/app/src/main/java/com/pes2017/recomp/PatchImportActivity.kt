@@ -20,6 +20,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -27,6 +28,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchPlan
 import com.pes2017.recomp.patch.PatchScanException
 import com.pes2017.recomp.patch.PatchScanFailure
@@ -113,6 +116,18 @@ class PatchImportActivity : LocalizedActivity() {
     private lateinit var installPatchSwitch: SwitchCompat
     private lateinit var installEditSwitch: SwitchCompat
     private lateinit var installSystemSwitch: SwitchCompat
+    private lateinit var contentsGroup: LinearLayout
+    private lateinit var keepStockButton: Button
+
+    /** One switch per CPK in the contents menu, keyed by inner name. */
+    private val componentSwitches = LinkedHashMap<String, SwitchCompat>()
+    private val componentCategories = HashMap<String, PatchContentCategory>()
+
+    /** Guards the master/component switch sync against recursion. */
+    private var syncingComponents = false
+
+    /** The copy/move answer for this summary; null until the dialog asks. */
+    private var moveChoice: Boolean? = null
     private lateinit var systemWarning: TextView
     private lateinit var installButton: Button
     private lateinit var installProgress: ProgressBar
@@ -303,6 +318,8 @@ class PatchImportActivity : LocalizedActivity() {
         installPatchSwitch = findViewById(R.id.install_patch)
         installEditSwitch = findViewById(R.id.install_edit)
         installSystemSwitch = findViewById(R.id.install_system)
+        contentsGroup = findViewById(R.id.contents_group)
+        keepStockButton = findViewById(R.id.keep_stock_presentation)
         systemWarning = findViewById(R.id.system_warning)
         installButton = findViewById(R.id.install_button)
         installProgress = findViewById(R.id.install_progress)
@@ -336,8 +353,30 @@ class PatchImportActivity : LocalizedActivity() {
             paintAdvanced()
             updatePeak()
         }
-        installPatchSwitch.setOnCheckedChangeListener { _, _ -> updatePeak() }
+        installPatchSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!syncingComponents) moveChoice = null
+            if (!syncingComponents) {
+                syncingComponents = true
+                componentSwitches.values.forEach { it.isChecked = checked }
+                syncingComponents = false
+            }
+            updatePeak()
+        }
         installEditSwitch.setOnCheckedChangeListener { _, _ -> updatePeak() }
+        keepStockButton.setOnClickListener {
+            // Leave the patch's intro/menu/loading out; everything else
+            // stays as ticked, so the stock presentation survives.
+            syncingComponents = true
+            componentSwitches.forEach { (name, switch) ->
+                if (componentCategories[name] in PatchContents.STOCK_PRESENTATION) {
+                    switch.isChecked = false
+                }
+            }
+            syncingComponents = false
+            moveChoice = null
+            syncPatchSwitch()
+            updatePeak()
+        }
         installButton.setOnClickListener { beginInstall() }
 
         installPatchSwitch.isChecked = false
@@ -484,7 +523,13 @@ class PatchImportActivity : LocalizedActivity() {
     private fun pickArchive() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Write is requested up front so the move choice can delete
+            // the archive after a verified install; copy never uses it.
+            addFlags(
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
             // Providers label archives differently; everything is offered
             // rather than hiding the file the player came to install.
             type = "*/*"
@@ -493,6 +538,15 @@ class PatchImportActivity : LocalizedActivity() {
     }
 
     private fun takePersistable(uri: Uri) {
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        // A read-only provider refuses the pair; the read grant alone
+        // still installs, it just cannot honour move.
         runCatching {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -654,6 +708,8 @@ class PatchImportActivity : LocalizedActivity() {
         installEditSwitch.alpha = if (editAvailable) 1f else 0.45f
         installSystemSwitch.alpha = if (systemAvailable) 1f else 0.45f
 
+        moveChoice = null
+        buildContents(scan)
         installPatchSwitch.text = getString(
             R.string.patch_import_patch_toggle,
             scan.cpkCount,
@@ -679,6 +735,113 @@ class PatchImportActivity : LocalizedActivity() {
         updatePeak()
         showStep(Step.SUMMARY)
     }
+
+    /**
+     * The contents menu: every CPK grouped under the category its name
+     * suggests, a switch per category and per CPK, all on by default.
+     * Turning a category or CPK off leaves it out of the install (the
+     * DpFileList is rebuilt to name only what lands); a name that says
+     * nothing is shown as-is under "not known", never guessed.
+     */
+    private fun buildContents(scan: PatchPlan) {
+        contentsGroup.removeAllViews()
+        componentSwitches.clear()
+        componentCategories.clear()
+        val grouped = PatchContents.grouped(scan)
+        val hasPresentation = grouped.any { it.first in PatchContents.STOCK_PRESENTATION }
+        keepStockButton.visibility = if (hasPresentation) View.VISIBLE else View.GONE
+        val contentsVisibility = if (grouped.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.contents_heading).visibility = contentsVisibility
+        findViewById<View>(R.id.contents_hint).visibility = contentsVisibility
+        for ((category, items) in grouped) {
+            val categorySwitch = SwitchCompat(this).apply {
+                text = getString(
+                    R.string.patch_import_category_toggle,
+                    categoryLabel(category),
+                    items.size,
+                    gigabytes(items.sumOf { it.size }),
+                )
+                isChecked = true
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setPadding(
+                    (10 * resources.displayMetrics.density).toInt(), 0, 0, 0,
+                )
+            }
+            contentsGroup.addView(categorySwitch)
+            val itemSwitches = items.map { item ->
+                val switch = SwitchCompat(this).apply {
+                    text = getString(
+                        R.string.patch_import_component_toggle,
+                        item.name,
+                        gigabytes(item.size),
+                    )
+                    isChecked = true
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                    setPadding(
+                        (28 * resources.displayMetrics.density).toInt(), 0, 0, 0,
+                    )
+                    setOnCheckedChangeListener { _, _ ->
+                        if (!syncingComponents) {
+                            syncingComponents = true
+                            categorySwitch.isChecked =
+                                itemSwitchesAllChecked(category)
+                            syncingComponents = false
+                            moveChoice = null
+                            syncPatchSwitch()
+                            updatePeak()
+                        }
+                    }
+                }
+                componentSwitches[item.name] = switch
+                componentCategories[item.name] = category
+                contentsGroup.addView(switch)
+                switch
+            }
+            categorySwitch.setOnCheckedChangeListener { _, checked ->
+                if (!syncingComponents) {
+                    syncingComponents = true
+                    itemSwitches.forEach { it.isChecked = checked }
+                    syncingComponents = false
+                    moveChoice = null
+                    syncPatchSwitch()
+                    updatePeak()
+                }
+            }
+        }
+    }
+
+    private fun itemSwitchesAllChecked(category: PatchContentCategory): Boolean =
+        componentSwitches.entries
+            .filter { componentCategories[it.key] == category }
+            .all { it.value.isChecked }
+
+    /** The master PATCH switch mirrors "at least one component ticked". */
+    private fun syncPatchSwitch() {
+        if (componentSwitches.isEmpty()) return
+        syncingComponents = true
+        installPatchSwitch.isChecked = componentSwitches.values.any { it.isChecked }
+        syncingComponents = false
+    }
+
+    private fun categoryLabel(category: PatchContentCategory): String = getString(
+        when (category) {
+            PatchContentCategory.CLUB_PLAYER -> R.string.patch_category_club_player
+            PatchContentCategory.KIT -> R.string.patch_category_kit
+            PatchContentCategory.FACE -> R.string.patch_category_face
+            PatchContentCategory.STADIUM -> R.string.patch_category_stadium
+            PatchContentCategory.HUD -> R.string.patch_category_hud
+            PatchContentCategory.INTRO -> R.string.patch_category_intro
+            PatchContentCategory.MENU -> R.string.patch_category_menu
+            PatchContentCategory.LOADING -> R.string.patch_category_loading
+            PatchContentCategory.MUSIC -> R.string.patch_category_music
+            PatchContentCategory.BALL_BOOTS -> R.string.patch_category_ball_boots
+            PatchContentCategory.TURF_ADBOARD -> R.string.patch_category_turf_adboard
+            PatchContentCategory.LOGO -> R.string.patch_category_logo
+            PatchContentCategory.DATABASE -> R.string.patch_category_database
+            PatchContentCategory.LANGUAGE -> R.string.patch_category_language
+            PatchContentCategory.OTHER -> R.string.patch_category_other
+        },
+    )
 
     // ---- peak space --------------------------------------------------------
 
@@ -770,6 +933,10 @@ class PatchImportActivity : LocalizedActivity() {
             updatePeak()
             return
         }
+        if (moveChoice == null) {
+            askCopyOrMove(scan, spec, selection)
+            return
+        }
         try {
             PatchInstallService.clearResult()
             installRequestedAt = System.currentTimeMillis()
@@ -792,6 +959,56 @@ class PatchImportActivity : LocalizedActivity() {
         installFile.visibility = View.GONE
         showStep(Step.INSTALL)
         bindToService()
+    }
+
+    /**
+     * Copy or move, with the consequence stated plainly. Move deletes the
+     * source archive only after the install is verified and committed —
+     * never on failure or cancel — and frees its size afterwards; it does
+     * not lower the peak space, because both copies exist until then
+     * (loose files on one filesystem are linked instead of copied, which
+     * is the one case that is also faster). Move is not offered for a
+     * folder/multi-part source, nor when components were left unticked,
+     * because those components live only inside the archive.
+     */
+    private fun askCopyOrMove(
+        scan: PatchPlan,
+        spec: PatchSourceSpec,
+        selection: InstallSelection,
+    ) {
+        val partial = selection.isPartialComponents(scan)
+        val eligible = spec.moveEligible(scanParts) && !partial
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.patch_import_copy_move_title)
+            .setMessage(
+                when {
+                    partial -> getString(R.string.patch_import_move_partial)
+                    !spec.moveEligible(scanParts) ->
+                        getString(R.string.patch_import_move_unavailable)
+                    else -> getString(
+                        R.string.patch_import_copy_move_body,
+                        spec.displayName,
+                        gigabytes(scan.sourcePartsBytes),
+                    )
+                },
+            )
+            .setNegativeButton(R.string.cancel, null)
+        if (eligible) {
+            builder.setNeutralButton(R.string.patch_import_copy) { _, _ ->
+                moveChoice = false
+                beginInstall()
+            }
+            builder.setPositiveButton(R.string.patch_import_move) { _, _ ->
+                moveChoice = true
+                beginInstall()
+            }
+        } else {
+            builder.setPositiveButton(R.string.patch_import_copy) { _, _ ->
+                moveChoice = false
+                beginInstall()
+            }
+        }
+        builder.show()
     }
 
     private fun confirmCancelInstall() {
@@ -1370,7 +1587,15 @@ class PatchImportActivity : LocalizedActivity() {
 
     private fun showInstallResult(result: InstallResult) {
         when (result) {
-            is InstallResult.Success -> showResult(ResultKind.SUCCESS)
+            is InstallResult.Success -> showResult(
+                ResultKind.SUCCESS,
+                when {
+                    result.sourceMoved -> getString(R.string.patch_import_source_moved)
+                    result.sourceDeleteFailed ->
+                        getString(R.string.patch_import_source_kept)
+                    else -> null
+                },
+            )
             is InstallResult.Cancelled -> {
                 if (result.restored) {
                     showResult(ResultKind.CANCELLED, result.detail)
@@ -1496,7 +1721,10 @@ class PatchImportActivity : LocalizedActivity() {
             else -> getString(body)
         }
         findViewById<TextView>(R.id.result_detail).text = when (kind) {
-            ResultKind.SUCCESS -> getString(R.string.patch_import_result_note)
+            ResultKind.SUCCESS -> listOfNotNull(
+                getString(R.string.patch_import_result_note),
+                detail?.takeIf { it.isNotBlank() },
+            ).joinToString("\n\n")
             ResultKind.INTERRUPTED -> listOfNotNull(
                 detail?.takeIf { it.isNotBlank() },
                 getString(R.string.patch_import_interrupted_hint),
@@ -1578,6 +1806,12 @@ class PatchImportActivity : LocalizedActivity() {
         patch = installPatchSwitch.isChecked,
         editedData = installEditSwitch.isChecked,
         system = installSystemSwitch.isChecked,
+        cpkNames = if (componentSwitches.isEmpty()) {
+            null
+        } else {
+            componentSwitches.filterValues { it.isChecked }.keys.toSet()
+        },
+        moveSource = moveChoice == true,
     )
 
     private fun policyLabel(): String = getString(
