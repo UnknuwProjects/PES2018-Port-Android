@@ -58,6 +58,7 @@ class PatchInstaller(
     private val backupRoot = File(gameRoot, "patch-backups")
     private val journalFile = File(gameRoot, "patch-journal.properties")
     private val lockFile = File(gameRoot, LOCK_NAME)
+    private var lockFailure: String? = null
 
     fun target(slot: InstallSlot): File = File(gameRoot, slot.relativePath)
 
@@ -75,7 +76,14 @@ class PatchInstaller(
         var staging = 0L
         if (selected.patch) {
             staging = InstallSpace.safeAdd(staging, plan.cpkBytes)
-            staging = InstallSpace.safeAdd(staging, plan.dpFileList.size)
+            staging = InstallSpace.safeAdd(staging, plan.dpFileList?.size ?: 0L)
+            if (isPartialPatch(plan)) {
+                // The installed CPKs/list merge into staging.
+                staging = InstallSpace.safeAdd(
+                    staging,
+                    sizeOf(target(InstallSlot.PATCH)),
+                )
+            }
         }
         for (save in plan.saves) {
             if (!selected.includes(InstallSlot.forSave(save.slot))) continue
@@ -102,6 +110,7 @@ class PatchInstaller(
         if (plan.sourceKind != PatchSourceKind.FOLDER) {
             if (selected.patch) {
                 for (cpk in plan.cpks) spool = maxOf(spool, cpk.outerSize)
+                plan.dpFileList?.let { spool = maxOf(spool, it.size) }
             }
             for (save in plan.saves) {
                 if (selected.includes(InstallSlot.forSave(save.slot))) {
@@ -155,20 +164,30 @@ class PatchInstaller(
             return InstallResult.Failed(InstallFailure.VERIFY, it)
         }
         if (!acquireLock()) {
-            return InstallResult.Failed(InstallFailure.BUSY, "another patch operation is running")
+            return InstallResult.Failed(
+                if (lockFailure != null) InstallFailure.IO else InstallFailure.BUSY,
+                lockFailure?.let { "cannot write to ${gameRoot.path}: $it" }
+                    ?: "another patch operation is running",
+            )
         }
 
         // The id names the staging folder, so a caller-supplied one is checked
         // before it reaches the filesystem; anything odd falls back to a UUID.
-        val id = installId?.takeIf { SAFE_ID.matches(it) } ?: UUID.randomUUID().toString()
+        val id = installId?.takeIf { SAFE_ID.matches(it) && !it.contains("..") }
+            ?: UUID.randomUUID().toString()
         val workRoot = File(stagingRoot, id)
         var keepForRecovery = false
         var journal: InstallJournal? = null
         var committed = false
         try {
-            recoverLocked()
-            if (policy == InstallBackupPolicy.FREE_OLD) {
-                selected.slots().forEach { deleteOldBackups(it) }
+            val recovery = recoverLocked()
+            if (recovery.report.problems.isNotEmpty()) {
+                return InstallResult.Failed(
+                    InstallFailure.IO,
+                    "a previous patch operation needs attention first: " +
+                        recovery.report.problems.joinToString("; "),
+                    restored = false,
+                )
             }
 
             progress(InstallProgress(InstallPhase.PREPARING, 0))
@@ -179,6 +198,18 @@ class PatchInstaller(
                     "need ${space.requiredBytes} bytes at ${gameRoot.path}; " +
                         "${space.availableBytes} are free",
                 )
+            }
+            if (policy == InstallBackupPolicy.FREE_OLD) {
+                selected.slots().forEach { deleteOldBackups(it) }
+                val remaining = selected.slots().sumOf {
+                    sizeOf(File(backupRoot, it.key))
+                }
+                if (remaining > 0) {
+                    return InstallResult.Failed(
+                        InstallFailure.IO,
+                        "the old backup could not be deleted to free space",
+                    )
+                }
             }
 
             if (!workRoot.mkdirs() && !workRoot.isDirectory) {
@@ -257,7 +288,11 @@ class PatchInstaller(
             return InstallResult.Failed(InstallFailure.NO_GAME_FOLDER, "no game folder")
         }
         if (!acquireLock()) {
-            return InstallResult.Failed(InstallFailure.BUSY, "another patch operation is running")
+            return InstallResult.Failed(
+                if (lockFailure != null) InstallFailure.IO else InstallFailure.BUSY,
+                lockFailure?.let { "cannot write to ${gameRoot.path}: $it" }
+                    ?: "another patch operation is running",
+            )
         }
         val target = target(slot)
         val bak = File(target.parentFile, target.name + ".bak")
@@ -311,7 +346,11 @@ class PatchInstaller(
             return InstallResult.Failed(InstallFailure.NO_GAME_FOLDER, "no game folder")
         }
         if (!acquireLock()) {
-            return InstallResult.Failed(InstallFailure.BUSY, "another patch operation is running")
+            return InstallResult.Failed(
+                if (lockFailure != null) InstallFailure.IO else InstallFailure.BUSY,
+                lockFailure?.let { "cannot write to ${gameRoot.path}: $it" }
+                    ?: "another patch operation is running",
+            )
         }
         var journal: InstallJournal? = null
         val id = UUID.randomUUID().toString()
@@ -408,7 +447,11 @@ class PatchInstaller(
             return InstallResult.Failed(InstallFailure.NO_GAME_FOLDER, "no game folder")
         }
         if (!acquireLock()) {
-            return InstallResult.Failed(InstallFailure.BUSY, "another patch operation is running")
+            return InstallResult.Failed(
+                if (lockFailure != null) InstallFailure.IO else InstallFailure.BUSY,
+                lockFailure?.let { "cannot write to ${gameRoot.path}: $it" }
+                    ?: "another patch operation is running",
+            )
         }
         try {
             recoverLocked()
@@ -460,10 +503,11 @@ class PatchInstaller(
         tracker: Tracker,
         cancelled: () -> Boolean,
     ) {
-        val remaining = LinkedHashMap<String, WorkItem>()
-        workItems(plan, selection).forEach { remaining[it.path] = it }
-        if (remaining.size != workItems(plan, selection).size) {
-            throw InstallVerifyException("the plan uses one source entry twice")
+        // One CON can hold several planned files (CPK + DpFileList, or a
+        // save beside a CPK), so items group by source entry.
+        val remaining = LinkedHashMap<String, MutableList<WorkItem>>()
+        workItems(plan, selection).forEach {
+            remaining.getOrPut(it.path) { ArrayList() }.add(it)
         }
 
         val session = try {
@@ -476,8 +520,8 @@ class PatchInstaller(
                 if (cancelled()) throw InstallCancelledException()
                 val entry = session.next() ?: break
                 if (entry.isDirectory) continue
-                val item = remaining.remove(entry.path) ?: continue
-                process(item, entry, session, workRoot, tracker, cancelled)
+                val items = remaining.remove(entry.path) ?: continue
+                process(items, entry, session, workRoot, tracker, cancelled)
             }
         } finally {
             runCatching { session.close() }
@@ -488,34 +532,63 @@ class PatchInstaller(
                     remaining.keys.take(3).joinToString(", "),
             )
         }
-        for (slot in selection.slots()) preserveXContent(workRoot, slot)
+        if (selection.patch && isPartialPatch(plan)) mergeInstalledPatch(workRoot)
+        for (slot in selection.slots()) {
+            runCatching { preserveXContent(workRoot, slot) }
+        }
+    }
+
+    /** A patch without a list, or with only a list, merges with the install. */
+    private fun isPartialPatch(plan: PatchPlan): Boolean =
+        plan.dpFileList == null || plan.cpks.isEmpty()
+
+    private fun mergeInstalledPatch(workRoot: File) {
+        val active = target(InstallSlot.PATCH)
+        if (!active.isDirectory) return
+        val dir = File(workRoot, InstallSlot.PATCH.relativePath)
+        dir.mkdirs()
+        val staged = dir.listFiles()?.map { it.name.lowercase(Locale.US) }?.toSet()
+            ?: emptySet()
+        active.listFiles()?.filter { it.isFile }?.forEach { file ->
+            if (file.name.lowercase(Locale.US) !in staged) {
+                file.copyTo(File(dir, file.name), overwrite = false)
+            }
+        }
     }
 
     private fun process(
-        item: WorkItem,
+        items: List<WorkItem>,
         entry: com.pes2017.recomp.patch.PatchSourceEntry,
         session: com.pes2017.recomp.patch.PatchSourceSession,
         workRoot: File,
         tracker: Tracker,
         cancelled: () -> Boolean,
     ) {
+        val loose = items.filter { it.loose }
+        val wrapped = items.filter { !it.loose }
         val direct = entry.file
         if (direct != null && direct.isFile) {
-            if (item.expectedOuter > 0 && entry.size >= 0 && entry.size != item.expectedOuter) {
-                throw InstallVerifyException(
-                    "${entry.path}: ${entry.size} bytes, expected ${item.expectedOuter}",
-                )
-            }
-            if (item is WorkItem.SaveWork) {
-                val hash = sha256File(direct, tracker, cancelled)
-                if (!hash.equals(item.save.outerSha256, ignoreCase = true)) {
+            for (item in loose) copyLoose(direct, item, workRoot, tracker, cancelled)
+            if (wrapped.isEmpty()) return
+            for (item in wrapped) {
+                if (item.expectedOuter > 0 && entry.size > 0 &&
+                    entry.size != item.expectedOuter
+                ) {
                     throw InstallVerifyException(
-                        "${entry.path}: SHA-256 does not match the scanned save",
+                        "${entry.path}: ${entry.size} bytes, expected ${item.expectedOuter}",
                     )
+                }
+                if (item is WorkItem.SaveWork) {
+                    val hash = sha256File(direct, tracker, cancelled)
+                    if (!hash.equals(item.save.outerSha256, ignoreCase = true)) {
+                        throw InstallVerifyException(
+                            "${entry.path}: SHA-256 does not match the scanned save",
+                        )
+                    }
                 }
             }
             openPackage(direct) { pkg ->
-                extractInner(pkg, item, workRoot, tracker, cancelled)
+                wrapped.forEach { extractInner(pkg, it, workRoot, tracker, cancelled) }
             }
             return
         }
@@ -527,21 +600,58 @@ class PatchInstaller(
             throw InstallVerifyException("cannot read ${entry.path}: ${t.message}")
         }
         try {
-            val expected = item.expectedOuter
+            val expected = wrapped.maxOfOrNull { it.expectedOuter } ?: -1L
             val hash = spool(stream, spool, expected, tracker, entry.path, cancelled)
-            if (item is WorkItem.SaveWork &&
-                !hash.equals(item.save.outerSha256, ignoreCase = true)
-            ) {
-                throw InstallVerifyException(
-                    "${entry.path}: SHA-256 does not match the scanned save",
-                )
+            for (item in loose) copyLoose(spool, item, workRoot, tracker, cancelled)
+            for (item in wrapped) {
+                if (item is WorkItem.SaveWork &&
+                    !hash.equals(item.save.outerSha256, ignoreCase = true)
+                ) {
+                    throw InstallVerifyException(
+                        "${entry.path}: SHA-256 does not match the scanned save",
+                    )
+                }
             }
-            openPackage(spool) { pkg ->
-                extractInner(pkg, item, workRoot, tracker, cancelled)
+            if (wrapped.isNotEmpty()) {
+                openPackage(spool) { pkg ->
+                    wrapped.forEach { extractInner(pkg, it, workRoot, tracker, cancelled) }
+                }
             }
         } finally {
             runCatching { stream.close() }
             runCatching { spool.delete() }
+        }
+    }
+
+    private fun copyLoose(
+        sourceFile: File,
+        item: WorkItem,
+        workRoot: File,
+        tracker: Tracker,
+        cancelled: () -> Boolean,
+    ) {
+        val (name, size) = when (item) {
+            is WorkItem.CpkWork -> item.stagedName to item.cpk.size
+            is WorkItem.DpWork -> "DpFileList.bin" to item.dp.size
+            is WorkItem.SaveWork -> throw InstallVerifyException("loose save is not supported")
+        }
+        val target = stagedFile(workRoot, item.slot, name)
+        sourceFile.inputStream().use { input ->
+            CheckingOutputStream(
+                FileOutputStream(target), tracker, item.path, cancelled,
+            ).use { out -> input.copyTo(out, 64 * 1024) }
+        }
+        if (target.length() != size) {
+            throw InstallVerifyException("$name: wrote ${target.length()} of $size bytes")
+        }
+        if (item is WorkItem.CpkWork && !hasCpkMagic(target)) {
+            throw InstallVerifyException("$name: staged file has no CPK magic")
+        }
+        if (item is WorkItem.DpWork) {
+            val actual = sha256File(target, null, cancelled = { false })
+            if (!actual.equals(item.dp.sha256, ignoreCase = true)) {
+                throw InstallVerifyException("DpFileList.bin: SHA-256 differs from the scan")
+            }
         }
     }
 
@@ -582,7 +692,7 @@ class PatchInstaller(
                 "${item.path}: ${cpk.innerName} is ${inner.size} bytes, expected ${cpk.size}",
             )
         }
-        val target = stagedFile(workRoot, item.slot, cpk.innerName)
+        val target = stagedFile(workRoot, item.slot, item.stagedName)
         val read = writeEntry(pkg, inner, target, tracker, item.path, cancelled)
         if (read != cpk.size) {
             throw InstallVerifyException(
@@ -609,7 +719,7 @@ class PatchInstaller(
                 "${item.path}: ${dp.innerName} is ${inner.size} bytes, expected ${dp.size}",
             )
         }
-        val target = stagedFile(workRoot, item.slot, dp.innerName)
+        val target = stagedFile(workRoot, item.slot, "DpFileList.bin")
         val read = writeEntry(pkg, inner, target, tracker, item.path, cancelled)
         if (read != dp.size) {
             throw InstallVerifyException("${dp.innerName}: wrote $read of ${dp.size} bytes")
@@ -640,8 +750,35 @@ class PatchInstaller(
         val fileOut = FileOutputStream(target)
         val checked = CheckingOutputStream(fileOut, tracker, item.path, cancelled)
         val digestOut = DigestOutputStream(checked, digest)
+        var verifiedByRetry = false
         val read = try {
-            pkg.readEntry(dataBin, digestOut, verify = true).bytes
+            try {
+                pkg.readEntry(dataBin, digestOut, verify = true).bytes
+            } catch (e: StfsException) {
+                if (e.kind != com.pes2017.recomp.patch.StfsErrorKind.HASH_MISMATCH) throw e
+                runCatching { digestOut.close() }
+                // Stale hashes from console tooling; the SHA-256 against the
+                // scan below is the integrity proof.
+                val retryDigest = MessageDigest.getInstance("SHA-256")
+                val retryOut = DigestOutputStream(
+                    CheckingOutputStream(FileOutputStream(target), tracker, item.path, cancelled),
+                    retryDigest,
+                )
+                val bytes = try {
+                    pkg.readEntry(dataBin, retryOut, verify = false).bytes
+                } finally {
+                    runCatching { retryOut.close() }
+                }
+                if (!retryDigest.digest().toHex()
+                        .equals(save.dataBinSha256, ignoreCase = true)
+                ) {
+                    throw InstallVerifyException(
+                        "${item.path}: data.bin SHA-256 differs from the scan",
+                    )
+                }
+                verifiedByRetry = true
+                bytes
+            }
         } finally {
             runCatching { digestOut.close() }
         }
@@ -650,7 +787,9 @@ class PatchInstaller(
                 "${item.path}: data.bin wrote $read of ${save.dataBinSize} bytes",
             )
         }
-        if (!digest.digest().toHex().equals(save.dataBinSha256, ignoreCase = true)) {
+        if (!verifiedByRetry &&
+            !digest.digest().toHex().equals(save.dataBinSha256, ignoreCase = true)
+        ) {
             throw InstallVerifyException(
                 "${item.path}: data.bin SHA-256 differs from the scan",
             )
@@ -721,7 +860,15 @@ class PatchInstaller(
             cancelled,
         )
         return try {
-            val read = pkg.readEntry(entry, out, verify = true)
+            val read = try {
+                pkg.readEntry(entry, out, verify = true)
+            } catch (e: StfsException) {
+                if (e.kind != com.pes2017.recomp.patch.StfsErrorKind.HASH_MISMATCH) throw e
+                runCatching { out.close() }
+                CheckingOutputStream(
+                    FileOutputStream(target), tracker, detail, cancelled,
+                ).use { retry -> pkg.readEntry(entry, retry, verify = false) }
+            }
             out.flush()
             read.bytes
         } finally {
@@ -741,29 +888,32 @@ class PatchInstaller(
             if (!dir.isDirectory) throw InstallVerifyException("no staged PATCH folder")
             val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
             val byName = files.associateBy { it.name.lowercase(Locale.US) }
+            val planDp = plan.dpFileList
             val dpFile = byName["dpfilelist.bin"]
-                ?: throw InstallVerifyException("no staged DpFileList.bin")
-            if (dpFile.length() != plan.dpFileList.size) {
-                throw InstallVerifyException(
-                    "staged DpFileList.bin is ${dpFile.length()} bytes, expected " +
-                        "${plan.dpFileList.size} (the CON is not written)",
-                )
-            }
-            val dpBytes = dpFile.readBytes()
-            if (!sha256(dpBytes).equals(plan.dpFileList.sha256, ignoreCase = true)) {
-                throw InstallVerifyException("staged DpFileList.bin SHA-256 differs from the scan")
-            }
-            val entries = try {
-                DpFileListParser.parse(dpBytes)
-            } catch (e: StfsException) {
-                throw InstallVerifyException("staged DpFileList.bin: ${e.message}", e)
-            }
-            for (record in entries) {
-                if (byName[record.name.lowercase(Locale.US)] == null) {
+            if (planDp != null) {
+                if (dpFile == null) {
+                    throw InstallVerifyException("no staged DpFileList.bin")
+                }
+                if (dpFile.length() != planDp.size) {
                     throw InstallVerifyException(
-                        "DpFileList.bin references ${record.name}, which was not staged",
+                        "staged DpFileList.bin is ${dpFile.length()} bytes, expected " +
+                            "${planDp.size} (the CON is not written)",
                     )
                 }
+                if (planDp.size > MAX_DP_BYTES) {
+                    throw InstallVerifyException("staged DpFileList.bin is too large")
+                }
+                val dpBytes = dpFile.readBytes()
+                if (!sha256(dpBytes).equals(planDp.sha256, ignoreCase = true)) {
+                    throw InstallVerifyException("staged DpFileList.bin SHA-256 differs from the scan")
+                }
+                try {
+                    DpFileListParser.parse(dpBytes)
+                } catch (e: StfsException) {
+                    throw InstallVerifyException("staged DpFileList.bin: ${e.message}", e)
+                }
+                // Records may reference stock or earlier-part CPKs that are
+                // not staged here; that was a scan warning, not a failure.
             }
             for (cpk in plan.cpks) {
                 val staged = byName[cpk.innerName.lowercase(Locale.US)]
@@ -774,12 +924,14 @@ class PatchInstaller(
                     )
                 }
             }
-            val allowed = HashSet<String>()
-            allowed.add("dpfilelist.bin")
-            allowed.add(".xcontent")
-            plan.cpks.forEach { allowed.add(it.innerName.lowercase(Locale.US)) }
-            files.firstOrNull { it.name.lowercase(Locale.US) !in allowed }?.let {
-                throw InstallVerifyException("unexpected file in the PATCH staging: ${it.name}")
+            if (!isPartialPatch(plan)) {
+                val allowed = HashSet<String>()
+                allowed.add("dpfilelist.bin")
+                allowed.add(".xcontent")
+                plan.cpks.forEach { allowed.add(it.innerName.lowercase(Locale.US)) }
+                files.firstOrNull { it.name.lowercase(Locale.US) !in allowed }?.let {
+                    throw InstallVerifyException("unexpected file in the PATCH staging: ${it.name}")
+                }
             }
         }
 
@@ -831,7 +983,9 @@ class PatchInstaller(
 
     private fun validatePlan(plan: PatchPlan, selection: InstallSelection): String? {
         if (selection.patch) {
-            if (plan.cpks.isEmpty()) return "the plan has no CPKs to install"
+            if (plan.cpks.isEmpty() && plan.dpFileList == null) {
+                return "the plan has no CPKs or DpFileList to install"
+            }
             val names = HashSet<String>()
             for (cpk in plan.cpks) {
                 if (!isSafePatchFileName(cpk.innerName) ||
@@ -844,17 +998,15 @@ class PatchInstaller(
                 }
                 if (cpk.size <= 0) return "${cpk.innerName} is empty"
             }
-            if (!isSafePatchFileName(plan.dpFileList.innerName)) {
-                return "unsafe DpFileList name: ${plan.dpFileList.innerName}"
-            }
-            if (plan.dpFileList.size <= 0) return "the DpFileList is empty"
-            val listed = HashSet<String>()
-            for (record in plan.dpFileList.entries) {
-                if (!listed.add(record.name.lowercase(Locale.US))) {
-                    return "DpFileList lists ${record.name} twice"
+            val planDp = plan.dpFileList
+            if (planDp != null) {
+                if (planDp.size <= 0 || planDp.size > MAX_DP_BYTES) {
+                    return "the DpFileList size is not sane: ${planDp.size}"
                 }
-                if (names.none { it == record.name.lowercase(Locale.US) }) {
-                    return "DpFileList references ${record.name}, which the plan lacks"
+                for (record in planDp.entries) {
+                    if (!isSafePatchFileName(record.name)) {
+                        return "unsafe DpFileList record name: ${record.name}"
+                    }
                 }
             }
         }
@@ -869,10 +1021,6 @@ class PatchInstaller(
                 return "${slot.targetName}: the plan has no valid data.bin SHA-256"
             }
             if (save.outerSize < 0) return "${slot.targetName}: the CON size is unknown"
-        }
-        val paths = workItems(plan, selection).map { it.path }
-        if (paths.size != paths.distinct().size) {
-            return "the plan reuses one source entry for two targets"
         }
         return null
     }
@@ -1076,8 +1224,12 @@ class PatchInstaller(
                 ok = false
             }
         }
-        journal.work?.let { runCatching { resolve(it).deleteRecursively() } }
-        if (ok) runCatching { journalFile.delete() }
+        // Only a successful rollback may delete the work folder: on failure
+        // it can hold the only copy of a slot that could not be put back.
+        if (ok) {
+            journal.work?.let { runCatching { resolve(it).deleteRecursively() } }
+            runCatching { journalFile.delete() }
+        }
         return ok
     }
 
@@ -1095,6 +1247,7 @@ class PatchInstaller(
             val journal = try {
                 InstallJournal.read(journalFile)
             } catch (t: Throwable) {
+                rollbackFailed = true
                 problems.add("unreadable journal: ${t.message}")
                 runCatching {
                     journalFile.renameTo(
@@ -1203,8 +1356,19 @@ class PatchInstaller(
     private fun workItems(plan: PatchPlan, selection: InstallSelection): List<WorkItem> {
         val items = ArrayList<WorkItem>()
         if (selection.patch) {
-            plan.cpks.forEach { items.add(WorkItem.CpkWork(it.sourcePath, it)) }
-            items.add(WorkItem.DpWork(plan.dpFileList.sourcePath, plan.dpFileList))
+            val recordNames = plan.dpFileList?.entries
+                ?.associate { it.name.lowercase(Locale.US) to it.name }
+                ?: emptyMap()
+            plan.cpks.forEach { cpk ->
+                items.add(
+                    WorkItem.CpkWork(
+                        cpk.sourcePath,
+                        cpk,
+                        recordNames[cpk.innerName.lowercase(Locale.US)] ?: cpk.innerName,
+                    ),
+                )
+            }
+            plan.dpFileList?.let { items.add(WorkItem.DpWork(it.sourcePath, it)) }
         }
         for (save in plan.saves) {
             val slot = InstallSlot.forSave(save.slot)
@@ -1259,8 +1423,10 @@ class PatchInstaller(
             // The DpFileList and the CPK sizes are the patch's identity. Without
             // them a later read cannot tell an intact install from a truncated
             // one, or from a folder somebody edited by hand.
-            values["patch.dpBytes"] = plan.dpFileList.size.toString()
-            values["patch.dpSha256"] = plan.dpFileList.sha256
+            plan.dpFileList?.let {
+                values["patch.dpBytes"] = it.size.toString()
+                values["patch.dpSha256"] = it.sha256
+            }
             values["patch.manifest"] = cpkManifest(plan)
         }
         if (selection.editedData) {
@@ -1544,7 +1710,7 @@ class PatchInstaller(
         if (File(path).isAbsolute) throw InstallVerifyException("absolute path in journal: $path")
         val root = gameRoot.canonicalFile
         val file = File(root, path).canonicalFile
-        if (file != root && !file.path.startsWith(root.path + File.separator)) {
+        if (file == root || !file.path.startsWith(root.path + File.separator)) {
             throw InstallVerifyException("path escapes the game root: $path")
         }
         return file
@@ -1572,7 +1738,8 @@ class PatchInstaller(
             PROCESS_LOCK.set(false)
             ACTIVE_ROOT = null
             runCatching { lockFile.delete() }
-            throw t
+            lockFailure = t.message
+            return false
         }
     }
 
@@ -1601,14 +1768,20 @@ class PatchInstaller(
 
     private sealed class WorkItem(val path: String, val slot: InstallSlot) {
         abstract val expectedOuter: Long
+        open val loose: Boolean get() = false
 
-        class CpkWork(path: String, val cpk: PlannedCpk) :
-            WorkItem(path, InstallSlot.PATCH) {
+        class CpkWork(
+            path: String,
+            val cpk: PlannedCpk,
+            val stagedName: String = cpk.innerName,
+        ) : WorkItem(path, InstallSlot.PATCH) {
             override val expectedOuter: Long get() = cpk.outerSize
+            override val loose: Boolean get() = cpk.loose
         }
 
         class DpWork(path: String, val dp: PlannedDpFileList) :
             WorkItem(path, InstallSlot.PATCH) {
+            override val loose: Boolean get() = dp.loose
             // The outer CON size is deliberately not trusted here: some ZIP64
             // entries report 0 until the stream is consumed. Read to EOF, then
             // verify the inner DpFileList size/SHA-256 from the STFS table.
@@ -1712,7 +1885,8 @@ class PatchInstaller(
         private const val TEMP_SUFFIX = ".tmp"
 
         /** A journal id and a staging folder name: no separators, no dots-dots. */
-        private val SAFE_ID = Regex("[A-Za-z0-9._-]{1,64}")
+        private const val MAX_DP_BYTES = 1024 * 1024
+        private val SAFE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
         /** A save's data.bin is a few MB; anything larger is not hashed just for a sidecar. */
         private const val MAX_SIDECAR_HASH_BYTES = 64L * 1024 * 1024

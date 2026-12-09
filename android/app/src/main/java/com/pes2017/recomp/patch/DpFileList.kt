@@ -48,15 +48,12 @@ object DpFileListParser {
                     StfsErrorKind.MALFORMED,
                 )
             }
-            if (unknown0 != UNKNOWN0 || unknown1 != UNKNOWN1) {
-                throw StfsException(
-                    "DpFileList record ${entries.size} has fields " +
-                        "$unknown0/$unknown1, expected $UNKNOWN0/$UNKNOWN1",
-                    StfsErrorKind.MALFORMED,
-                )
-            }
+            // unknown0/unknown1 are 100/101 in every list seen; a generator
+            // writing other constants still produces a readable list.
             val nameBytes = bytes.copyOfRange(offset + 16, offset + RECORD_SIZE)
-            val name = String(nameBytes, Charsets.ISO_8859_1).substringBefore('\u0000')
+            val rawName = String(nameBytes, Charsets.ISO_8859_1)
+                .substringBefore('\u0000')
+            val name = rawName.trim().substringAfterLast('/').substringAfterLast('\\')
             if (name.isEmpty()) {
                 throw StfsException(
                     "DpFileList record ${entries.size} has an empty name",

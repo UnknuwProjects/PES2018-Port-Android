@@ -85,6 +85,8 @@ internal class InstallJournal(
     }
 
     companion object {
+        private val WORK_PATH = Regex("patch-staging/[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
         fun read(file: File): InstallJournal {
             val props = Properties()
             file.inputStream().use { props.load(it) }
@@ -102,6 +104,13 @@ internal class InstallJournal(
             )
             val created = props.getProperty("created")?.toLongOrNull() ?: 0L
             val count = props.getProperty("slot.count")?.toIntOrNull() ?: 0
+            if (count !in 0..InstallSlot.values().size) {
+                throw IllegalArgumentException("journal slot count $count is not sane")
+            }
+            val work = props.getProperty("work")
+            if (work != null && !WORK_PATH.matches(work)) {
+                throw IllegalArgumentException("journal work path is not staging: $work")
+            }
             val slots = ArrayList<JournalSlot>(count)
             for (index in 0 until count) {
                 val prefix = "slot.$index."
@@ -113,6 +122,31 @@ internal class InstallJournal(
                 if (target != slot.relativePath) {
                     throw IllegalArgumentException("journal routes ${slot.key} to $target")
                 }
+                if (slots.any { it.slot == slot }) {
+                    throw IllegalArgumentException("journal lists ${slot.key} twice")
+                }
+                val staged = props.getProperty(prefix + "staged")
+                val backup = props.getProperty(prefix + "backup")
+                val previousBackup = props.getProperty(prefix + "previousBackup")
+                val previousBackupTemp = props.getProperty(prefix + "previousBackupTemp")
+                fun checkPath(label: String, value: String?, prefixes: List<String>) {
+                    if (value == null) return
+                    val clean = value.replace('\\', '/')
+                    if (clean.split('/').any { it == ".." || it == "." } ||
+                        prefixes.none { clean.startsWith(it) }
+                    ) {
+                        throw IllegalArgumentException(
+                            "journal $label path is outside its area: $value",
+                        )
+                    }
+                }
+                checkPath("staged", staged, listOf("patch-staging/", "patch-backups/"))
+                checkPath(
+                    "backup", backup,
+                    listOf("patch-backups/${slot.key}/", "patch-staging/"),
+                )
+                checkPath("previousBackup", previousBackup, listOf("patch-backups/"))
+                checkPath("previousBackupTemp", previousBackupTemp, listOf("patch-staging/"))
                 slots.add(
                     JournalSlot(
                         slot = slot,
@@ -121,10 +155,10 @@ internal class InstallJournal(
                         ),
                         hadActive = props.getProperty(prefix + "hadActive")?.toBoolean() ?: false,
                         target = target,
-                        staged = props.getProperty(prefix + "staged"),
-                        backup = props.getProperty(prefix + "backup"),
-                        previousBackup = props.getProperty(prefix + "previousBackup"),
-                        previousBackupTemp = props.getProperty(prefix + "previousBackupTemp"),
+                        staged = staged,
+                        backup = backup,
+                        previousBackup = previousBackup,
+                        previousBackupTemp = previousBackupTemp,
                     ),
                 )
             }
@@ -134,7 +168,7 @@ internal class InstallJournal(
                 phase = phase,
                 slots = slots,
                 createdAt = created,
-                work = props.getProperty("work"),
+                work = work,
             )
         }
     }

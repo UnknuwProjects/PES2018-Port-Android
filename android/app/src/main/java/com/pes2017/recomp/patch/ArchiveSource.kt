@@ -60,6 +60,14 @@ class ArchiveSource private constructor(
         ownedDirs.forEach { runCatching { it.deleteRecursively() } }
     }
 
+    private class Frame(
+        val source: PatchSource,
+        val session: PatchSourceSession,
+        val prefix: String,
+        val depth: Int,
+        val tempDir: File,
+    )
+
     private sealed interface Input {
         class Paths(val paths: List<String>) : Input
         class Descriptor(val uri: Uri) : Input
@@ -108,7 +116,116 @@ class ArchiveSource private constructor(
             }
         }
 
+        private val frames = ArrayDeque<Frame>()
+        private var currentFrame: Frame? = null
+
         override fun next(): PatchSourceEntry? {
+            if (closed) return null
+            while (true) {
+                val frame = frames.lastOrNull()
+                if (frame != null) {
+                    val entry = frame.session.next()
+                    if (entry == null) {
+                        frames.removeLast()
+                        runCatching { frame.session.close() }
+                        runCatching { frame.source.close() }
+                        runCatching { frame.tempDir.deleteRecursively() }
+                        currentFrame = frames.lastOrNull()
+                        continue
+                    }
+                    currentFrame = frame
+                    if (!entry.isDirectory && frame.depth < MAX_NESTED_DEPTH &&
+                        isArchiveName(entry.path)
+                    ) {
+                        pushNested(entry, frame.depth + 1, frame.session)
+                        continue
+                    }
+                    return entry.copy(path = frame.prefix + "/" + entry.path)
+                }
+                val entry = nextRaw() ?: return null
+                currentFrame = null
+                if (!entry.isDirectory && isArchiveName(entry.path)) {
+                    pushNested(entry, 1, null)
+                    continue
+                }
+                return entry
+            }
+        }
+
+        private fun isArchiveName(path: String): Boolean {
+            val lower = path.substringAfterLast('/').lowercase(Locale.US)
+            return lower.endsWith(".zip") || lower.endsWith(".rar") ||
+                lower.endsWith(".7z") || lower.endsWith(".tar") ||
+                lower.endsWith(".tgz")
+        }
+
+        private fun pushNested(
+            entry: PatchSourceEntry,
+            depth: Int,
+            parentSession: PatchSourceSession?,
+        ) {
+            val base = context?.cacheDir
+                ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+            val dir = File(base, "import-nested-${System.nanoTime()}")
+            if (!dir.mkdirs() && !dir.isDirectory) {
+                throw PatchSourceException(
+                    "cannot create nested archive scratch at ${dir.path}",
+                    PatchSourceFailure.IO,
+                )
+            }
+            try {
+                if (entry.size > 0 && dir.usableSpace in 1 until entry.size) {
+                    throw PatchSourceException(
+                        "not enough space to unpack nested ${entry.path}",
+                        PatchSourceFailure.IO,
+                    )
+                }
+                val name = entry.path.substringAfterLast('/')
+                    .ifBlank { "nested.zip" }
+                val temp = File(dir, name)
+                val input = parentSession?.open() ?: openRaw()
+                input.use { stream ->
+                    BufferedOutputStream(FileOutputStream(temp)).use { out ->
+                        stream.copyTo(out, 64 * 1024)
+                    }
+                }
+                val nested = Factory.fromFile(context, temp, name, password)
+                val prefix = if (currentFrame != null) {
+                    currentFrame!!.prefix + "/" + entry.path
+                } else {
+                    entry.path
+                }
+                frames.addLast(
+                    Frame(nested, nested.openSession(), prefix, depth, dir),
+                )
+            } catch (t: Throwable) {
+                runCatching { dir.deleteRecursively() }
+                if (t is PatchSourceException) throw t
+                throw PatchSourceException(
+                    "cannot unpack nested ${entry.path}: ${t.message}",
+                    PatchSourceFailure.IO,
+                    t,
+                )
+            }
+        }
+
+        override fun open(): InputStream {
+            val frame = currentFrame
+            return if (frame != null) frame.session.open() else openRaw()
+        }
+
+        override fun close() {
+            while (frames.isNotEmpty()) {
+                val frame = frames.removeLast()
+                runCatching { frame.session.close() }
+                runCatching { frame.source.close() }
+                runCatching { frame.tempDir.deleteRecursively() }
+            }
+            currentFrame = null
+            closeRaw()
+        }
+
+        private fun nextRaw(): PatchSourceEntry? {
             if (closed) return null
             stream?.invalidate()
             stream = null
@@ -124,7 +241,10 @@ class ArchiveSource private constructor(
                 val path = try {
                     normalizePatchPath(rawPath)
                 } catch (e: PatchSourceException) {
-                    throw e
+                    // One junk entry with a .. segment must not poison the
+                    // whole archive; it is simply never extracted.
+                    runCatching { Archive.readDataSkip(archive) }
+                    continue
                 }
                 if (path.isEmpty()) {
                     runCatching { Archive.readDataSkip(archive) }
@@ -160,7 +280,7 @@ class ArchiveSource private constructor(
             }
         }
 
-        override fun open(): InputStream {
+        private fun openRaw(): InputStream {
             if (closed) throw PatchSourceException("session is closed", PatchSourceFailure.IO)
             if (!currentOpen) throw PatchSourceException(
                 "open() called before next()",
@@ -185,7 +305,7 @@ class ArchiveSource private constructor(
             currentOpen = false
         }
 
-        override fun close() {
+        private fun closeRaw() {
             if (closed) return
             closed = true
             stream?.invalidate()
@@ -259,6 +379,7 @@ class ArchiveSource private constructor(
 
     private companion object {
         const val READ_BLOCK = 1L shl 20
+        const val MAX_NESTED_DEPTH = 2
         const val READ_BUFFER = 64 * 1024
 
         fun archiveFailure(action: String, error: Throwable): PatchSourceException {
@@ -267,6 +388,17 @@ class ArchiveSource private constructor(
             val password = lower.contains("passphrase") ||
                 lower.contains("password") ||
                 lower.contains("encrypt")
+            if (lower.contains("solid archive support unavailable") ||
+                lower.contains("rar encryption support unavailable")
+            ) {
+                return PatchSourceException(
+                    "$action: this is a solid or encrypted RAR4 archive, which " +
+                        "the bundled reader cannot open; re-pack it as ZIP, 7z " +
+                        "or RAR5, or extract it to a folder first",
+                    PatchSourceFailure.UNSUPPORTED_ARCHIVE,
+                    error,
+                )
+            }
             return PatchSourceException(
                 if (password) {
                     "$action: $message (the archive is encrypted; supply its password)"
@@ -320,10 +452,11 @@ class ArchiveSource private constructor(
                 }
             }
             val names = files.map { it.name }
-            val chosen = choosePartGroup(names) ?: throw PatchSourceException(
-                "not an archive: $label",
-                PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-            )
+            val chosen = choosePartGroup(names)
+                ?: if (files.size == 1) names else throw PatchSourceException(
+                    "not an archive: $label",
+                    PatchSourceFailure.UNSUPPORTED_ARCHIVE,
+                )
             val byName = files.groupBy { it.name }
             val ordered = chosen.map { name ->
                 val matches = byName[name].orEmpty()
@@ -353,7 +486,7 @@ class ArchiveSource private constructor(
             uri: Uri,
             displayName: String?,
             password: String?,
-        ): PatchSource {
+        ): ArchiveSource {
             val name = displayName?.takeIf { it.isNotBlank() }
                 ?: queryDisplayName(context, uri)
                 ?: uri.lastPathSegment
@@ -362,20 +495,18 @@ class ArchiveSource private constructor(
             if (real != null && real.canRead()) {
                 return fromFile(context, real, name, password)
             }
-            if (looksLikePart(name)) {
+            if (looksLikePart(name) && !isFirstVolume(name)) {
                 throw PatchSourceException(
                     "$name is one part of a multi-part archive; choose the folder " +
                         "that contains every part, not a single part",
                     PatchSourceFailure.MISSING_PART,
                 )
             }
+            // A lone part1/.001 is often the complete archive; libarchive
+            // decides, and only a real missing volume fails.
+            // Extensionless or renamed archives still open: libarchive
+            // sniffs the content, the extension only names the kind.
             val kind = archiveKind(name)
-            if (kind == PatchSourceKind.UNKNOWN) {
-                throw PatchSourceException(
-                    "not an archive: $name",
-                    PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-                )
-            }
             val originalSize = querySize(context, uri)
             val pfd = try {
                 context.contentResolver.openFileDescriptor(uri, "r")
@@ -433,7 +564,7 @@ class ArchiveSource private constructor(
             uris: List<Uri>,
             displayName: String,
             password: String?,
-        ): PatchSource {
+        ): ArchiveSource {
             if (uris.isEmpty()) {
                 throw PatchSourceException("no archive files", PatchSourceFailure.MISSING_PART)
             }
@@ -454,7 +585,7 @@ class ArchiveSource private constructor(
             documents: List<DocumentFile>,
             label: String,
             password: String?,
-        ): PatchSource {
+        ): ArchiveSource {
             val incoming = documents.mapIndexedNotNull { index, document ->
                 val name = document.name ?: return@mapIndexedNotNull null
                 IncomingPart(
@@ -557,6 +688,15 @@ class ArchiveSource private constructor(
 
 // ---- part discovery and SAF helpers ------------------------------------
 
+private fun isFirstVolume(name: String): Boolean {
+    val lower = name.lowercase(Locale.US)
+    PART_RAR.matchEntire(lower)?.let { return it.groupValues[2].toIntOrNull() == 1 }
+    NUMBERED_VOLUME.matchEntire(lower)?.let {
+        return it.groupValues[2].toIntOrNull() == 1
+    }
+    return false
+}
+
 private fun looksLikePart(name: String): Boolean {
     val lower = name.lowercase(Locale.US)
     return PART_RAR.containsMatchIn(lower) ||
@@ -567,7 +707,7 @@ private fun looksLikePart(name: String): Boolean {
 }
 
 private fun archiveKind(name: String): PatchSourceKind {
-    val lower = name.lowercase(Locale.US)
+    val lower = name.trim().trimEnd('.').lowercase(Locale.US)
     return when {
         lower.endsWith(".zip") -> PatchSourceKind.ZIP
         lower.endsWith(".rar") || lower.endsWith(".r00") -> PatchSourceKind.RAR
@@ -585,27 +725,44 @@ private fun gatherParts(selected: File): List<File> {
     val lower = name.lowercase(Locale.US)
     val directory = selected.parentFile ?: return listOf(selected)
 
-    if (lower.matches(Regex(""".*\.7z\.\d{3}$"""))) {
-        throw PatchSourceException(
-            "$name is a multi-volume 7z; this importer accepts a single .7z archive. " +
-                "Join the parts first or extract the patch to a folder.",
-            PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-        )
-    }
-    if (lower.matches(Regex(""".*\.\d{3}$""")) && !lower.endsWith(".7z")) {
-        throw PatchSourceException(
-            "$name looks like a numbered volume; select the folder with all parts " +
-                "or a complete archive",
-            PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-        )
+    val numbered = NUMBERED_VOLUME.matchEntire(lower)
+    if (numbered != null) {
+        // .001/.7z.001/.zip.001 sets: hand every volume to libarchive in
+        // order instead of refusing the common file-host layout.
+        val base = numbered.groupValues[1]
+        val siblings = directory.listFiles().orEmpty()
+            .filter {
+                it.isFile && NUMBERED_VOLUME.matchEntire(it.name.lowercase(Locale.US))
+                    ?.groupValues?.get(1) == base
+            }
+            .sortedBy {
+                NUMBERED_VOLUME.matchEntire(it.name.lowercase(Locale.US))
+                    ?.groupValues?.get(2)?.toIntOrNull() ?: Int.MAX_VALUE
+            }
+        if (siblings.size <= 1) return listOf(selected)
+        val numbers = siblings.map {
+            NUMBERED_VOLUME.matchEntire(it.name.lowercase(Locale.US))
+                ?.groupValues?.get(2)?.toIntOrNull() ?: -1
+        }
+        numbers.forEachIndexed { index, number ->
+            if (number != index + 1) {
+                throw PatchSourceException(
+                    "numbered archive is missing volume ${index + 1}",
+                    PatchSourceFailure.MISSING_PART,
+                )
+            }
+        }
+        return siblings
     }
 
     val part = PART_RAR.matchEntire(lower)
     if (part != null) {
-        val prefix = part.groupValues[1] + ".part"
+        val base = part.groupValues[1]
         val siblings = directory.listFiles().orEmpty()
-            .filter { it.isFile && it.name.lowercase(Locale.US).startsWith(prefix) &&
-                PART_RAR.matches(it.name.lowercase(Locale.US)) }
+            .filter {
+                it.isFile && PART_RAR.matchEntire(it.name.lowercase(Locale.US))
+                    ?.groupValues?.get(1) == base
+            }
             .sortedBy { partNumber(it.name) }
         if (siblings.isEmpty()) return listOf(selected)
         requireContiguous(siblings, start = 1)
@@ -628,7 +785,9 @@ private fun gatherParts(selected: File): List<File> {
         // The old RAR naming starts at .r00 and has its first volume in .rar.
         // Selecting any .rNN part should still open the whole set.
         val baseName = name.substringBeforeLast('.') + ".rar"
-        val baseFile = File(directory, baseName)
+        val baseFile = directory.listFiles().orEmpty().firstOrNull {
+            it.isFile && it.name.equals(baseName, ignoreCase = true)
+        } ?: File(directory, baseName)
         if (!baseFile.isFile) {
             throw PatchSourceException(
                 "$name is part of an old-style multi-part RAR, but $baseName is " +
@@ -649,17 +808,25 @@ private fun gatherParts(selected: File): List<File> {
 
     if (lower.endsWith(".zip")) {
         val base = lower.dropLast(4)
-        val split = directory.listFiles().orEmpty().any {
-            it.isFile && it.name.lowercase(Locale.US).matches(
-                Regex("^" + Regex.escape(base) + "\\.z\\d\\d$"),
-            )
-        }
-        if (split) {
-            throw PatchSourceException(
-                "$name has split ZIP volumes; this importer accepts a single ZIP/ZIP64",
-                PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-            )
-        }
+        val split = directory.listFiles().orEmpty()
+            .filter {
+                it.isFile && it.name.lowercase(Locale.US).matches(
+                    Regex("^" + Regex.escape(base) + "\\.z\\d\\d$"),
+                )
+            }
+            .sortedBy { it.name.lowercase(Locale.US).takeLast(2).toIntOrNull() ?: 0 }
+        if (split.isNotEmpty()) return split + selected
+    }
+    if (lower.matches(Regex(""".*\.z\d\d$"""))) {
+        val base = lower.dropLast(4)
+        val zip = directory.listFiles().orEmpty().firstOrNull {
+            it.isFile && it.name.lowercase(Locale.US) == "$base.zip"
+        } ?: throw PatchSourceException(
+            "$name is a split ZIP volume without its .zip; choose the folder " +
+                "containing every part",
+            PatchSourceFailure.MISSING_PART,
+        )
+        return gatherParts(zip)
     }
     return listOf(selected)
 }
@@ -699,12 +866,26 @@ internal fun choosePartGroup(names: List<String>): List<String>? {
     if (names.isEmpty()) return null
     val lower = names.map { it.lowercase(Locale.US) }
 
-    if (lower.any { it.matches(Regex(""".*\.7z\.\d{3}$""")) }) {
-        throw PatchSourceException(
-            "multi-volume 7z (.001) is not supported; use a single .7z or extract " +
-                "the patch to a folder",
-            PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-        )
+    val numberedGroups = HashMap<String, MutableList<Pair<String, Int>>>()
+    names.forEach { name ->
+        val match = NUMBERED_VOLUME.matchEntire(name.lowercase(Locale.US))
+        if (match != null) {
+            numberedGroups.getOrPut(match.groupValues[1]) { ArrayList() }
+                .add(name to match.groupValues[2].toInt())
+        }
+    }
+    if (numberedGroups.size == 1) {
+        val group = numberedGroups.values.first()
+            .distinctBy { it.second }.sortedBy { it.second }
+        group.forEachIndexed { index, pair ->
+            if (pair.second != index + 1) {
+                throw PatchSourceException(
+                    "numbered archive is missing volume ${index + 1}",
+                    PatchSourceFailure.MISSING_PART,
+                )
+            }
+        }
+        return group.map { it.first }
     }
 
     val partGroups = HashMap<String, MutableList<Pair<String, Int>>>()
@@ -723,7 +904,8 @@ internal fun choosePartGroup(names: List<String>): List<String>? {
                 PatchSourceFailure.UNSUPPORTED_ARCHIVE,
             )
         }
-        val group = partGroups.values.first().sortedBy { it.second }
+        val group = partGroups.values.first()
+            .distinctBy { it.second }.sortedBy { it.second }
         if (group.first().second != 1) {
             throw PatchSourceException(
                 "multi-part RAR is missing part 1",
@@ -799,22 +981,20 @@ internal fun choosePartGroup(names: List<String>): List<String>? {
             )
         }
         val base = zips[0].lowercase(Locale.US).dropLast(4)
-        if (names.any { it.lowercase(Locale.US).matches(Regex("^" + Regex.escape(base) + "\\.z\\d\\d$")) }) {
-            throw PatchSourceException(
-                "split ZIP volumes are not supported; use a single ZIP/ZIP64",
-                PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-            )
-        }
-        return zips
+        val split = names.filter {
+            it.lowercase(Locale.US).matches(Regex("^" + Regex.escape(base) + "\\.z\\d\\d$"))
+        }.sortedBy { it.lowercase(Locale.US).takeLast(2).toIntOrNull() ?: 0 }
+        return split + zips
     }
 
-    if (lower.any { it.matches(Regex(""".*\.\d{3}$""")) && !it.endsWith(".7z") }) {
-        throw PatchSourceException(
-            "numbered archive volumes are not supported; select the folder with all " +
-                "parts or a complete archive",
-            PatchSourceFailure.UNSUPPORTED_ARCHIVE,
-        )
+    // tar family and anything else libarchive can sniff, when it is the
+    // only candidate in the folder.
+    val sniffable = names.filter {
+        val l = it.trim().trimEnd('.').lowercase(Locale.US)
+        l.endsWith(".tar") || l.endsWith(".tgz") || l.endsWith(".tar.gz") ||
+            l.endsWith(".tar.xz") || l.endsWith(".tar.bz2") || l.endsWith(".cab")
     }
+    if (sniffable.size == 1) return sniffable
     return null
 }
 
@@ -1010,8 +1190,9 @@ private fun safeName(name: String): String {
 private fun gb(bytes: Long): String =
     String.format(Locale.US, "%.2f GB", bytes / 1_000_000_000.0)
 
-private val PART_RAR = Regex("""^(.*)\.part(\d+)\.rar$""", RegexOption.IGNORE_CASE)
+private val PART_RAR = Regex("""^(.*?)[._-]part(\d+)(?:of\d+)?\.rar$""", RegexOption.IGNORE_CASE)
 private val RAR_OLD = Regex(""".*\.r\d\d$""", RegexOption.IGNORE_CASE)
 private val SPLIT_ZIP = Regex(""".*\.z\d\d$""", RegexOption.IGNORE_CASE)
+private val NUMBERED_VOLUME = Regex("""^(.*)\.(\d{3})$""", RegexOption.IGNORE_CASE)
 private val COUNTER = java.util.concurrent.atomic.AtomicInteger(0)
 private const val COPY_BUFFER = 1 shl 20

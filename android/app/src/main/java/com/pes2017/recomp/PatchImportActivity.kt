@@ -564,7 +564,7 @@ class PatchImportActivity : LocalizedActivity() {
             } catch (e: PatchScanException) {
                 runOnUiThread {
                     if (token != scanToken || isFinishing) return@runOnUiThread
-                    if (e.failure == PatchScanFailure.PASSWORD && spec.password == null) {
+                    if (e.failure == PatchScanFailure.PASSWORD) {
                         askPassword(spec.displayName, allowNoPassword = false) { password ->
                             if (password == null) {
                                 // Cancelling the password must not leave the

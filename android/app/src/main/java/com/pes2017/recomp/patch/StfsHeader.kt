@@ -34,6 +34,8 @@ data class StfsHeader(
     val fileTableBlock: Int,
     val allocatedBlocks: Long,
     val entries: List<StfsEntry>,
+    /** Non-fatal header problems (stale hashes from console tooling). */
+    val warnings: List<String> = emptyList(),
 ) {
     /** Full path of [entry], following parent indexes. */
     fun pathOf(entry: StfsEntry): String {
@@ -49,7 +51,7 @@ data class StfsHeader(
             }
             parts.add(current.name)
             current = if (current.parent >= 0) {
-                entries.getOrNull(current.parent) ?: throw StfsException(
+                entries.firstOrNull { it.index == current.parent } ?: throw StfsException(
                     "bad parent index ${current.parent} on ${current.name}",
                     StfsErrorKind.MALFORMED,
                 )
@@ -73,7 +75,7 @@ internal object StfsHeaderParser {
     private const val HEADER_READ = 0x1000
     private const val ENTRY_SIZE = 0x40
     private const val MAX_NAME = 0x28
-    private const val MAX_FILE_TABLE_BLOCKS = 16
+    private const val MAX_FILE_TABLE_BLOCKS = 64
 
     fun parse(reader: StfsReader): StfsHeader {
         val head = reader.read(0, HEADER_READ)
@@ -86,15 +88,9 @@ internal object StfsHeaderParser {
         }
 
         val headerSize = be32(head, 0x340).toInt()
-        val layout = StfsLayout.forHeader(headerSize)
-        val expectedHeaderBlocks = (layout.headerSize + STFS_BLOCK_SIZE - 1) / STFS_BLOCK_SIZE
-        if (expectedHeaderBlocks != layout.headerBlocks) {
-            throw StfsException(
-                "STFS header 0x${headerSize.toString(16)} needs " +
-                    "$expectedHeaderBlocks header blocks, layout says ${layout.headerBlocks}",
-                StfsErrorKind.MALFORMED,
-            )
-        }
+        val separation = head[0x37B].toInt() and 0xFF
+        val layout = StfsLayout.forHeader(headerSize, separation)
+        val warnings = ArrayList<String>()
 
         val contentType = be32(head, 0x344)
         val metadataVersion = be32(head, 0x348)
@@ -102,12 +98,11 @@ internal object StfsHeaderParser {
         val displayName = parseDisplayName(head)
         val volumeDescriptorSize = head[0x379].toInt() and 0xFF
         if (volumeDescriptorSize != 0x24) {
-            throw StfsException(
+            warnings.add(
                 "volume descriptor size 0x${volumeDescriptorSize.toString(16)}, expected 0x24",
-                StfsErrorKind.MALFORMED,
             )
         }
-        val blockSeparation = head[0x37B].toInt() and 0xFF
+        val blockSeparation = separation
         val fileTableBlocks = le16(head, 0x37C)
         val fileTableBlock = le24(head, 0x37E)
         val allocatedBlocks = be32(head, 0x395)
@@ -130,18 +125,23 @@ internal object StfsHeaderParser {
         val storedMaster = reader.read(0x32C, 20)
         val actualMaster = sha1(reader.read(0x344, (firstTable - 0x344).toInt()))
         if (!MessageDigest.isEqual(storedMaster, actualMaster)) {
-            throw StfsException(
-                "header SHA-1 at 0x32C does not cover 0x344..0x" +
-                    firstTable.toString(16) + " (stored ${storedMaster.toHex()}, " +
-                    "actual ${actualMaster.toHex()}); wrong layout or corrupt header",
-                StfsErrorKind.HASH_MISMATCH,
-            )
+            // Console tools edit display names and profile fields without
+            // rehashing, and the package still works on the console. The
+            // file table below is the real structure proof.
+            warnings.add("header SHA-1 is stale (edited without rehashing)")
         }
 
-        if (fileTableBlock.toLong() + fileTableBlocks > allocatedBlocks) {
+        // Tool injects leave the allocated count stale; the bytes present
+        // are the bound that matters.
+        val presentBlocks = ((reader.size - layout.dataBase) / STFS_BLOCK_SIZE)
+            .coerceAtLeast(0)
+        val effectiveAllocated = maxOf(allocatedBlocks, presentBlocks)
+        if (fileTableBlock.toLong() + fileTableBlocks > effectiveAllocated &&
+            reader.size > layout.dataBase
+        ) {
             throw StfsException(
                 "file table blocks $fileTableBlock+$fileTableBlocks exceed " +
-                    "$allocatedBlocks allocated blocks",
+                    "$effectiveAllocated blocks present",
                 StfsErrorKind.MALFORMED,
             )
         }
@@ -151,11 +151,11 @@ internal object StfsHeaderParser {
             reader.read(blockOffset, STFS_BLOCK_SIZE)
                 .copyInto(tableBytes, i * STFS_BLOCK_SIZE)
         }
-        val entries = parseFileTable(tableBytes, allocatedBlocks)
+        val entries = parseFileTable(tableBytes)
         if (entries.isEmpty()) {
             throw StfsException("STFS file table is empty", StfsErrorKind.MALFORMED)
         }
-        validateEntries(entries, allocatedBlocks)
+        validateEntries(entries, effectiveAllocated)
 
         // Prove the table positions by hashing data block 0. This is the same
         // sanity check the Python harness performs before reading anything.
@@ -164,13 +164,10 @@ internal object StfsHeaderParser {
         val block0 = reader.read(dataBlockOffset(reader, layout, 0), STFS_BLOCK_SIZE)
         val actualBlock0 = sha1(block0)
         if (!MessageDigest.isEqual(storedBlock0.copyOfRange(0, 20), actualBlock0)) {
-            throw StfsException(
-                "level-0 table at 0x${l0Offset.toString(16)} does not hash data " +
-                    "block 0 (stored ${storedBlock0.copyOfRange(0, 20).toHex()}, " +
-                    "actual ${actualBlock0.toHex()}); layout 0x" +
-                    headerSize.toString(16) + " does not match this package",
-                StfsErrorKind.HASH_MISMATCH,
-            )
+            // Block 0 can be a freed or replaced block whose table entry was
+            // never updated; the entries actually read are hash-checked (and
+            // tolerated) individually.
+            warnings.add("level-0 table does not hash data block 0 (stale table)")
         }
 
         return StfsHeader(
@@ -185,6 +182,7 @@ internal object StfsHeaderParser {
             fileTableBlock = fileTableBlock,
             allocatedBlocks = allocatedBlocks,
             entries = entries,
+            warnings = warnings,
         )
     }
 
@@ -195,25 +193,35 @@ internal object StfsHeaderParser {
         return text.substringBefore('\u0000').trim()
     }
 
-    private fun parseFileTable(table: ByteArray, allocatedBlocks: Long): List<StfsEntry> {
+    private fun parseFileTable(table: ByteArray): List<StfsEntry> {
         val entries = ArrayList<StfsEntry>()
         var offset = 0
         while (offset + ENTRY_SIZE <= table.size) {
             val raw = table.copyOfRange(offset, offset + ENTRY_SIZE)
-            if (raw[0].toInt() == 0) break
+            val position = offset / ENTRY_SIZE
+            offset += ENTRY_SIZE
+            // A deleted entry is zeroed in place; later entries and the
+            // parent indexes that point at positions stay valid.
+            if (raw.all { it.toInt() == 0 }) continue
             val flags = raw[0x28].toInt() and 0xFF
             val nameLength = flags and 0x3F
             if (nameLength == 0 || nameLength > MAX_NAME) {
                 throw StfsException(
-                    "invalid name length $nameLength at file table entry " +
-                        "${entries.size}",
+                    "invalid name length $nameLength at file table entry $position",
                     StfsErrorKind.MALFORMED,
                 )
             }
             val name = String(raw, 0, nameLength, Charsets.ISO_8859_1)
+            if (name.any { it.code < 0x20 || it.code == 0x7F }) {
+                throw StfsException(
+                    "file table entry $position has a non-printable name; " +
+                        "the table position does not match this package",
+                    StfsErrorKind.MALFORMED,
+                )
+            }
             entries.add(
                 StfsEntry(
-                    index = entries.size,
+                    index = position,
                     name = name,
                     flags = flags,
                     consecutive = (flags and 0x40) != 0,
@@ -224,14 +232,15 @@ internal object StfsHeaderParser {
                     size = be32(raw, 0x34),
                 ),
             )
-            offset += ENTRY_SIZE
         }
         return entries
     }
 
     private fun validateEntries(entries: List<StfsEntry>, allocatedBlocks: Long) {
         entries.forEach { entry ->
-            if (entry.parent < -1 || entry.parent >= entries.size) {
+            if (entry.parent < -1 ||
+                (entry.parent >= 0 && entries.none { it.index == entry.parent })
+            ) {
                 throw StfsException(
                     "bad parent index ${entry.parent} on ${entry.name}",
                     StfsErrorKind.MALFORMED,

@@ -51,7 +51,7 @@ data class InstallSelection(
 
     /** The selection restricted to what this plan actually carries. */
     fun availableIn(plan: PatchPlan): InstallSelection = copy(
-        patch = patch && plan.cpks.isNotEmpty(),
+        patch = patch && (plan.cpks.isNotEmpty() || plan.dpFileList != null),
         editedData = editedData && plan.saves.any { it.slot == SaveSlot.EDIT },
         system = system && plan.saves.any { it.slot == SaveSlot.SYSTEM },
     )
@@ -157,9 +157,11 @@ data class InstallSpace(
     val freeBytes: Long,
     val freedOldBackupBytes: Long = 0L,
 ) {
+    // backupBytes is the active slot renamed aside, not new bytes: those
+    // bytes already exist and are already excluded from free space.
     val requiredBytes: Long = safeAdd(
-        safeAdd(stagingBytes, backupBytes),
-        safeAdd(spoolBytes, marginBytes),
+        safeAdd(stagingBytes, spoolBytes),
+        marginBytes,
     )
     val availableBytes: Long = safeAdd(freeBytes, freedOldBackupBytes)
     val enough: Boolean get() = availableBytes >= requiredBytes

@@ -126,12 +126,12 @@ class PatchInstallerTest {
         val f = fixture()
         val edit = f.plan.saves.first { it.slot == SaveSlot.EDIT }
         assertTrue(f.plan.duplicates.isNotEmpty())
-        assertTrue(edit.sourcePath.contains("/E000", ignoreCase = true))
+        assertTrue(edit.sourcePath.contains("/0000000000000000/"))
         // Change the copy the scanner did not choose. If the installer read
         // it, the save hash would no longer match the plan.
         val other = File(
             f.source,
-            "Content/0000000000000000/4A3007D3/00000001/EDIT00000000",
+            "Content/E00039D75217C032/4A3007D3/00000001/EDIT00000000",
         )
         other.writeBytes(ByteArray(other.length().toInt()))
 

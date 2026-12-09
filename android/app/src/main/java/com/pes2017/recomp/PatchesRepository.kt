@@ -807,7 +807,7 @@ object PatchesRepository {
         BackupPolicy.NONE -> InstallBackupPolicy.NONE
     }
 
-    private const val MAX_DP_FILE_BYTES = 64 * 1024
+    private const val MAX_DP_FILE_BYTES = 1024 * 1024
     private const val INF_PREFIX_BYTES = 384
     private const val MIN_CPK_BYTES = 16L
     private const val DP_FILE_LIST = "DpFileList.bin"

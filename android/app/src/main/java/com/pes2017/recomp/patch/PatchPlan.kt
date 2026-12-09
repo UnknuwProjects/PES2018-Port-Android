@@ -44,6 +44,8 @@ data class PlannedCpk(
     val variant: Int,
     val priority: Int?,
     val listed: Boolean,
+    /** True when the source entry is the CPK itself, not an STFS wrapper. */
+    val loose: Boolean = false,
 )
 
 data class PlannedDpFileList(
@@ -55,6 +57,8 @@ data class PlannedDpFileList(
     val startBlock: Int,
     val consecutive: Boolean,
     val entries: List<DpFileListEntry>,
+    /** True when the source entry is DpFileList.bin itself, not a CON. */
+    val loose: Boolean = false,
 )
 
 /**
@@ -110,7 +114,9 @@ data class PatchPlan(
     val sourceLabel: String,
     val titleId: String,
     val cpks: List<PlannedCpk>,
-    val dpFileList: PlannedDpFileList,
+    /** Null for a save-only or CPK-only patch; the installer then merges
+     * with the installed list instead of replacing it. */
+    val dpFileList: PlannedDpFileList?,
     val saves: List<PlannedSave>,
     val duplicates: List<DuplicateSave>,
     val skipped: List<SkippedItem>,

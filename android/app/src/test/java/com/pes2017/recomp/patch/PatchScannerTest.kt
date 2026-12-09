@@ -78,8 +78,8 @@ class PatchScannerTest {
         assertEquals(0xFF, plan.cpks[0].variant)
         assertEquals(100, plan.cpks[0].priority)
         assertTrue(plan.cpks[0].listed)
-        assertEquals(1, plan.dpFileList.entries.size)
-        assertEquals("test.cpk", plan.dpFileList.entries[0].name)
+        assertEquals(1, plan.dpFileList!!.entries.size)
+        assertEquals("test.cpk", plan.dpFileList!!.entries[0].name)
 
         assertEquals(1, plan.saves.size)
         val save = plan.saves[0]
@@ -92,10 +92,10 @@ class PatchScannerTest {
         assertEquals(401, save.payload.teams)
         assertEquals("Dados Editados", save.dataInfName)
         assertEquals(2, save.copies.size)
-        assertTrue(save.sourcePath.startsWith("content/E000"))
+        assertTrue(save.sourcePath.contains("/0000000000000000/"))
         assertEquals(1, plan.duplicates.size)
-        assertEquals(save.outerSha256, plan.duplicates[0].sha256)
-        assertTrue(plan.duplicates[0].copyPaths.single().contains("/0000000000000000/"))
+        assertEquals(save.dataBinSha256, plan.duplicates[0].sha256)
+        assertTrue(plan.duplicates[0].copyPaths.single().contains("E000"))
 
         assertEquals(4, plan.skipped.size)
         assertEquals(0x300L, plan.cpkBytes)
@@ -135,17 +135,19 @@ class PatchScannerTest {
     }
 
     @Test
-    fun singleCpkWithoutListIsRejected() {
+    fun singleCpkWithoutListIsAccepted() {
         val cpkCon = SyntheticStfs.build(
             temp.newFile("cpk-con"),
             specs = listOf(SyntheticStfs.Spec("test.cpk", SyntheticStfs.cpkPayload(0x300))),
         ).readBytes()
         val zip = zip("$titleRoot/TEST.cpk" to cpkCon)
-        expectFailure(PatchScanFailure.SINGLE_CPK_WITHOUT_LIST, zip)
+        val plan = TestZipSource(zip).use { PatchScanner(temp.newFolder()).scan(it) }
+        assertEquals(1, plan.cpkCount)
+        assertEquals(null, plan.dpFileList)
     }
 
     @Test
-    fun missingListedCpkIsRejected() {
+    fun missingListedCpkIsAWarning() {
         val cpkCon = SyntheticStfs.build(
             temp.newFile("cpk-con"),
             specs = listOf(SyntheticStfs.Spec("listed.cpk", SyntheticStfs.cpkPayload(0x300))),
@@ -160,7 +162,9 @@ class PatchScannerTest {
             "$titleRoot/LISTED.cpk" to cpkCon,
             "$titleRoot/DpFileList.bin" to dpCon,
         )
-        expectFailure(PatchScanFailure.MISSING_LISTED_CPK, zip)
+        val plan = TestZipSource(zip).use { PatchScanner(temp.newFolder()).scan(it) }
+        assertEquals(1, plan.cpkCount)
+        assertTrue(plan.warnings.any { it.contains("missing.cpk") })
     }
 
     @Test
@@ -177,20 +181,22 @@ class PatchScannerTest {
     }
 
     @Test
-    fun looseFilesWithoutAnyPackageAreReportedAsNoPackages() {
+    fun looseCpkWithoutAnyPackageIsAccepted() {
         val zip = zip("Patch CPK/TEST.cpk" to SyntheticStfs.cpkPayload(0x300))
-        expectFailure(PatchScanFailure.NO_PACKAGES, zip)
+        val plan = TestZipSource(zip).use { PatchScanner(temp.newFolder()).scan(it) }
+        assertEquals(1, plan.cpkCount)
+        assertTrue(plan.cpks[0].loose)
     }
 
     @Test
-    fun patchShapedPackageUnderTheTitleTreeWithAnotherTitleIsRejected() {
+    fun patchShapedPackageUnderTheTitleTreeWithAnotherTitleFindsNothing() {
         val cpkCon = SyntheticStfs.build(
             temp.newFile("cpk-con-other-title"),
             titleId = 0x5A3007D3L,
             specs = listOf(SyntheticStfs.Spec("test.cpk", SyntheticStfs.cpkPayload(0x300))),
         ).readBytes()
         val zip = zip("$titleRoot/TEST.cpk" to cpkCon)
-        expectFailure(PatchScanFailure.WRONG_TITLE, zip)
+        expectFailure(PatchScanFailure.NO_DPFILELIST, zip)
     }
 
     @Test

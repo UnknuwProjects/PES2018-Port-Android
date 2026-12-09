@@ -35,35 +35,27 @@ class StfsException(
 ) : IOException(message, cause)
 
 /**
- * The two STFS hash-table layouts used by PES 2018 content.
+ * An STFS hash-table layout.
  *
- * Data block 0 is at 0xC000 in both. Hash tables are inserted between data
- * blocks and are not part of the block numbering, so the file offset of a
- * data block depends on its layout and on how many group boundaries it has
- * crossed.
+ * Data block 0 sits after the header blocks plus the top hash tables. Hash
+ * tables are inserted between data blocks and are not part of the block
+ * numbering, so the file offset of a data block depends on how many group
+ * boundaries it has crossed and on how many copies of each table the package
+ * carries (the volume descriptor's block-separation byte: 1 for the DLC
+ * packages this title produces, 2 for saves, which keep a backup table).
  *
- * [PERSISTENT] (0xAD0E) is used by CPK and DpFileList CONs: one table per
- * group of 0xAA data blocks.
- *
- * [SAVE] (0x971A) is used by EDIT/SYSTEM saves: two tables per group
- * (primary + backup) and two top tables at 0xA000 and 0xB000.
- *
- * The 0x70E4 term below is verified for PERSISTENT against real packages.
- * SAVE uses the same term with every table doubled, matching its doubled
- * level-0 term; the native package reader counts level-1 tables the same
- * way. Reads verify each block against its level-0 SHA-1, so a package
- * whose tables sit elsewhere fails instead of producing wrong output.
+ * The two layouts PES 2018 itself produces are [PERSISTENT] (header 0xAD0E,
+ * one table copy) and [SAVE] (header 0x971A, two copies). Packages rebuilt
+ * by console tools can carry other header sizes, so [forHeader] derives the
+ * layout from the header size and separation byte instead of refusing
+ * anything that is not one of the two stock shapes.
  */
-enum class StfsLayout(
+data class StfsLayout(
     val headerSize: Int,
     val headerBlocks: Int,
     val topTables: Int,
     val duplicateTables: Int,
 ) {
-    PERSISTENT(0xAD0E, 11, 1, 1),
-    SAVE(0x971A, 10, 2, 2),
-    ;
-
     /** First data block (block 0) offset. */
     val dataBase: Long
         get() = (headerBlocks + topTables).toLong() * STFS_BLOCK_SIZE
@@ -117,13 +109,28 @@ enum class StfsLayout(
     }
 
     companion object {
-        fun forHeader(headerSize: Int): StfsLayout =
-            entries.firstOrNull { it.headerSize == headerSize } ?: throw StfsException(
-                "unknown STFS hash layout header 0x${headerSize.toString(16)} " +
-                    "(supported: " + entries.joinToString { "0x${it.headerSize.toString(16)}" } +
-                    "); refusing to guess a table structure",
-                StfsErrorKind.UNKNOWN_LAYOUT,
-            )
+        val PERSISTENT = StfsLayout(0xAD0E, 11, 1, 1)
+        val SAVE = StfsLayout(0x971A, 10, 2, 2)
+
+        /**
+         * Derives the layout for [headerSize] and the volume descriptor's
+         * block-[separation] byte (the table copy count). A separation
+         * outside 1..2 falls back to the stock shape for the header size;
+         * anything else is refused rather than guessed.
+         */
+        fun forHeader(headerSize: Int, separation: Int = 0): StfsLayout {
+            if (headerSize == PERSISTENT.headerSize && separation <= 1) return PERSISTENT
+            if (headerSize == SAVE.headerSize && separation == 2) return SAVE
+            if (separation !in 1..2 || headerSize <= 0x400 || headerSize > 0x100000) {
+                throw StfsException(
+                    "unknown STFS hash layout header 0x${headerSize.toString(16)} " +
+                        "separation $separation; refusing to guess a table structure",
+                    StfsErrorKind.UNKNOWN_LAYOUT,
+                )
+            }
+            val headerBlocks = (headerSize + STFS_BLOCK_SIZE - 1) / STFS_BLOCK_SIZE
+            return StfsLayout(headerSize, headerBlocks, separation, separation)
+        }
     }
 }
 

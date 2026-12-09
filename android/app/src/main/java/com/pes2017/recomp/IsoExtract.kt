@@ -19,7 +19,7 @@ object IsoExtract {
     /** Roughly what the files the game needs come to; the installer checks exactly. */
     const val ESTIMATED_BYTES = 7L * 1024 * 1024 * 1024
 
-    fun isIsoName(name: String): Boolean = name.endsWith(".iso", ignoreCase = true)
+    fun isIsoName(name: String): Boolean = name.trim().endsWith(".iso", ignoreCase = true)
 
     fun isIso(file: File): Boolean = file.isFile && isIsoName(file.name)
 
@@ -29,8 +29,12 @@ object IsoExtract {
      * the shared folder above both stays "Download/PES".
      */
     fun targetFor(iso: File): File {
-        val base = iso.name.removeSuffix(".iso").removeSuffix(".ISO").trim()
-            .ifEmpty { "game" }
+        val trimmed = iso.name.trim()
+        val base = if (trimmed.endsWith(".iso", ignoreCase = true)) {
+            trimmed.dropLast(4).trim()
+        } else {
+            trimmed
+        }.ifEmpty { "game" }
         val parent = iso.absoluteFile.parentFile ?: File(".")
         return File(parent, base)
     }
@@ -49,8 +53,9 @@ object IsoExtract {
         target: File,
     ): Boolean {
         if (!playerChoseDelete || !extractSucceeded || !extractedVerified) return false
-        val isoPath = iso.absolutePath
-        val targetPath = target.absolutePath
+        val isoPath = runCatching { iso.canonicalPath }.getOrDefault(iso.absolutePath)
+        val targetPath = runCatching { target.canonicalPath }
+            .getOrDefault(target.absolutePath)
         if (isoPath == targetPath) return false
         if (isoPath.startsWith(targetPath + File.separator)) return false
         if (targetPath.startsWith(isoPath + File.separator)) return false

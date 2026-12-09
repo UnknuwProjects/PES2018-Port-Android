@@ -41,16 +41,87 @@ class PatchScanner(private val scratchDir: File) {
                     val entry = session.next() ?: break
                     if (entry.isDirectory) continue
                     val insideTitle = inTitleTree(entry.path)
+                    val entryName = entry.path.substringAfterLast('/')
+                    val ext = entryName.substringAfterLast('.', "").lowercase(Locale.US)
+                    if (ext in JUNK_EXTENSIONS) {
+                        skipped.add(SkippedItem(entry.path, entry.size, "not patch content"))
+                        continue
+                    }
 
                     val stream = try {
                         session.open()
                     } catch (e: PatchSourceException) {
-                        throw sourceFailure(e)
+                        if (insideTitle || ext.isEmpty() || ext == "cpk" || ext == "bin") {
+                            throw sourceFailure(e)
+                        }
+                        skipped.add(SkippedItem(entry.path, entry.size, "unreadable: ${e.message}"))
+                        continue
                     }
                     var head: ByteArray
                     try {
-                        head = readUpTo(stream, if (insideTitle) PREFIX_BYTES else OUTSIDE_HEAD)
+                        val looseDp = entryName.equals("DpFileList.bin", ignoreCase = true)
+                        val looseCpk = ext == "cpk"
+                        head = readUpTo(
+                            stream,
+                            if (insideTitle || looseDp || looseCpk) PREFIX_BYTES else OUTSIDE_HEAD,
+                        )
                         if (!isStfsMagic(head)) {
+                            // Loose DLC files: many packs ship the inner CPKs
+                            // and DpFileList.bin without STFS wrappers.
+                            if (looseCpk && head.size >= 4 &&
+                                String(head, 0, 4, Charsets.ISO_8859_1) == "CPK " &&
+                                isSafePatchFileName(entryName.trim())
+                            ) {
+                                titlePackages++
+                                val candidate = CpkCandidate(
+                                    innerName = entryName.trim(),
+                                    sourcePath = entry.path,
+                                    outerSize = entry.size.coerceAtLeast(0),
+                                    size = if (entry.size > 0) entry.size else head.size.toLong(),
+                                    blocks = 0,
+                                    startBlock = 0,
+                                    consecutive = true,
+                                    variant = if (head.size > 4) head[4].toInt() and 0xFF else 0,
+                                    loose = true,
+                                )
+                                addCpk(cpks, candidate, warnings)
+                                continue
+                            }
+                            if (looseDp) {
+                                val bytes = head + readUpTo(stream, MAX_DP_BYTES)
+                                if (bytes.size > MAX_DP_BYTES) {
+                                    throw PatchScanException(
+                                        PatchScanFailure.UNSUPPORTED,
+                                        "${entry.path}: DpFileList.bin is over $MAX_DP_BYTES bytes",
+                                    )
+                                }
+                                val records = try {
+                                    DpFileListParser.parse(bytes)
+                                } catch (e: StfsException) {
+                                    throw PatchScanException(
+                                        PatchScanFailure.CORRUPT,
+                                        "${entry.path}: ${e.message}",
+                                        e,
+                                    )
+                                }
+                                titlePackages++
+                                dpFileList = chooseDp(
+                                    dpFileList,
+                                    DpCandidate(
+                                        sourcePath = entry.path,
+                                        innerName = "DpFileList.bin",
+                                        size = bytes.size.toLong(),
+                                        sha256 = sha256(bytes),
+                                        blocks = 0,
+                                        startBlock = 0,
+                                        consecutive = true,
+                                        entries = records,
+                                        loose = true,
+                                    ),
+                                    warnings,
+                                )
+                                continue
+                            }
                             skipped.add(
                                 SkippedItem(
                                     entry.path,
@@ -107,7 +178,7 @@ class PatchScanner(private val scratchDir: File) {
                                 continue
                             }
                             val title = be32(head, 0x360)
-                            if (title != TITLE_ID) {
+                            if (title != TITLE_ID && title != 0L) {
                                 skipped.add(
                                     SkippedItem(
                                         entry.path,
@@ -124,69 +195,103 @@ class PatchScanner(private val scratchDir: File) {
                             }
                         }
 
+                        // Title updates, profiles and caches ride along in
+                        // patch bundles, sometimes inside the title tree;
+                        // skip them from the head bytes before a full parse
+                        // can abort the scan on their different shape.
+                        if (head.size >= 0x348) {
+                            val ct = be32(head, 0x344)
+                            val foreign = when {
+                                ct == CT_TITLE_UPDATE || hasSegment(entry.path, "000B0000") ->
+                                    "title update"
+                                ct == CT_PROFILE || hasSegment(entry.path, "FFFE07D1") ->
+                                    "Xbox profile container"
+                                ct == CT_CACHE ||
+                                    entryName.equals("ContentCache.pkg", ignoreCase = true) ->
+                                    "content cache"
+                                else -> null
+                            }
+                            if (foreign != null) {
+                                skipped.add(SkippedItem(entry.path, entry.size, foreign))
+                                continue
+                            }
+                        }
+
                         val prefix = try {
                             StfsPrefix.parse(head)
                         } catch (e: StfsException) {
-                            throw stfsFailure(entry.path, e)
-                        }
-
-                        when (val result = classify(prefix, entry)) {
-                            is Classification.Cpk -> {
-                                val key = result.candidate.innerName.lowercase(Locale.US)
-                                if (cpks.put(key, result.candidate) != null) {
-                                    throw PatchScanException(
-                                        PatchScanFailure.DUPLICATE_CPK,
-                                        "the patch contains two CPKs named " +
-                                            result.candidate.innerName,
-                                    )
-                                }
+                            val patchShapedPath = hasSegment(entry.path, "00000002") ||
+                                hasSegment(entry.path, "00000001")
+                            if (patchShapedPath || !insideTitle) {
+                                throw stfsFailure(entry.path, e)
                             }
-
-                            is Classification.DpFileList -> {
-                                if (dpFileList != null) {
-                                    throw PatchScanException(
-                                        PatchScanFailure.DUPLICATE_DPFILELIST,
-                                        "the patch contains more than one DpFileList.bin " +
-                                            "(${dpFileList!!.sourcePath} and ${result.candidate.sourcePath})",
-                                    )
-                                }
-                                dpFileList = result.candidate
-                            }
-
-                            is Classification.Save -> {
-                                val candidate = if (entry.file != null) {
-                                    readSave(
-                                        entry.file,
-                                        entry,
-                                        result.slot,
-                                        outerSha256 = sha256File(entry.file),
-                                    )
-                                } else {
-                                    if (entry.size < 0) {
-                                        throw PatchScanException(
-                                            PatchScanFailure.UNSUPPORTED,
-                                            "${entry.path}: save CON size is unknown; " +
-                                                "cannot decide whether it is safe to copy",
-                                        )
-                                    }
-                                    if (entry.size > MAX_SAVE_CON) {
-                                        throw PatchScanException(
-                                            PatchScanFailure.UNSUPPORTED,
-                                            "${entry.path} is ${entry.size} bytes; " +
-                                                "the scanner reads saves up to " +
-                                                "${MAX_SAVE_CON} bytes. Extract the patch " +
-                                                "to a folder and scan it there.",
-                                        )
-                                    }
-                                    val (temp, hash) = spool(head, stream, temps)
-                                    readSave(temp, entry, result.slot, hash)
-                                }
-                                saves.add(candidate)
-                            }
-
-                            is Classification.Skip -> skipped.add(
-                                SkippedItem(entry.path, entry.size, result.reason),
+                            skipped.add(
+                                SkippedItem(
+                                    entry.path,
+                                    entry.size,
+                                    "unreadable package skipped: ${e.message}",
+                                ),
                             )
+                            warnings.add("${entry.path} skipped: ${e.message}")
+                            continue
+                        }
+                        warnings.addAll(prefix.header.warnings.map { "${entry.path}: $it" })
+
+                        for (result in classify(prefix, entry, warnings)) {
+                            when (result) {
+                                is Classification.Cpk -> addCpk(cpks, result.candidate, warnings)
+
+                                is Classification.DpFileList -> {
+                                    var candidate = result.candidate
+                                    if (candidate.needsFullRead) {
+                                        candidate = readDpFull(
+                                            candidate, entry, head, stream, temps,
+                                        )
+                                    }
+                                    dpFileList = chooseDp(dpFileList, candidate, warnings)
+                                }
+
+                                is Classification.Save -> {
+                                    val candidate = if (entry.file != null) {
+                                        readSave(
+                                            entry.file,
+                                            entry,
+                                            result.slot,
+                                            outerSha256 = sha256File(entry.file),
+                                            warnings = warnings,
+                                        )
+                                    } else {
+                                        if (entry.size > MAX_SAVE_CON) {
+                                            throw PatchScanException(
+                                                PatchScanFailure.UNSUPPORTED,
+                                                "${entry.path} is ${entry.size} bytes; " +
+                                                    "the scanner reads saves up to " +
+                                                    "$MAX_SAVE_CON bytes. Extract the patch " +
+                                                    "to a folder and scan it there.",
+                                            )
+                                        }
+                                        val (temp, hash) = spool(
+                                            head, stream, temps, MAX_SAVE_CON,
+                                        )
+                                        readSave(temp, entry, result.slot, hash, warnings)
+                                    }
+                                    if (candidate != null) {
+                                        saves.add(candidate)
+                                    } else {
+                                        skipped.add(
+                                            SkippedItem(
+                                                entry.path,
+                                                entry.size,
+                                                "save slot cannot be determined",
+                                            ),
+                                        )
+                                    }
+                                }
+
+                                is Classification.Skip -> skipped.add(
+                                    SkippedItem(entry.path, entry.size, result.reason),
+                                )
+                            }
                         }
                     } finally {
                         runCatching { stream.close() }
@@ -201,12 +306,14 @@ class PatchScanner(private val scratchDir: File) {
             temps.forEach { runCatching { it.delete() } }
         }
 
-        if (packages == 0) {
+        if (packages == 0 && cpks.isEmpty() && dpFileList == null) {
             throw PatchScanException(
                 PatchScanFailure.NO_PACKAGES,
                 "no Xbox 360 packages in ${source.label}",
             )
-        } else if (titlePackages == 0) {
+        } else if (titlePackages == 0 && cpks.isEmpty() && dpFileList == null &&
+            saves.isEmpty()
+        ) {
             throw PatchScanException(
                 PatchScanFailure.WRONG_TITLE,
                 "no content under title 4A3007D3 was found in ${source.label}",
@@ -214,36 +321,38 @@ class PatchScanner(private val scratchDir: File) {
         }
 
         val list = dpFileList
-        if (list == null) {
-            if (cpks.size == 1) {
-                throw PatchScanException(
-                    PatchScanFailure.SINGLE_CPK_WITHOUT_LIST,
-                    "the patch contains one CPK but no DpFileList.bin; a single CPK " +
-                        "cannot be ordered against a patch list",
-                )
-            }
+        if (list == null && cpks.isEmpty() && saves.isEmpty()) {
             throw PatchScanException(
                 PatchScanFailure.NO_DPFILELIST,
-                "no DpFileList.bin was found under 4A3007D3",
+                "no DpFileList.bin, CPK or save was found under 4A3007D3",
+            )
+        }
+        if (list == null && cpks.isNotEmpty()) {
+            warnings.add(
+                "no DpFileList.bin in the patch; CPKs merge with the installed " +
+                    "patch and its list is kept",
             )
         }
 
         val priorities = HashMap<String, Int>()
-        list.entries.forEach { record ->
+        list?.entries?.forEach { record ->
             val key = record.name.lowercase(Locale.US)
-            val cpk = cpks[key] ?: throw PatchScanException(
-                PatchScanFailure.MISSING_LISTED_CPK,
-                "DpFileList.bin references ${record.name}, but no CPK with that " +
-                    "inner name was found",
-            )
-            if (priorities.put(key, record.priority) != null) {
-                warnings.add("DpFileList.bin lists ${record.name} more than once")
-            }
-            if (!cpk.innerName.equals(record.name, ignoreCase = true)) {
+            val cpk = cpks[key]
+            if (cpk == null) {
+                // Lists legitimately reference stock game CPKs and CPKs from
+                // an earlier part of a multi-part patch.
+                warnings.add(
+                    "DpFileList.bin references ${record.name}, which is not in " +
+                        "this patch (stock or earlier-part CPK assumed)",
+                )
+            } else if (!cpk.innerName.equals(record.name, ignoreCase = true)) {
                 warnings.add(
                     "DpFileList.bin spells ${record.name}; the CPK inner name is " +
                         cpk.innerName,
                 )
+            }
+            if (priorities.put(key, record.priority) != null) {
+                warnings.add("DpFileList.bin lists ${record.name} more than once")
             }
         }
         val plannedCpks = cpks.values.map { candidate ->
@@ -254,7 +363,7 @@ class PatchScanner(private val scratchDir: File) {
             )
         }.sortedWith(compareBy({ it.priority ?: Int.MAX_VALUE }, { it.innerName }))
 
-        if (plannedCpks.any { !it.listed }) {
+        if (list != null && plannedCpks.any { !it.listed }) {
             warnings.add(
                 "CPK(s) not referenced by DpFileList.bin: " +
                     plannedCpks.filter { !it.listed }
@@ -262,55 +371,66 @@ class PatchScanner(private val scratchDir: File) {
                     " (still extracted; the game may enumerate the folder)",
             )
         }
-        if (list.entries.zipWithNext().any { (a, b) -> a.priority <= b.priority }) {
+        if (list != null &&
+            list.entries.zipWithNext().any { (a, b) -> a.priority <= b.priority }
+        ) {
             warnings.add("DpFileList.bin priorities are not strictly descending")
         }
 
-        val byHash = saves.groupBy { it.outerSha256.lowercase(Locale.US) }
+        val byHash = saves.groupBy { it.dataBinSha256.lowercase(Locale.US) }
         val uniqueSaves = ArrayList<SaveCandidate>()
         val duplicates = ArrayList<DuplicateSave>()
         byHash.forEach { (hash, group) ->
-            if (group.map { it.slot }.distinct().size > 1) {
-                throw PatchScanException(
-                    PatchScanFailure.CONFLICTING_SAVES,
-                    "one save package is named both EDIT00000000 and SYSTEM00000000",
-                )
-            }
             val canonical = group.sortedWith(
                 compareBy(
-                    { it.sourcePath.contains("/0000000000000000/", ignoreCase = true) },
+                    { !it.sourcePath.contains("/0000000000000000/", ignoreCase = true) },
                     { it.sourcePath },
                 ),
             ).first()
+            if (group.map { it.slot }.distinct().size > 1) {
+                warnings.add(
+                    "one save appears as both EDIT and SYSTEM; using " +
+                        "${canonical.slot.targetName} from ${canonical.sourcePath}",
+                )
+            }
             val copies = group.map { it.sourcePath }
             if (copies.size > 1) {
                 duplicates.add(
                     DuplicateSave(
                         slot = canonical.slot,
-                        sha256 = canonical.outerSha256,
+                        sha256 = canonical.dataBinSha256,
                         canonicalPath = canonical.sourcePath,
                         copyPaths = copies.filter { it != canonical.sourcePath },
                     ),
                 )
                 warnings.add(
                     "${canonical.slot.targetName} appears ${copies.size} times with the " +
-                        "same SHA-256; using ${canonical.sourcePath}",
+                        "same data.bin; using ${canonical.sourcePath}",
                 )
             }
             uniqueSaves.add(canonical.copy(copies = copies))
         }
+        val chosenSaves = ArrayList<SaveCandidate>()
         uniqueSaves.groupBy { it.slot }.forEach { (slot, group) ->
             if (group.size > 1) {
-                throw PatchScanException(
-                    PatchScanFailure.CONFLICTING_SAVES,
+                val canonical = group.sortedWith(
+                    compareBy(
+                        { !it.sourcePath.contains("/0000000000000000/", ignoreCase = true) },
+                        { it.sourcePath },
+                    ),
+                ).first()
+                warnings.add(
                     "the patch contains ${group.size} different ${slot.targetName} " +
                         "saves (${group.joinToString(", ") { it.sourcePath }}); " +
-                        "only one can be installed",
+                        "using ${canonical.sourcePath}",
                 )
+                chosenSaves.add(canonical)
+            } else {
+                chosenSaves.add(group.first())
             }
         }
-        val plannedSaves = uniqueSaves.sortedBy { it.slot.ordinal }.map { it.toPlanned() }
-        val plannedDp = list.toPlanned()
+        val plannedSaves = chosenSaves.sortedBy { it.slot.ordinal }.map { it.toPlanned() }
+        val plannedDp = list?.toPlanned()
 
         val cpkBytes = plannedCpks.fold(0L) { total, cpk ->
             PatchPlan.safeAdd(total, cpk.size)
@@ -323,7 +443,7 @@ class PatchScanner(private val scratchDir: File) {
         }
         val rawBytes = PatchPlan.safeAdd(
             cpkBytes,
-            PatchPlan.safeAdd(saveBytes, plannedDp.size),
+            PatchPlan.safeAdd(saveBytes, plannedDp?.size ?: 0),
         )
         val stagingBytes = rawBytes
         val sourceParts = source.sourceBytes.coerceAtLeast(0)
@@ -346,7 +466,7 @@ class PatchScanner(private val scratchDir: File) {
             warnings = warnings,
             cpkBytes = cpkBytes,
             dataBinBytes = dataBinBytes,
-            dpFileListBytes = plannedDp.size,
+            dpFileListBytes = plannedDp?.size ?: 0,
             saveBytes = saveBytes,
             rawBytes = rawBytes,
             stagingBytes = stagingBytes,
@@ -361,156 +481,192 @@ class PatchScanner(private val scratchDir: File) {
     private sealed interface Classification {
         data class Cpk(val candidate: CpkCandidate) : Classification
         data class DpFileList(val candidate: DpCandidate) : Classification
-        data class Save(val slot: SaveSlot) : Classification
+        data class Save(val slot: SaveSlot?) : Classification
         data class Skip(val reason: String) : Classification
     }
 
-    private fun classify(prefix: StfsPrefix, entry: PatchSourceEntry): Classification {
+    /**
+     * Classifies by the inner files, not by layout or content type: a CPK
+     * CON rebuilt by a console tool in save layout, a save in persistent
+     * layout, a CON holding CPK + DpFileList together, and content types
+     * 0/1/2 all occur in real packs.
+     */
+    private fun classify(
+        prefix: StfsPrefix,
+        entry: PatchSourceEntry,
+        warnings: MutableList<String>,
+    ): List<Classification> {
         val header = prefix.header
         val path = entry.path
         val name = path.substringAfterLast('/')
 
         if (header.contentType == CT_TITLE_UPDATE || hasSegment(path, "000B0000")) {
-            return Classification.Skip("title update (content type 0xB0000)")
+            return listOf(Classification.Skip("title update (content type 0xB0000)"))
         }
         if (header.contentType == CT_PROFILE || hasSegment(path, "FFFE07D1")) {
-            return Classification.Skip("Xbox profile container (content type 0x10000)")
+            return listOf(Classification.Skip("Xbox profile container (content type 0x10000)"))
         }
         if (header.contentType == CT_CACHE ||
             name.equals("ContentCache.pkg", ignoreCase = true)
         ) {
-            return Classification.Skip("content cache (content type 0x40000)")
+            return listOf(Classification.Skip("content cache (content type 0x40000)"))
         }
-        if (header.titleId != TITLE_ID) {
-            if (isPatchShaped(prefix)) {
-                throw PatchScanException(
-                    PatchScanFailure.WRONG_TITLE,
-                    "${entry.path}: STFS title ID is 0x" +
-                        header.titleId.toString(16).uppercase(Locale.US) +
-                        ", expected 0x4A3007D3",
-                )
-            }
-            return Classification.Skip(
-                "another title ID (0x${header.titleId.toString(16).uppercase(Locale.US)})",
-            )
-        }
-
-        return when (header.layout) {
-            StfsLayout.PERSISTENT -> classifyPersistent(prefix, entry)
-            StfsLayout.SAVE -> classifySave(prefix, entry, name)
-        }
-    }
-
-    /**
-     * True when the package has the shape of a DLC CPK/list or a save. Such a
-     * package under the 4A3007D3 tree with another title ID is a wrong-title
-     * failure, not something to skip silently.
-     */
-    private fun isPatchShaped(prefix: StfsPrefix): Boolean {
-        if (prefix.header.contentType != CT_DLC) return false
-        val files = prefix.entries.filter { !it.directory }
-        return when (prefix.header.layout) {
-            StfsLayout.PERSISTENT -> files.size == 1 && (
-                files[0].name.equals("DpFileList.bin", ignoreCase = true) ||
-                    files[0].name.lowercase(Locale.US).endsWith(".cpk")
-                )
-
-            StfsLayout.SAVE -> files.any {
-                it.name.equals("data.bin", ignoreCase = true)
-            }
-        }
-    }
-
-    private fun classifyPersistent(
-        prefix: StfsPrefix,
-        entry: PatchSourceEntry,
-    ): Classification {
-        if (prefix.header.contentType != CT_DLC) {
-            return Classification.Skip(
-                "0xAD0E CON with content type 0x" +
-                    prefix.header.contentType.toString(16),
-            )
-        }
-        val files = prefix.entries.filter { !it.directory }
-        if (files.size != 1) {
-            return Classification.Skip(
-                "0xAD0E CON with an unrecognised file table " +
-                    "(${files.size} file entries)",
-            )
-        }
-        val inner = files[0]
-        if (inner.name.equals("DpFileList.bin", ignoreCase = true)) {
-            if (inner.size > STFS_BLOCK_SIZE) {
-                throw PatchScanException(
-                    PatchScanFailure.UNSUPPORTED,
-                    "${entry.path}: DpFileList.bin is ${inner.size} bytes and spans " +
-                        "more than one block; the scanner only reads one block",
-                )
-            }
-            val bytes = try {
-                prefix.readInner(inner, inner.size.toInt())
-            } catch (e: StfsException) {
-                throw stfsFailure(entry.path, e)
-            }
-            val records = try {
-                DpFileListParser.parse(bytes)
-            } catch (e: StfsException) {
-                throw PatchScanException(
-                    PatchScanFailure.CORRUPT,
-                    "${entry.path}: ${e.message}",
-                    e,
-                )
-            }
-            return Classification.DpFileList(
-                DpCandidate(
-                    sourcePath = entry.path,
-                    innerName = inner.name,
-                    size = inner.size,
-                    sha256 = sha256(bytes),
-                    blocks = inner.blocks,
-                    startBlock = inner.start,
-                    consecutive = inner.consecutive,
-                    entries = records,
+        if (header.titleId != TITLE_ID && header.titleId != 0L) {
+            return listOf(
+                Classification.Skip(
+                    "another title ID (0x${header.titleId.toString(16).uppercase(Locale.US)})",
                 ),
             )
         }
-        if (!inner.name.lowercase(Locale.US).endsWith(".cpk")) {
-            return Classification.Skip("0xAD0E CON with an unrecognised file table")
+        if (header.titleId == 0L) {
+            warnings.add("${entry.path}: title ID is zeroed; classified by content")
         }
-        if (!isSafePatchFileName(inner.name)) {
+        if (header.contentType !in ACCEPTED_CONTENT_TYPES) {
+            return listOf(
+                Classification.Skip(
+                    "CON with content type 0x${header.contentType.toString(16)}",
+                ),
+            )
+        }
+
+        val results = ArrayList<Classification>()
+        var sawSave = false
+        for (inner in prefix.entries) {
+            if (inner.directory) continue
+            val innerName = inner.name.trim()
+            when {
+                innerName.equals("DpFileList.bin", ignoreCase = true) ->
+                    results.add(dpCandidate(prefix, entry, inner))
+
+                innerName.lowercase(Locale.US).endsWith(".cpk") ->
+                    cpkCandidate(prefix, entry, inner, warnings)?.let { results.add(it) }
+
+                innerName.equals("data.bin", ignoreCase = true) && inner.size > 0 -> {
+                    if (!sawSave) {
+                        sawSave = true
+                        results.add(Classification.Save(slotForName(name)))
+                    }
+                }
+
+                else -> Unit // readme/inf/png extras ride along
+            }
+        }
+        if (results.isEmpty()) {
+            results.add(
+                Classification.Skip(
+                    "CON with an unrecognised file table " +
+                        "(${prefix.entries.count { !it.directory }} file entries)",
+                ),
+            )
+        }
+        return results
+    }
+
+    private fun slotForName(name: String): SaveSlot? {
+        val cleaned = name.trim().substringBeforeLast('.', name.trim())
+            .uppercase(Locale.US)
+        return when {
+            cleaned.startsWith("EDIT") -> SaveSlot.EDIT
+            cleaned.startsWith("SYSTEM") -> SaveSlot.SYSTEM
+            else -> null
+        }
+    }
+
+    private fun dpCandidate(
+        prefix: StfsPrefix,
+        entry: PatchSourceEntry,
+        inner: StfsEntry,
+    ): Classification {
+        if (inner.size <= 0 || inner.size > MAX_DP_BYTES) {
+            throw PatchScanException(
+                PatchScanFailure.UNSUPPORTED,
+                "${entry.path}: DpFileList.bin is ${inner.size} bytes",
+            )
+        }
+        val bytes = try {
+            prefix.readInner(inner, inner.size.toInt())
+        } catch (e: StfsException) {
+            if (e.kind == StfsErrorKind.TRUNCATED) {
+                // The list's blocks sit past the scanned prefix; the caller
+                // spools the whole CON and reads it there.
+                return Classification.DpFileList(
+                    DpCandidate(
+                        sourcePath = entry.path,
+                        innerName = inner.name,
+                        size = inner.size,
+                        sha256 = "",
+                        blocks = inner.blocks,
+                        startBlock = inner.start,
+                        consecutive = inner.consecutive,
+                        entries = emptyList(),
+                        needsFullRead = true,
+                    ),
+                )
+            }
+            throw stfsFailure(entry.path, e)
+        }
+        val records = try {
+            DpFileListParser.parse(bytes)
+        } catch (e: StfsException) {
+            throw PatchScanException(
+                PatchScanFailure.CORRUPT,
+                "${entry.path}: ${e.message}",
+                e,
+            )
+        }
+        return Classification.DpFileList(
+            DpCandidate(
+                sourcePath = entry.path,
+                innerName = inner.name,
+                size = inner.size,
+                sha256 = sha256(bytes),
+                blocks = inner.blocks,
+                startBlock = inner.start,
+                consecutive = inner.consecutive,
+                entries = records,
+            ),
+        )
+    }
+
+    private fun cpkCandidate(
+        prefix: StfsPrefix,
+        entry: PatchSourceEntry,
+        inner: StfsEntry,
+        warnings: MutableList<String>,
+    ): Classification? {
+        val innerName = inner.name.trim()
+        if (!isSafePatchFileName(innerName)) {
             throw PatchScanException(
                 PatchScanFailure.UNSAFE_NAME,
                 "${entry.path}: inner CPK name is not a plain filename: ${inner.name}",
             )
         }
-        val magic = try {
-            prefix.readInner(inner, 0x40)
-        } catch (e: StfsException) {
-            throw stfsFailure(entry.path, e)
-        }
-        if (magic.size < 0x40 || String(magic, 0, 4, Charsets.ISO_8859_1) != "CPK ") {
-            throw PatchScanException(
-                PatchScanFailure.CORRUPT,
-                "${entry.path}: ${inner.name} does not start with CPK magic",
-            )
-        }
-        val variant = magic[4].toInt() and 0xFF
-        if (variant != 0xFF && variant != 0x00) {
-            throw PatchScanException(
-                PatchScanFailure.CORRUPT,
-                "${entry.path}: ${inner.name} has CPK variant " +
-                    "0x${variant.toString(16)}, expected 0xFF or 0x00",
-            )
-        }
         if (inner.size <= 0) {
-            throw PatchScanException(
-                PatchScanFailure.CORRUPT,
-                "${entry.path}: ${inner.name} is empty",
+            warnings.add("${entry.path}: ${inner.name} is empty; skipped")
+            return null
+        }
+        var variant = -1
+        try {
+            val magic = prefix.readInner(inner, 0x40)
+            if (magic.size >= 4 &&
+                String(magic, 0, 4, Charsets.ISO_8859_1) != "CPK "
+            ) {
+                throw PatchScanException(
+                    PatchScanFailure.CORRUPT,
+                    "${entry.path}: ${inner.name} does not start with CPK magic",
+                )
+            }
+            if (magic.size > 4) variant = magic[4].toInt() and 0xFF
+        } catch (e: StfsException) {
+            if (e.kind != StfsErrorKind.TRUNCATED) throw stfsFailure(entry.path, e)
+            warnings.add(
+                "${entry.path}: ${inner.name} starts past the scanned prefix; " +
+                    "magic is verified at install",
             )
         }
         return Classification.Cpk(
             CpkCandidate(
-                innerName = inner.name,
+                innerName = innerName,
                 sourcePath = entry.path,
                 outerSize = entry.size.coerceAtLeast(0),
                 size = inner.size,
@@ -522,29 +678,99 @@ class PatchScanner(private val scratchDir: File) {
         )
     }
 
-    private fun classifySave(
-        prefix: StfsPrefix,
-        entry: PatchSourceEntry,
-        name: String,
-    ): Classification {
-        if (prefix.header.contentType != CT_DLC) {
-            return Classification.Skip(
-                "0x971A CON with content type 0x" +
-                    prefix.header.contentType.toString(16),
+    /** Identical copies dedupe; differing copies prefer the canonical tree. */
+    private fun addCpk(
+        cpks: MutableMap<String, CpkCandidate>,
+        candidate: CpkCandidate,
+        warnings: MutableList<String>,
+    ) {
+        val key = candidate.innerName.lowercase(Locale.US)
+        val existing = cpks[key]
+        if (existing == null) {
+            cpks[key] = candidate
+            return
+        }
+        if (existing.size == candidate.size) {
+            warnings.add(
+                "${candidate.innerName} appears twice with the same size; " +
+                    "using ${existing.sourcePath}",
             )
+            return
         }
-        val dataBin = prefix.entries.firstOrNull {
-            !it.directory && it.name.equals("data.bin", ignoreCase = true)
-        } ?: return Classification.Skip("save container without data.bin")
-        if (dataBin.size <= 0) {
-            return Classification.Skip("save container with an empty data.bin")
+        val keep = listOf(existing, candidate).sortedWith(
+            compareBy(
+                { !it.sourcePath.contains("/0000000000000000/", ignoreCase = true) },
+                { it.sourcePath },
+            ),
+        ).first()
+        warnings.add(
+            "the patch contains two different ${candidate.innerName} CPKs " +
+                "(${existing.sourcePath}, ${candidate.sourcePath}); using ${keep.sourcePath}",
+        )
+        cpks[key] = keep
+    }
+
+    private fun chooseDp(
+        existing: DpCandidate?,
+        candidate: DpCandidate,
+        warnings: MutableList<String>,
+    ): DpCandidate {
+        if (existing == null) return candidate
+        if (existing.sha256 == candidate.sha256) {
+            warnings.add(
+                "DpFileList.bin appears twice with the same SHA-256; " +
+                    "using ${existing.sourcePath}",
+            )
+            return existing
         }
-        val slot = when (name.uppercase(Locale.US)) {
-            "EDIT00000000" -> SaveSlot.EDIT
-            "SYSTEM00000000" -> SaveSlot.SYSTEM
-            else -> return Classification.Skip("save container with an unknown slot name")
+        val keep = listOf(existing, candidate).sortedWith(
+            compareBy(
+                { !it.sourcePath.contains("/0000000000000000/", ignoreCase = true) },
+                { it.sourcePath },
+            ),
+        ).first()
+        warnings.add(
+            "the patch contains two different DpFileList.bin files " +
+                "(${existing.sourcePath}, ${candidate.sourcePath}); using ${keep.sourcePath}",
+        )
+        return keep
+    }
+
+    /** Reads a DpFileList whose blocks sat past the scanned prefix. */
+    private fun readDpFull(
+        candidate: DpCandidate,
+        entry: PatchSourceEntry,
+        head: ByteArray,
+        stream: InputStream,
+        temps: MutableList<File>,
+    ): DpCandidate {
+        val file = entry.file ?: spool(head, stream, temps, MAX_DP_CON).first
+        try {
+            StfsPackage.open(file).use { pkg ->
+                val inner = pkg.findNamed(candidate.innerName)
+                    ?: throw PatchScanException(
+                        PatchScanFailure.CORRUPT,
+                        "${entry.path}: no ${candidate.innerName} inside the CON",
+                    )
+                val bytes = readEntryTolerant(pkg, inner, candidate.size.toInt())
+                val records = try {
+                    DpFileListParser.parse(bytes)
+                } catch (e: StfsException) {
+                    throw PatchScanException(
+                        PatchScanFailure.CORRUPT,
+                        "${entry.path}: ${e.message}",
+                        e,
+                    )
+                }
+                return candidate.copy(
+                    sha256 = sha256(bytes),
+                    entries = records,
+                    needsFullRead = false,
+                )
+            }
+        } catch (e: StfsException) {
+            throw stfsFailure(entry.path, e)
         }
-        return Classification.Save(slot)
     }
 
     // ---- save reading ----------------------------------------------------
@@ -552,10 +778,11 @@ class PatchScanner(private val scratchDir: File) {
     private fun readSave(
         conFile: File,
         entry: PatchSourceEntry,
-        slot: SaveSlot,
+        slot: SaveSlot?,
         outerSha256: String,
-    ): SaveCandidate {
-        if (entry.size >= 0 && conFile.length() != entry.size) {
+        warnings: MutableList<String>,
+    ): SaveCandidate? {
+        if (entry.size > 0 && entry.file != null && conFile.length() != entry.size) {
             throw PatchScanException(
                 PatchScanFailure.TRUNCATED_CON,
                 "${entry.path}: ${entry.size} bytes in the source, ${conFile.length()} " +
@@ -568,8 +795,17 @@ class PatchScanner(private val scratchDir: File) {
                     PatchScanFailure.CORRUPT,
                     "${entry.path}: no data.bin in the save container",
                 )
-                val sink = Sha256Sink()
-                val read = pkg.readEntry(dataBin, sink, verify = true)
+                var sink = Sha256Sink()
+                val read = try {
+                    pkg.readEntry(dataBin, sink, verify = true)
+                } catch (e: StfsException) {
+                    if (e.kind != StfsErrorKind.HASH_MISMATCH) throw e
+                    // Edited without rehashing; the payload checks below are
+                    // the structure proof that remains.
+                    warnings.add("${entry.path}: save block hashes are stale")
+                    sink = Sha256Sink()
+                    pkg.readEntry(dataBin, sink, verify = false)
+                }
                 if (read.bytes != dataBin.size) {
                     throw PatchScanException(
                         PatchScanFailure.CORRUPT,
@@ -586,16 +822,26 @@ class PatchScanner(private val scratchDir: File) {
                         e,
                     )
                 }
+                val resolvedSlot = slot ?: when (payload.version) {
+                    14 -> SaveSlot.EDIT
+                    16 -> SaveSlot.SYSTEM
+                    else -> return null
+                }
                 val inf = pkg.findNamed("data.inf")
                 val infName = if (inf != null) {
-                    val bytes = pkg.readPrefix(inf, minOf(inf.size, 4096L).toInt())
+                    val bytes = try {
+                        pkg.readPrefix(inf, minOf(inf.size, 4096L).toInt())
+                    } catch (e: StfsException) {
+                        if (e.kind != StfsErrorKind.HASH_MISMATCH) throw e
+                        pkg.readPrefix(inf, minOf(inf.size, 4096L).toInt(), verify = false)
+                    }
                     String(bytes, Charsets.ISO_8859_1).substringBefore('\u0000')
                 } else {
                     null
                 }
                 val pngSize = pkg.findNamed("data.png")?.size
                 return SaveCandidate(
-                    slot = slot,
+                    slot = resolvedSlot,
                     sourcePath = entry.path,
                     outerSize = conFile.length(),
                     outerSha256 = outerSha256,
@@ -616,6 +862,7 @@ class PatchScanner(private val scratchDir: File) {
         head: ByteArray,
         stream: InputStream,
         temps: MutableList<File>,
+        capBytes: Long = MAX_SAVE_CON,
     ): Pair<File, String> {
         if (!scratchDir.isDirectory && !scratchDir.mkdirs()) {
             throw PatchScanException(
@@ -631,8 +878,25 @@ class PatchScanner(private val scratchDir: File) {
                 digest,
             ).use { out ->
                 out.write(head)
-                stream.copyTo(out, COPY_BUFFER)
+                var total = head.size.toLong()
+                val buffer = ByteArray(COPY_BUFFER)
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > capBytes) {
+                        throw PatchScanException(
+                            PatchScanFailure.UNSUPPORTED,
+                            "package is over $capBytes bytes; extract the patch " +
+                                "to a folder and scan it there",
+                        )
+                    }
+                    out.write(buffer, 0, read)
+                }
             }
+        } catch (e: PatchScanException) {
+            runCatching { temp.delete() }
+            throw e
         } catch (t: Throwable) {
             runCatching { temp.delete() }
             throw PatchScanException(
@@ -643,6 +907,17 @@ class PatchScanner(private val scratchDir: File) {
         }
         temps.add(temp)
         return temp to digest.digest().toHex()
+    }
+
+    private fun readEntryTolerant(
+        pkg: StfsPackage,
+        inner: StfsEntry,
+        maxBytes: Int,
+    ): ByteArray = try {
+        pkg.readPrefix(inner, maxBytes)
+    } catch (e: StfsException) {
+        if (e.kind != StfsErrorKind.HASH_MISMATCH) throw e
+        pkg.readPrefix(inner, maxBytes, verify = false)
     }
 
     // ---- failures --------------------------------------------------------
@@ -709,9 +984,15 @@ class PatchScanner(private val scratchDir: File) {
         const val PREFIX_BYTES = 0x20000
         const val OUTSIDE_HEAD = 0x400
         const val TITLE_FIELD_END = 0x364
-        const val MAX_SAVE_CON = 64L * 1024 * 1024
+        const val MAX_SAVE_CON = 128L * 1024 * 1024
+        const val MAX_DP_BYTES = 1024 * 1024
+        const val MAX_DP_CON = 256L * 1024 * 1024
+        val ACCEPTED_CONTENT_TYPES = setOf(0L, 1L, 2L)
+        val JUNK_EXTENSIONS = setOf(
+            "txt", "md", "jpg", "jpeg", "png", "gif", "mp4", "mkv", "avi",
+            "mp3", "wav", "pdf", "html", "htm", "url", "nfo", "ini", "log",
+        )
         const val COPY_BUFFER = 64 * 1024
-        const val CT_DLC = 1L
         const val CT_PROFILE = 0x10000L
         const val CT_CACHE = 0x40000L
         const val CT_TITLE_UPDATE = 0xB0000L
@@ -750,6 +1031,7 @@ class PatchScanner(private val scratchDir: File) {
         val startBlock: Int,
         val consecutive: Boolean,
         val variant: Int,
+        val loose: Boolean = false,
         val listed: Boolean = false,
         val priority: Int? = null,
     ) {
@@ -764,6 +1046,7 @@ class PatchScanner(private val scratchDir: File) {
             variant = variant,
             priority = priority,
             listed = listed,
+            loose = loose,
         )
     }
 
@@ -776,6 +1059,8 @@ class PatchScanner(private val scratchDir: File) {
         val startBlock: Int,
         val consecutive: Boolean,
         val entries: List<DpFileListEntry>,
+        val loose: Boolean = false,
+        val needsFullRead: Boolean = false,
     ) {
         fun toPlanned(): PlannedDpFileList = PlannedDpFileList(
             sourcePath = sourcePath,
@@ -786,6 +1071,7 @@ class PatchScanner(private val scratchDir: File) {
             startBlock = startBlock,
             consecutive = consecutive,
             entries = entries,
+            loose = loose,
         )
     }
 

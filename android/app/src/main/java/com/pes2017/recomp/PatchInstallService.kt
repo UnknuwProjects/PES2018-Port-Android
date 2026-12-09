@@ -705,8 +705,8 @@ class PatchInstallService : Service() {
         sourceKind = plan.sourceKind.name
         planCpks = plan.cpks.size
         planBytes = plan.stagingBytes
-        dpBytes = plan.dpFileList.size
-        dpEntries = plan.dpFileList.entries.size
+        dpBytes = plan.dpFileList?.size ?: 0
+        dpEntries = plan.dpFileList?.entries?.size ?: 0
     }
 
     /**
