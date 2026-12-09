@@ -98,8 +98,7 @@ class PausePanel(
         const val TAB_CONTROLS = 2
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
-        const val TAB_TESTING = 5
-        const val TAB_COUNT = 6
+        const val TAB_COUNT = 5
 
         private val NAV_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -282,11 +281,11 @@ class PausePanel(
 
         listOf(
             R.id.panel_tab_btn_graphics, R.id.panel_tab_btn_performance, R.id.panel_tab_btn_controls,
-            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats, R.id.panel_tab_btn_testing,
+            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats,
         ).forEach { tabButtons.add(panel.findViewById(it)) }
         listOf(
             R.id.panel_page_graphics, R.id.panel_page_performance, R.id.panel_page_controls,
-            R.id.panel_page_driver, R.id.panel_page_cheats, R.id.panel_page_testing,
+            R.id.panel_page_driver, R.id.panel_page_cheats,
         ).forEach { tabPages.add(panel.findViewById(it)) }
         tabButtons.forEachIndexed { index, button -> button.setOnClickListener { selectTab(index) } }
 

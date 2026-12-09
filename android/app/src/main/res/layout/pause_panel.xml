@@ -95,6 +95,7 @@
 
             <Button
                 android:id="@+id/panel_tab_btn_testing"
+                android:visibility="gone"
                 style="@style/PanelTab"
                 android:text="@string/panel_tab_testing" />
         </LinearLayout>
@@ -1048,6 +1049,7 @@
 
                         <TextView
                             android:id="@+id/panel_ball_label"
+                            android:visibility="gone"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-condensed"
@@ -1057,6 +1059,7 @@
 
                         <SeekBar
                             android:id="@+id/panel_ball"
+                            android:visibility="gone"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:max="20" />
@@ -1066,6 +1069,7 @@
                         style="@style/PanelHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:visibility="gone"
                         android:text="@string/ball_scale_hint" />
 
                     <TextView

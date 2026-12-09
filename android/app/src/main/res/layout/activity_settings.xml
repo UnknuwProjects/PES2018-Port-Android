@@ -227,12 +227,14 @@
 
                     <TextView
                         android:id="@+id/ball_scale_label"
+                        android:visibility="gone"
                         style="@style/SettingLabel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
 
                     <SeekBar
                         android:id="@+id/ball_scale"
+                        android:visibility="gone"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
 
@@ -240,6 +242,7 @@
                         style="@style/SettingHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:visibility="gone"
                         android:text="@string/ball_scale_hint" />
 
                 </LinearLayout>
@@ -657,6 +660,7 @@
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/replay_edge_wide"
+                        android:visibility="gone"
                         style="@style/SettingSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -666,6 +670,7 @@
                         style="@style/SettingHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:visibility="gone"
                         android:text="@string/replay_edge_wide_hint" />
 
                 </LinearLayout>

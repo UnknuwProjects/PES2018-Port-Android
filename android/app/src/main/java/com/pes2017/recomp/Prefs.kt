@@ -57,7 +57,7 @@ class Prefs(context: Context) {
      * is a few pixels on a phone's screen, so it defaults to 150.
      */
     var ballScalePercent: Int
-        get() = store.getInt(KEY_BALL_SCALE, 150).coerceIn(100, 300)
+        get() = 100 // removed for release: the cheat never took effect on this title
         set(value) = store.edit().putInt(KEY_BALL_SCALE, value.coerceIn(100, 300)).apply()
 
     /**
@@ -184,7 +184,7 @@ class Prefs(context: Context) {
      * staged like the other Testing switches.
      */
     var testingHudFit: Boolean
-        get() = store.getBoolean(KEY_TESTING_HUD_FIT, false)
+        get() = false // removed for release: the correction warped the world
         set(value) = store.edit().putBoolean(KEY_TESTING_HUD_FIT, value).apply()
 
     /**
@@ -548,7 +548,7 @@ class Prefs(context: Context) {
      * Read at the next start.
      */
     var replayEdgeWide: Boolean
-        get() = store.getBoolean(KEY_REPLAY_EDGE_WIDE, false)
+        get() = false // removed for release: skip never proved out
         set(value) = store.edit().putBoolean(KEY_REPLAY_EDGE_WIDE, value).apply()
 
     var vibration: Boolean
