@@ -525,7 +525,7 @@ Kalau kamu pilih hapus, ISO dihapus hanya setelah game hasil ekstrak diperiksa, 
     <string name="patches_patch_none">Tidak ada paket data terinstal. INSTAL PATCH membuka alur impor.</string>
     <string name="patches_patch_incomplete">TIDAK LENGKAP · Paket data kekurangan file. GANTI, atau hapus dan pakai game apa adanya.</string>
     <string name="patches_patch_hint">Paket data tinggal di folder game. PULIHKAN mengembalikan yang sebelumnya.</string>
-    <string name="patches_contents_hint">Matikan kategori atau file dan game berhenti memuatnya. File-nya tetap terinstal, tidak ada instal ulang, dan menyalakannya lagi memulihkannya. Berlaku saat game dibuka berikutnya. Kategori dibaca dari nama file, jadi file yang namanya tidak mengatakan apa-apa ditampilkan sebagai belum diketahui.</string>
+    <string name="patches_contents_hint">Matikan kategori atau file dan game berhenti memuatnya. File-nya tetap terinstal, tidak ada instal ulang, dan menyalakannya lagi memulihkannya. Berlaku saat game dibuka berikutnya. Kategori dibaca dari file di dalam tiap komponen, jadi file bernomor pun dikenali dari yang digantinya; yang tidak bisa dibaca ditampilkan sebagai belum diketahui.</string>
     <string name="patches_contents_apply">TERAPKAN ISI PATCH</string>
     <string name="patches_contents_all_on">NYALAKAN SEMUA</string>
     <string name="patches_contents_applied">Isi patch diperbarui</string>
@@ -619,7 +619,7 @@ Kalau kamu pilih hapus, ISO dihapus hanya setelah game hasil ekstrak diperiksa, 
     <string name="patch_import_nothing">Centang PATCH atau DATA EDIT untuk menginstal sesuatu.</string>
     <string name="patch_import_install">INSTAL PATCH</string>
     <string name="patch_import_contents">ISI PATCH</string>
-    <string name="patch_import_contents_hint">Semua menyala secara bawaan. Matikan kategori atau file untuk meninggalkannya; daftar di dalam game dibangun ulang hanya menyebut yang terinstal. Kategori dibaca dari nama file, jadi file yang namanya tidak mengatakan apa-apa ditampilkan sebagai belum diketahui.</string>
+    <string name="patch_import_contents_hint">Semua menyala secara bawaan. Matikan kategori atau file untuk meninggalkannya; daftar di dalam game dibangun ulang hanya menyebut yang terinstal. Kategori dibaca dari file di dalam tiap komponen, jadi file bernomor pun dikenali dari yang digantinya; yang tidak bisa dibaca ditampilkan sebagai belum diketahui.</string>
     <string name="patch_import_keep_stock">PERTAHANKAN INTRO / MENU / LOADING BAWAAN</string>
     <string name="patch_import_category_toggle">%1$s · %2$d file, %3$s</string>
     <string name="patch_import_component_toggle">%1$s · %2$s</string>
@@ -637,7 +637,8 @@ Kalau kamu pilih hapus, ISO dihapus hanya setelah game hasil ekstrak diperiksa, 
     <string name="patch_category_logo">LOGO &amp; LAMBANG</string>
     <string name="patch_category_database">DATABASE</string>
     <string name="patch_category_language">BAHASA &amp; TEKS</string>
-    <string name="patch_category_other">BELUM DIKETAHUI DARI NAMANYA</string>
+    <string name="patch_category_mixed">ISI CAMPURAN</string>
+    <string name="patch_category_other">BELUM DIKETAHUI</string>
     <string name="patch_import_copy_move_title">Salin atau pindah file patch?</string>
     <string name="patch_import_copy_move_body">Salin mempertahankan %1$s di tempatnya. Pindah menghapusnya (%2$s) sesudah instal terverifikasi dan selesai, membebaskan ruang itu; kalau instal gagal atau dihentikan, file tetap ada. Pindah tidak menurunkan ruang puncak di atas, karena kedua salinan ada sampai instal berakhir.</string>
     <string name="patch_import_move_partial">Sebagian komponen tidak dipilih, dan mereka hanya ada di dalam file patch, jadi file dipertahankan. Salin menginstal komponen terpilih dan meninggalkan file di tempatnya.</string>

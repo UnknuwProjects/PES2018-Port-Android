@@ -1527,6 +1527,14 @@ class PatchInstaller(
                 },
                 plan.dpFileList?.entries ?: emptyList(),
                 plan.cpks.map { it.innerName },
+                // What the scan sampled from each CPK's inner files,
+                // cached so the installed menu opens already knowing
+                // what a numbered component is.
+                plan.cpks.mapNotNull { cpk ->
+                    cpk.verdict?.let {
+                        cpk.innerName.lowercase(java.util.Locale.US) to (cpk.size to it)
+                    }
+                }.toMap(),
             )
         }
         if (selection.editedData) {

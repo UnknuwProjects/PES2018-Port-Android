@@ -4,14 +4,18 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * What a patch component appears to be, judged only from its CPK name.
+ * What a patch component appears to be.
  *
- * Patch packs usually name their CPKs after their contents
- * (`stadium_...`, `kit_...`, `scoreboard_...`), but a name is a hint, not
- * proof: the CPK contents are not opened during the scan, so a component
- * whose name says nothing lands in [OTHER] and is shown by its file name
- * rather than guessed at. The edit save is the one component whose contents
- * are known for certain: it carries the clubs and players.
+ * The strong evidence is the CPK's own table of contents: the inner paths
+ * (`.../uniform/team/...`, `common/menu/...`) say what the pack replaces,
+ * whatever the CPK file itself is called. The scanner samples that table
+ * from the head bytes it already reads (see [CpkToc]) and
+ * [PatchContents.classifyPaths] weighs it. A descriptive CPK name
+ * (`stadium_...`, `kit_...`) is the fallback hint when the table cannot
+ * be sampled. A component neither source can name lands in [OTHER] and is
+ * shown by its file name rather than guessed at, and one whose contents
+ * genuinely span categories is [MIXED] with its composition shown. The
+ * edit save is known for certain: it carries the clubs and players.
  */
 enum class PatchContentCategory {
     CLUB_PLAYER,
@@ -28,16 +32,68 @@ enum class PatchContentCategory {
     LOGO,
     DATABASE,
     LANGUAGE,
+    /** Contents span several categories; the composition is shown. */
+    MIXED,
     OTHER,
 }
 
-/** One selectable CPK of a patch, with the category its name suggests. */
+/**
+ * What a CPK's inner files say it is: the shares of its bytes per
+ * category, largest first. [category] is the single label for the menu —
+ * the dominant category when one clearly wins, [PatchContentCategory.MIXED]
+ * when the pack genuinely spans several, [PatchContentCategory.OTHER]
+ * when nothing inside could be named.
+ */
+data class PatchContentVerdict(
+    val shares: List<Pair<PatchContentCategory, Int>>,
+) {
+    val category: PatchContentCategory
+        get() {
+            val top = shares.firstOrNull() ?: return PatchContentCategory.OTHER
+            return when {
+                top.first == PatchContentCategory.OTHER -> PatchContentCategory.OTHER
+                top.second >= DOMINANT_PERCENT -> top.first
+                else -> PatchContentCategory.MIXED
+            }
+        }
+
+    /** Share of intro/menu/loading, for the keep-stock choice. */
+    val presentationPercent: Int
+        get() = shares
+            .filter { it.first in PatchContents.STOCK_PRESENTATION }
+            .sumOf { it.second }
+
+    /** Compact record form: `MENU:70,INTRO:30`. */
+    fun encode(): String = shares.joinToString(",") { "${it.first.name}:${it.second}" }
+
+    companion object {
+        /** One category at or above this share names the whole component. */
+        const val DOMINANT_PERCENT = 60
+
+        fun decode(raw: String?): PatchContentVerdict? {
+            if (raw.isNullOrBlank()) return null
+            val shares = raw.split(',').mapNotNull { part ->
+                val name = part.substringBefore(':')
+                val percent = part.substringAfter(':', "").toIntOrNull()
+                    ?: return@mapNotNull null
+                val category = PatchContentCategory.values()
+                    .firstOrNull { it.name == name } ?: return@mapNotNull null
+                if (percent in 1..100) category to percent else null
+            }
+            return if (shares.isEmpty()) null else PatchContentVerdict(shares)
+        }
+    }
+}
+
+/** One selectable CPK of a patch, with what its contents say it is. */
 data class PatchContentItem(
     val name: String,
     val size: Long,
     val category: PatchContentCategory,
     val listed: Boolean,
     val priority: Int?,
+    /** Inner-file composition, when the CPK's table could be sampled. */
+    val verdict: PatchContentVerdict? = null,
 )
 
 object PatchContents {
@@ -55,14 +111,127 @@ object PatchContents {
         PatchContentCategory.LOADING,
     )
 
+    /**
+     * Whether the keep-stock choice turns this component off: a plain
+     * intro/menu/loading component, or a mixed one that is mostly
+     * presentation. A mixed pack with a little menu art in it stays on —
+     * refusing it would lose the rest, and its composition is shown so
+     * the player can still turn it off by hand.
+     */
+    fun keepStockOff(
+        category: PatchContentCategory,
+        verdict: PatchContentVerdict?,
+    ): Boolean =
+        category in STOCK_PRESENTATION ||
+            (verdict?.presentationPercent ?: 0) >= 50
+
     fun items(plan: PatchPlan): List<PatchContentItem> = plan.cpks.map { cpk ->
+        // The inner files outrank the file name: a numbered CPK full of
+        // menu textures is a menu component, whatever it is called. The
+        // name only speaks when the table could not be sampled, or when
+        // nothing inside could be named but the name can.
+        val verdict = cpk.verdict
+        val byName = categorize(cpk.innerName)
+        val category = when {
+            verdict == null -> byName
+            verdict.category == PatchContentCategory.OTHER &&
+                byName != PatchContentCategory.OTHER -> byName
+            else -> verdict.category
+        }
         PatchContentItem(
             name = cpk.innerName,
             size = cpk.size,
-            category = categorize(cpk.innerName),
+            category = category,
             listed = cpk.listed,
             priority = cpk.priority,
+            verdict = verdict,
         )
+    }
+
+    /**
+     * Weighs a CPK's inner files into a verdict. Bytes decide, so a pack
+     * of stadium models with one stray menu texture is a stadium pack;
+     * files whose path names nothing count as [PatchContentCategory.OTHER]
+     * and drag the verdict towards mixed/unknown honestly instead of
+     * being silently dropped.
+     */
+    fun classifyPaths(files: List<CpkInnerFile>): PatchContentVerdict? {
+        if (files.isEmpty()) return null
+        val weights = HashMap<PatchContentCategory, Long>()
+        var total = 0L
+        for (file in files) {
+            // A zero-size entry still votes, lightly, by count.
+            val weight = maxOf(file.size, 1L)
+            val category = categorizePath(file.path)
+            weights[category] = (weights[category] ?: 0L) + weight
+            total += weight
+        }
+        if (total <= 0) return null
+        val shares = weights.entries
+            .map { it.key to ((it.value * 100 + total / 2) / total).toInt() }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+        return if (shares.isEmpty()) null else PatchContentVerdict(shares)
+    }
+
+    /**
+     * One inner path, judged by the game's own layout: the stock dt packs
+     * show where each kind of content lives (`common/menu/...` is the
+     * front end, `.../uniform/team/...` the kits, `common/bg/...` the
+     * stadiums), and patch packs replace those same paths.
+     */
+    fun categorizePath(path: String): PatchContentCategory {
+        val p = path.lowercase(Locale.US).replace('\\', '/')
+        val name = p.substringAfterLast('/')
+        return when {
+            // Text first: dt17/dt20 inner files are all strings.
+            "/string/" in p || name.endsWith(".str") ->
+                PatchContentCategory.LANGUAGE
+            // Loading before menu: the loading background lives under
+            // menu/system, and it is the screen players refuse by name.
+            "loading" in p -> PatchContentCategory.LOADING
+            // Intro before menu: title/press-start art lives under
+            // menu/general, the intro flow under script/flow.
+            "/script/flow/intro" in p || "titlepressstart" in p ||
+                "titlecorporate" in p || "/intro/" in p || name.startsWith("intro") ->
+                PatchContentCategory.INTRO
+            p.startsWith("movie/") || "/movie/" in p ->
+                PatchContentCategory.INTRO
+            // Competition wipes are the transition screens between menus.
+            "/menu/fade/" in p -> PatchContentCategory.LOADING
+            "game2d" in p || "cmnpartshud" in p || "scoreboard" in p ||
+                "placar" in p || "/hud" in p ->
+                PatchContentCategory.HUD
+            "/sound/" in p || p.startsWith("sound/") ||
+                name.endsWith(".acb") || name.endsWith(".awb") ||
+                name.endsWith(".hca") ->
+                PatchContentCategory.MUSIC
+            "/menu/" in p || p.startsWith("menu/") ->
+                PatchContentCategory.MENU
+            "/uniform/badge" in p || "/badge/" in p || "/emblem" in p ||
+                "/symbol/flag" in p || "/symbol/emblem" in p ->
+                PatchContentCategory.LOGO
+            "/uniform/" in p || "shirt" in name || "pants" in name ||
+                "/thumbnail/edit_shirts" in p ->
+                PatchContentCategory.KIT
+            "/face/" in p || "/appearance/" in p || "/hair/" in p ->
+                PatchContentCategory.FACE
+            "/boots/" in p || "/glove" in p || "/model/ball/" in p ||
+                "/thumbnail/ball" in p ->
+                PatchContentCategory.BALL_BOOTS
+            "/bg/model/bg/ad" in p || "/bg/model/bg/bill" in p ||
+                "adboard" in p ->
+                PatchContentCategory.TURF_ADBOARD
+            "/bg/" in p || p.startsWith("bg/") || "/stadium" in p ||
+                "estadio" in p ->
+                PatchContentCategory.STADIUM
+            "/pesdb/" in p || "/etc/" in p ->
+                PatchContentCategory.DATABASE
+            "/model/menu/" in p -> PatchContentCategory.MENU
+            "/character" in p || "/symbol/coach" in p ->
+                PatchContentCategory.FACE
+            else -> PatchContentCategory.OTHER
+        }
     }
 
     /** Components grouped by category, categories in menu order. */

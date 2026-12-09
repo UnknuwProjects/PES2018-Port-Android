@@ -1,0 +1,342 @@
+package com.pes2017.recomp.patch
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * Numbered patch CPKs (`01-ELITTEE_SOOCCER.cpk`) are named by their inner
+ * files: the table of contents sampled from the head bytes, weighed by
+ * [PatchContents.classifyPaths]. The synthetic CPKs here carry a masked
+ * @UTF header and TOC exactly like CRI's, so the parser is exercised the
+ * way real packs exercise it.
+ */
+class CpkTocTest {
+
+    @Rule
+    @JvmField
+    val temp = TemporaryFolder()
+
+    @Test
+    fun numberedCpkIsNamedByItsInnerFiles() {
+        val cpk = syntheticCpk(
+            "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+            "common/menu/mode/myClubMainMenu_tex/bg.bin" to 800_000L,
+            "common/menu/system/loadingBg.bin" to 100_000L,
+        )
+        val files = CpkToc.sample(cpk)
+        assertEquals(3, files?.size)
+        val verdict = PatchContents.classifyPaths(files!!)
+        assertEquals(PatchContentCategory.MENU, verdict?.category)
+        assertEquals(100, verdict?.presentationPercent)
+    }
+
+    @Test
+    fun kitStadiumFaceAndHudPathsClassify() {
+        fun categoryOf(path: String) =
+            PatchContents.classifyPaths(listOf(CpkInnerFile(path, 1000)))?.category
+        assertEquals(
+            PatchContentCategory.KIT,
+            categoryOf("common/character0/model/character/uniform/team/1/1_DEF_1st.bin"),
+        )
+        assertEquals(
+            PatchContentCategory.LOGO,
+            categoryOf("common/character0/model/character/uniform/badge/badge01.dds"),
+        )
+        assertEquals(
+            PatchContentCategory.FACE,
+            categoryOf("common/character0/model/character/face/real/100117.cpk"),
+        )
+        assertEquals(
+            PatchContentCategory.STADIUM,
+            categoryOf("common/bg/model/bg/staff/common/motion/x.gani"),
+        )
+        assertEquals(
+            PatchContentCategory.TURF_ADBOARD,
+            categoryOf("common/bg/model/bg/ad/ad_df.xml"),
+        )
+        assertEquals(
+            PatchContentCategory.HUD,
+            categoryOf("common/render/model/game2d/d2_card/d2_card.dds"),
+        )
+        assertEquals(
+            PatchContentCategory.INTRO,
+            categoryOf("movie/opening.usm"),
+        )
+        assertEquals(
+            PatchContentCategory.LOADING,
+            categoryOf("common/menu/system/systemBgLoading_tex/bg.bin"),
+        )
+        assertEquals(
+            PatchContentCategory.MUSIC,
+            categoryOf("common/sound/menu/acb/BGM.acb"),
+        )
+        assertEquals(
+            PatchContentCategory.LANGUAGE,
+            categoryOf("common/string/sys_eng.str"),
+        )
+        assertEquals(
+            PatchContentCategory.BALL_BOOTS,
+            categoryOf("common/character0/model/character/boots/k0051/boots.model"),
+        )
+        assertEquals(
+            PatchContentCategory.DATABASE,
+            categoryOf("common/etc/pesdb/Team.bin"),
+        )
+        // A path that names nothing stays unknown, never guessed.
+        assertEquals(
+            PatchContentCategory.OTHER,
+            categoryOf("common/demo/anime/FoxAnim/x.gani"),
+        )
+    }
+
+    @Test
+    fun mixedPackReportsItsComposition() {
+        val verdict = PatchContents.classifyPaths(
+            listOf(
+                CpkInnerFile("common/menu/general/a.bin", 500),
+                CpkInnerFile("common/character0/model/character/uniform/team/b.bin", 500),
+            ),
+        )
+        assertEquals(PatchContentCategory.MIXED, verdict?.category)
+        assertEquals(50, verdict?.presentationPercent)
+        // Mostly presentation: the keep-stock choice turns it off.
+        assertTrue(
+            PatchContents.keepStockOff(PatchContentCategory.MIXED, verdict),
+        )
+        // A little menu art in a kit pack stays on.
+        val kitPack = PatchContents.classifyPaths(
+            listOf(
+                CpkInnerFile("common/character0/model/character/uniform/team/b.bin", 900),
+                CpkInnerFile("common/menu/general/a.bin", 100),
+            ),
+        )
+        assertEquals(PatchContentCategory.KIT, kitPack?.category)
+        assertTrue(!PatchContents.keepStockOff(PatchContentCategory.KIT, kitPack))
+    }
+
+    @Test
+    fun truncatedOrForeignHeadSamplesNothing() {
+        val cpk = syntheticCpk("common/menu/general/a.bin" to 1000L)
+        // Header only: the TOC sits past the sample.
+        assertNull(CpkToc.sample(cpk.copyOf(0x800)))
+        assertTrue((CpkToc.tocEnd(cpk.copyOf(0x800)) ?: 0) > 0x800)
+        assertNull(CpkToc.sample(ByteArray(4096)))
+        assertNull(CpkToc.sample("CPK ".toByteArray() + ByteArray(4096)))
+    }
+
+    @Test
+    fun scannerNamesNumberedLooseCpkFromContents() {
+        val source = temp.newFolder("source")
+        File(source, "01-ELITTEE_SOOCCER.cpk").writeBytes(
+            syntheticCpk(
+                "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+                "common/menu/system/loadingBg.bin" to 100_000L,
+            ),
+        )
+        File(source, "02-ELITTEE_SOOCCER.cpk").writeBytes(
+            syntheticCpk(
+                "common/character0/model/character/uniform/team/1/kit.bin" to 900_000L,
+            ),
+        )
+        File(source, "DpFileList.bin").writeBytes(
+            SyntheticStfs.dpFileList(
+                "01-ELITTEE_SOOCCER.cpk", "02-ELITTEE_SOOCCER.cpk",
+            ),
+        )
+        val plan = FolderSource(source).use { scanned ->
+            PatchScanner(temp.newFolder("scratch")).scan(scanned)
+        }
+        val items = PatchContents.items(plan).associateBy { it.name }
+        assertEquals(
+            PatchContentCategory.MENU,
+            items.getValue("01-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.KIT,
+            items.getValue("02-ELITTEE_SOOCCER.cpk").category,
+        )
+    }
+
+    @Test
+    fun installedContentsSampleAndCacheTheVerdict() {
+        val dir = temp.newFolder("patch")
+        File(dir, "01-ELITTEE_SOOCCER.cpk").writeBytes(
+            syntheticCpk(
+                "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+                "common/menu/system/loadingBg.bin" to 100_000L,
+            ),
+        )
+        File(dir, "DpFileList.bin").writeBytes(
+            SyntheticStfs.dpFileList("01-ELITTEE_SOOCCER.cpk"),
+        )
+        val items = InstalledPatchContents.read(dir, null)!!
+        assertEquals(PatchContentCategory.MENU, items.single().category)
+
+        // Applying writes the verdict into the record; the next read is
+        // served from that cache while the size matches.
+        val applied = InstalledPatchContents.apply(
+            dir, setOf("01-ELITTEE_SOOCCER.cpk"), null,
+        )
+        assertTrue(applied.record.contains("MENU:"))
+        val cached = InstalledPatchContents.read(dir, applied.record)!!
+        assertEquals(PatchContentCategory.MENU, cached.single().category)
+
+        // A same-name file of another size is not the cached component:
+        // it is sampled fresh and named by its new contents.
+        File(dir, "01-ELITTEE_SOOCCER.cpk").writeBytes(
+            syntheticCpk(
+                "common/bg/model/bg/staff/common/motion/x.gani" to 900_000L,
+                "common/bg/model/bg/cheer/texture/y.dds" to 900_000L,
+            ),
+        )
+        val fresh = InstalledPatchContents.read(dir, applied.record)!!
+        assertEquals(PatchContentCategory.STADIUM, fresh.single().category)
+    }
+
+    // ---- a synthetic CRI CPK: header packet, TOC packet, padding -------
+
+    private fun syntheticCpk(vararg files: Pair<String, Long>): ByteArray {
+        val tocRows = files.map { (path, size) ->
+            listOf<Any>(
+                path.substringBeforeLast('/', ""),
+                path.substringAfterLast('/'),
+                size,
+                size,
+            )
+        }
+        val tocTable = utfTable(
+            listOf(
+                Triple("DirName", 0xA, 0x50),
+                Triple("FileName", 0xA, 0x50),
+                Triple("FileSize", 4, 0x50),
+                Triple("ExtractSize", 4, 0x50),
+            ),
+            tocRows,
+        )
+        val tocPacket = packet("TOC ", tocTable)
+        val tocOffset = 2048L
+        val headerTable = utfTable(
+            listOf(
+                Triple("TocOffset", 6, 0x50),
+                Triple("TocSize", 6, 0x50),
+                Triple("ContentOffset", 6, 0x50),
+                Triple("Files", 4, 0x50),
+            ),
+            listOf(
+                listOf<Any>(
+                    tocOffset,
+                    tocPacket.size.toLong(),
+                    tocOffset + tocPacket.size,
+                    files.size.toLong(),
+                ),
+            ),
+        )
+        val headerPacket = packet("CPK ", headerTable)
+        val out = ByteArrayOutputStream()
+        out.write(headerPacket)
+        out.write(ByteArray((tocOffset - headerPacket.size).toInt()))
+        out.write(tocPacket)
+        out.write(ByteArray(4096))
+        return out.toByteArray()
+    }
+
+    /** A CRI packet: magic, twelve bytes, then the masked @UTF table. */
+    private fun packet(magic: String, table: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(magic.toByteArray(Charsets.ISO_8859_1))
+        out.write(ByteArray(12))
+        out.write(mask(table))
+        return out.toByteArray()
+    }
+
+    private fun mask(data: ByteArray): ByteArray {
+        val out = data.copyOf()
+        var m = 0x655F
+        for (i in out.indices) {
+            out[i] = (out[i].toInt() xor (m and 0xFF)).toByte()
+            m = (m * 0x4115) and 0xFFFF
+        }
+        return out
+    }
+
+    /** One @UTF table, big-endian, per-row storage only. */
+    private fun utfTable(
+        columns: List<Triple<String, Int, Int>>,
+        rows: List<List<Any>>,
+    ): ByteArray {
+        val strings = ByteArrayOutputStream()
+        strings.write(0)
+        val stringOffsets = HashMap<String, Int>()
+        fun stringOffset(value: String): Int = stringOffsets.getOrPut(value) {
+            val offset = strings.size()
+            strings.write(value.toByteArray(Charsets.UTF_8))
+            strings.write(0)
+            offset
+        }
+        columns.forEach { stringOffset(it.first) }
+        rows.forEach { row ->
+            row.forEach { if (it is String) stringOffset(it) }
+        }
+        val rowLength = columns.fold(0) { sum, column ->
+            sum + if (column.second == 6) 8 else 4
+        }
+        val columnsBytes = ByteArrayOutputStream()
+        columns.forEach { (name, type, store) ->
+            columnsBytes.write(store or type)
+            writeBe32(columnsBytes, stringOffset(name).toLong())
+        }
+        val rowsBytes = ByteArrayOutputStream()
+        rows.forEach { row ->
+            row.forEachIndexed { index, value ->
+                when (columns[index].second) {
+                    6 -> writeBe64(rowsBytes, value as Long)
+                    0xA -> writeBe32(rowsBytes, stringOffset(value as String).toLong())
+                    else -> writeBe32(rowsBytes, value as Long)
+                }
+            }
+        }
+        val headerSize = 24
+        val rowsOff = headerSize + columnsBytes.size()
+        val strOff = rowsOff + rowsBytes.size()
+        val size = strOff + strings.size()
+        val out = ByteArrayOutputStream()
+        out.write("@UTF".toByteArray(Charsets.ISO_8859_1))
+        writeBe32(out, size.toLong())
+        out.write(0) // unknown
+        out.write(0) // encoding
+        writeBe16(out, rowsOff)
+        writeBe32(out, strOff.toLong())
+        writeBe32(out, size.toLong()) // data offset: no blobs
+        writeBe32(out, 0) // table name: the empty string
+        writeBe16(out, columns.size)
+        writeBe16(out, rowLength)
+        writeBe32(out, rows.size.toLong())
+        out.write(columnsBytes.toByteArray())
+        out.write(rowsBytes.toByteArray())
+        out.write(strings.toByteArray())
+        return out.toByteArray()
+    }
+
+    private fun writeBe16(out: ByteArrayOutputStream, value: Int) {
+        out.write((value ushr 8) and 0xFF)
+        out.write(value and 0xFF)
+    }
+
+    private fun writeBe32(out: ByteArrayOutputStream, value: Long) {
+        for (shift in 24 downTo 0 step 8) {
+            out.write(((value ushr shift) and 0xFF).toInt())
+        }
+    }
+
+    private fun writeBe64(out: ByteArrayOutputStream, value: Long) {
+        for (shift in 56 downTo 0 step 8) {
+            out.write(((value ushr shift) and 0xFF).toInt())
+        }
+    }
+}

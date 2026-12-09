@@ -29,6 +29,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContentVerdict
 import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchPlan
 import com.pes2017.recomp.patch.PatchScanException
@@ -122,6 +123,7 @@ class PatchImportActivity : LocalizedActivity() {
     /** One switch per CPK in the contents menu, keyed by inner name. */
     private val componentSwitches = LinkedHashMap<String, SwitchCompat>()
     private val componentCategories = HashMap<String, PatchContentCategory>()
+    private val componentVerdicts = HashMap<String, PatchContentVerdict?>()
 
     /** Guards the master/component switch sync against recursion. */
     private var syncingComponents = false
@@ -368,7 +370,11 @@ class PatchImportActivity : LocalizedActivity() {
             // stays as ticked, so the stock presentation survives.
             syncingComponents = true
             componentSwitches.forEach { (name, switch) ->
-                if (componentCategories[name] in PatchContents.STOCK_PRESENTATION) {
+                if (PatchContents.keepStockOff(
+                        componentCategories[name] ?: PatchContentCategory.OTHER,
+                        componentVerdicts[name],
+                    )
+                ) {
                     switch.isChecked = false
                 }
             }
@@ -747,8 +753,11 @@ class PatchImportActivity : LocalizedActivity() {
         contentsGroup.removeAllViews()
         componentSwitches.clear()
         componentCategories.clear()
+        componentVerdicts.clear()
         val grouped = PatchContents.grouped(scan)
-        val hasPresentation = grouped.any { it.first in PatchContents.STOCK_PRESENTATION }
+        val hasPresentation = grouped.any { (_, items) ->
+            items.any { PatchContents.keepStockOff(it.category, it.verdict) }
+        }
         keepStockButton.visibility = if (hasPresentation) View.VISIBLE else View.GONE
         val contentsVisibility = if (grouped.isEmpty()) View.GONE else View.VISIBLE
         findViewById<View>(R.id.contents_heading).visibility = contentsVisibility
@@ -774,7 +783,7 @@ class PatchImportActivity : LocalizedActivity() {
                         R.string.patch_import_component_toggle,
                         item.name,
                         gigabytes(item.size),
-                    )
+                    ) + composition(item.category, item.verdict)
                     isChecked = true
                     minHeight = (48 * resources.displayMetrics.density).toInt()
                     setPadding(
@@ -794,6 +803,7 @@ class PatchImportActivity : LocalizedActivity() {
                 }
                 componentSwitches[item.name] = switch
                 componentCategories[item.name] = category
+                componentVerdicts[item.name] = item.verdict
                 contentsGroup.addView(switch)
                 switch
             }
@@ -823,6 +833,24 @@ class PatchImportActivity : LocalizedActivity() {
         syncingComponents = false
     }
 
+    /**
+     * A mixed component's composition, largest shares first, so the
+     * player sees what turning it off would also lose. A component with
+     * one clear category needs no footnote: its group already says it.
+     */
+    private fun composition(
+        category: PatchContentCategory,
+        verdict: PatchContentVerdict?,
+    ): String {
+        if (category != PatchContentCategory.MIXED || verdict == null) return ""
+        return verdict.shares.take(3).joinToString(
+            separator = " · ",
+            prefix = "\n",
+        ) { (shareCategory, percent) ->
+            "${categoryLabel(shareCategory)} $percent%"
+        }
+    }
+
     private fun categoryLabel(category: PatchContentCategory): String = getString(
         when (category) {
             PatchContentCategory.CLUB_PLAYER -> R.string.patch_category_club_player
@@ -839,6 +867,7 @@ class PatchImportActivity : LocalizedActivity() {
             PatchContentCategory.LOGO -> R.string.patch_category_logo
             PatchContentCategory.DATABASE -> R.string.patch_category_database
             PatchContentCategory.LANGUAGE -> R.string.patch_category_language
+            PatchContentCategory.MIXED -> R.string.patch_category_mixed
             PatchContentCategory.OTHER -> R.string.patch_category_other
         },
     )

@@ -525,7 +525,7 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="patches_patch_none">No hay paquete de datos instalado. INSTALAR PARCHE abre el flujo de importación.</string>
     <string name="patches_patch_incomplete">INCOMPLETO · Al paquete de datos le faltan archivos. REEMPLÁZALO, o quítalo y usa el juego tal cual.</string>
     <string name="patches_patch_hint">El paquete de datos vive en la carpeta del juego. RESTAURAR devuelve el anterior.</string>
-    <string name="patches_contents_hint">Apaga una categoría o un archivo y el juego dejará de cargarlo. El archivo sigue instalado, no se reinstala nada, y volver a encenderlo lo restaura. Se aplica la próxima vez que se inicie el juego. Las categorías se leen de los nombres de archivo, así que un archivo cuyo nombre no dice nada se muestra como no conocido.</string>
+    <string name="patches_contents_hint">Apaga una categoría o un archivo y el juego dejará de cargarlo. El archivo sigue instalado, no se reinstala nada, y volver a encenderlo lo restaura. Se aplica la próxima vez que se inicie el juego. Las categorías se leen de los archivos dentro de cada componente, así que incluso un archivo numerado se reconoce por lo que reemplaza; el que no se puede leer se muestra como no conocido.</string>
     <string name="patches_contents_apply">APLICAR CONTENIDO</string>
     <string name="patches_contents_all_on">ENCENDER TODO</string>
     <string name="patches_contents_applied">Contenido del parche actualizado</string>
@@ -619,7 +619,7 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="patch_import_nothing">Marca PARCHE o DATOS EDITADOS para instalar algo.</string>
     <string name="patch_import_install">INSTALAR PARCHE</string>
     <string name="patch_import_contents">CONTENIDO DEL PARCHE</string>
-    <string name="patch_import_contents_hint">Todo está activado por defecto. Desactiva una categoría o archivo para dejarlo fuera; la lista dentro del juego se reconstruye para nombrar solo lo que se instala. Las categorías se leen de los nombres de archivo, así que un archivo cuyo nombre no dice nada se muestra como no conocido.</string>
+    <string name="patch_import_contents_hint">Todo está activado por defecto. Desactiva una categoría o archivo para dejarlo fuera; la lista dentro del juego se reconstruye para nombrar solo lo que se instala. Las categorías se leen de los archivos dentro de cada componente, así que incluso un archivo numerado se reconoce por lo que reemplaza; el que no se puede leer se muestra como no conocido.</string>
     <string name="patch_import_keep_stock">MANTENER INTRO / MENÚ / CARGA ORIGINALES</string>
     <string name="patch_import_category_toggle">%1$s · %2$d archivos, %3$s</string>
     <string name="patch_import_component_toggle">%1$s · %2$s</string>
@@ -637,7 +637,8 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="patch_category_logo">LOGOS Y ESCUDOS</string>
     <string name="patch_category_database">BASE DE DATOS</string>
     <string name="patch_category_language">IDIOMA Y TEXTO</string>
-    <string name="patch_category_other">NO SE SABE POR EL NOMBRE</string>
+    <string name="patch_category_mixed">CONTENIDO MIXTO</string>
+    <string name="patch_category_other">NO SE SABE</string>
     <string name="patch_import_copy_move_title">¿Copiar o mover el archivo del parche?</string>
     <string name="patch_import_copy_move_body">Copiar mantiene %1$s donde está. Mover lo elimina (%2$s) después de que la instalación esté verificada y terminada, liberando ese espacio; si la instalación falla o se detiene, el archivo se conserva. Mover no reduce el espacio máximo de arriba, porque ambas copias existen hasta que termina la instalación.</string>
     <string name="patch_import_move_partial">Algunos componentes están desactivados y solo viven dentro del archivo del parche, así que se conserva. Copiar instala los componentes marcados y deja el archivo donde está.</string>

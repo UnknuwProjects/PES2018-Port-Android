@@ -1,0 +1,258 @@
+package com.pes2017.recomp.patch
+
+import java.io.File
+import java.io.RandomAccessFile
+
+/** One file inside a CPK, from its table of contents. */
+data class CpkInnerFile(
+    val path: String,
+    val size: Long,
+)
+
+/**
+ * Reads a CPK's table of contents — the inner file paths and sizes — from
+ * the head bytes alone.
+ *
+ * Patch packs often name their CPKs by number (`01-ELITTEE_SOOCCER.cpk`),
+ * which says nothing about what is inside. The TOC does: a kit pack lists
+ * `.../uniform/team/...`, a menu pack `common/menu/...`. CRI puts the TOC
+ * right after the header packet, so the prefix the scanner already reads
+ * usually covers it; when it does not, [tocEnd] says how much more would
+ * be needed and the caller decides whether that is worth reading. Nothing
+ * here extracts payload, and every offset is bounds-checked: a malformed
+ * or truncated table reads as null, never as a guess.
+ */
+object CpkToc {
+
+    /** Largest TOC worth sampling; a face pack's is the biggest real one. */
+    const val MAX_TOC_BYTES = 16L * 1024 * 1024
+
+    private const val MAX_COLUMNS = 64
+    private const val MAX_ROWS = 300_000
+
+    /**
+     * The end offset of the TOC, when [head] holds a readable CPK header.
+     * Null when the header is absent, malformed, or claims a TOC larger
+     * than [MAX_TOC_BYTES] (not worth sampling).
+     */
+    fun tocEnd(head: ByteArray): Long? {
+        val (tocOffset, tocSize) = header(head) ?: return null
+        if (tocSize <= 0 || tocSize > MAX_TOC_BYTES) return null
+        return tocOffset + tocSize
+    }
+
+    /**
+     * The inner files, when [head] covers the whole TOC. Null when the
+     * TOC sits past the sampled bytes or does not parse.
+     */
+    fun sample(head: ByteArray): List<CpkInnerFile>? {
+        val (tocOffset, tocSize) = header(head) ?: return null
+        if (tocSize <= 0 || tocSize > MAX_TOC_BYTES) return null
+        if (tocOffset < 0 || tocOffset + tocSize > head.size) return null
+        return parseToc(head.copyOfRange(tocOffset.toInt(), (tocOffset + tocSize).toInt()))
+    }
+
+    /**
+     * The inner files of an installed CPK, by seeking straight to its TOC.
+     * Only the header and the TOC are read, however large the pack is.
+     */
+    fun sample(file: File): List<CpkInnerFile>? {
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                val head = ByteArray(minOf(raf.length(), HEAD_BYTES.toLong()).toInt())
+                raf.readFully(head)
+                val (tocOffset, tocSize) = header(head) ?: return null
+                if (tocSize <= 0 || tocSize > MAX_TOC_BYTES) return null
+                if (tocOffset < 0 || tocOffset + tocSize > raf.length()) return null
+                val toc = ByteArray(tocSize.toInt())
+                raf.seek(tocOffset)
+                raf.readFully(toc)
+                parseToc(toc)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private const val HEAD_BYTES = 0x8000
+
+    /** TocOffset and TocSize from the header packet's @UTF table. */
+    private fun header(head: ByteArray): Pair<Long, Long>? {
+        if (head.size < 0x20) return null
+        if (String(head, 0, 4, Charsets.ISO_8859_1) != "CPK ") return null
+        val rows = utfRows(head, HEADER_UTF_OFFSET) ?: return null
+        val row = rows.firstOrNull() ?: return null
+        val tocOffset = row["TocOffset"] as? Long ?: return null
+        val tocSize = row["TocSize"] as? Long ?: return null
+        return tocOffset to tocSize
+    }
+
+    private const val HEADER_UTF_OFFSET = 0x10
+
+    /** Rows of the TOC packet: `TOC ` plus twelve bytes, then its @UTF. */
+    private fun parseToc(packet: ByteArray): List<CpkInnerFile>? {
+        if (packet.size < 0x20) return null
+        if (String(packet, 0, 4, Charsets.ISO_8859_1) != "TOC ") return null
+        val rows = utfRows(packet, HEADER_UTF_OFFSET) ?: return null
+        val files = ArrayList<CpkInnerFile>(rows.size)
+        for (row in rows) {
+            val name = row["FileName"] as? String ?: continue
+            if (name.isEmpty()) continue
+            val dir = (row["DirName"] as? String)?.trim('/') ?: ""
+            val stored = row["FileSize"] as? Long ?: 0L
+            val extract = row["ExtractSize"] as? Long ?: 0L
+            files.add(
+                CpkInnerFile(
+                    path = if (dir.isEmpty()) name else "$dir/$name",
+                    size = maxOf(stored, extract, 0L),
+                ),
+            )
+        }
+        return files.ifEmpty { null }
+    }
+
+    /**
+     * Parses one @UTF table at [base], masked or plain. Values come back
+     * as Long, Double or String; anything out of bounds is null.
+     */
+    private fun utfRows(data: ByteArray, base: Int): List<Map<String, Any>>? {
+        if (base < 0 || base + 8 > data.size) return null
+        var table = data
+        if (!isUtfMagic(table, base)) {
+            table = data.copyOf()
+            unmask(table, base)
+            if (!isUtfMagic(table, base)) return null
+        }
+        val size = be32(table, base + 4) ?: return null
+        // The table body follows the size field; it must fit the sample.
+        val t = base + 8
+        if (size < 24 || t + size > table.size) return null
+        val rowsOff = be16(table, t + 2) ?: return null
+        val strOff = be32(table, t + 4) ?: return null
+        val dataOff = be32(table, t + 8) ?: return null
+        val columnCount = be16(table, t + 16) ?: return null
+        val rowLength = be16(table, t + 18) ?: return null
+        val rowCount = be32(table, t + 20) ?: return null
+        if (columnCount > MAX_COLUMNS || rowCount > MAX_ROWS) return null
+        if (rowsOff > size || strOff > size || dataOff > size) return null
+
+        fun string(offset: Long): String? {
+            val start = t + strOff + offset
+            if (offset < 0 || start < t || start >= t + size) return null
+            var end = start.toInt()
+            while (end < t + size && table[end] != 0.toByte()) end++
+            if (end >= t + size) return null
+            return String(table, start.toInt(), end - start.toInt(), Charsets.UTF_8)
+        }
+
+        // Column descriptors: a flags byte, a name, and for constant
+        // columns the value itself.
+        data class Column(val name: String, val type: Int, val store: Int, val const: Any?)
+        val columns = ArrayList<Column>(columnCount)
+        var p = t + 24
+        repeat(columnCount) {
+            if (p + 5 > t + size) return null
+            val flags = table[p].toInt() and 0xFF
+            p++
+            val nameOffset = be32(table, p) ?: return null
+            p += 4
+            val name = string(nameOffset) ?: return null
+            val type = flags and 0x0F
+            val store = flags and 0xF0
+            var const: Any? = null
+            if (store == STORE_CONST) {
+                val (value, next) = readValue(table, p, type, t, size, ::string)
+                    ?: return null
+                const = value
+                p = next
+            }
+            columns.add(Column(name, type, store, const))
+        }
+
+        val rows = ArrayList<Map<String, Any>>(rowCount.toInt())
+        for (r in 0 until rowCount.toInt()) {
+            var q = t + rowsOff.toInt() + r * rowLength
+            if (q < t || q + rowLength > t + size) return null
+            val row = HashMap<String, Any>()
+            for (column in columns) {
+                when (column.store) {
+                    STORE_ROW -> {
+                        val (value, next) = readValue(table, q, column.type, t, size, ::string)
+                            ?: return null
+                        if (value != null) row[column.name] = value
+                        q = next
+                    }
+                    STORE_CONST -> column.const?.let { row[column.name] = it }
+                    else -> Unit // zero/absent storage: no value
+                }
+            }
+            rows.add(row)
+        }
+        return rows
+    }
+
+    private const val STORE_CONST = 0x30
+    private const val STORE_ROW = 0x50
+
+    /** One typed value at [at]; returns it and the offset after it. */
+    private fun readValue(
+        table: ByteArray,
+        at: Int,
+        type: Int,
+        t: Int,
+        size: Long,
+        string: (Long) -> String?,
+    ): Pair<Any?, Int>? {
+        fun bytes(count: Int): Long? {
+            if (at < t || at + count > t + size) return null
+            var value = 0L
+            for (i in 0 until count) {
+                value = (value shl 8) or (table[at + i].toLong() and 0xFF)
+            }
+            return value
+        }
+        return when (type) {
+            0, 1 -> bytes(1)?.let { it to at + 1 }
+            2, 3 -> bytes(2)?.let { it to at + 2 }
+            4, 5 -> bytes(4)?.let { it to at + 4 }
+            6, 7 -> bytes(8)?.let { it to at + 8 }
+            8 -> bytes(4)?.let {
+                java.lang.Float.intBitsToFloat(it.toInt()).toDouble() to at + 4
+            }
+            0xA -> {
+                val offset = bytes(4) ?: return null
+                val value = string(offset) ?: return null
+                value to at + 4
+            }
+            0xB -> bytes(8)?.let { null to at + 8 } // blob: skipped, not read
+            else -> null
+        }
+    }
+
+    private fun isUtfMagic(data: ByteArray, base: Int): Boolean =
+        base + 4 <= data.size &&
+            String(data, base, 4, Charsets.ISO_8859_1) == "@UTF"
+
+    /** CRI's @UTF obfuscation: a running multiplier keystream. */
+    private fun unmask(data: ByteArray, base: Int) {
+        var m = 0x655F
+        for (i in base until data.size) {
+            data[i] = (data[i].toInt() xor (m and 0xFF)).toByte()
+            m = (m * 0x4115) and 0xFFFF
+        }
+    }
+
+    private fun be16(data: ByteArray, at: Int): Int? {
+        if (at < 0 || at + 2 > data.size) return null
+        return ((data[at].toInt() and 0xFF) shl 8) or (data[at + 1].toInt() and 0xFF)
+    }
+
+    private fun be32(data: ByteArray, at: Int): Long? {
+        if (at < 0 || at + 4 > data.size) return null
+        var value = 0L
+        for (i in 0 until 4) {
+            value = (value shl 8) or (data[at + i].toLong() and 0xFF)
+        }
+        return value
+    }
+}

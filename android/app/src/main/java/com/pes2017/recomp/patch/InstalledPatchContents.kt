@@ -16,6 +16,8 @@ data class InstalledContentItem(
     val priority: Int,
     val unknown0: Int = DpFileListParser.UNKNOWN0.toInt(),
     val unknown1: Int = DpFileListParser.UNKNOWN1.toInt(),
+    /** Inner-file composition, sampled from the CPK's table of contents. */
+    val verdict: PatchContentVerdict? = null,
 )
 
 /**
@@ -126,15 +128,31 @@ object InstalledPatchContents {
         )
     }
 
-    /** The record for a fresh install: list order first, unlisted CPKs last. */
-    fun recordFor(entries: List<DpFileListEntry>, cpkNames: List<String>): String {
+    /**
+     * The record for a fresh install: list order first, unlisted CPKs
+     * last. [verdicts] carries what the scan sampled from each CPK's
+     * inner files (lowercase name to size and verdict), cached in the
+     * record so the installed menu need not sample again.
+     */
+    fun recordFor(
+        entries: List<DpFileListEntry>,
+        cpkNames: List<String>,
+        verdicts: Map<String, Pair<Long, PatchContentVerdict>> = emptyMap(),
+    ): String {
         val listed = entries.map { it.name.lowercase(Locale.US) }.toSet()
+        fun withVerdict(item: InstalledContentItem): InstalledContentItem {
+            val cached = verdicts[item.name.lowercase(Locale.US)] ?: return item
+            return item.copy(size = cached.first, verdict = cached.second)
+        }
         val items = entries.map {
-            InstalledContentItem(
-                it.name, 0, PatchContents.categorize(it.name), true, it.priority,
-                it.unknown0, it.unknown1,
+            withVerdict(
+                InstalledContentItem(
+                    it.name, 0, PatchContents.categorize(it.name), true, it.priority,
+                    it.unknown0, it.unknown1,
+                ),
             )
         } + unlisted(cpkNames.filter { it.lowercase(Locale.US) !in listed }, entries)
+            .map { withVerdict(it) }
         return encodeRecord(items)
     }
 
@@ -149,20 +167,33 @@ object InstalledPatchContents {
         existing: String?,
         entries: List<DpFileListEntry>,
         cpkNames: List<String>,
+        verdicts: Map<String, Pair<Long, PatchContentVerdict>> = emptyMap(),
     ): String {
         val recorded = parseRecord(existing)
-        if (recorded.isEmpty()) return recordFor(entries, cpkNames)
-        val fresh = parseRecord(recordFor(entries, cpkNames))
+        if (recorded.isEmpty()) return recordFor(entries, cpkNames, verdicts)
+        val fresh = parseRecord(recordFor(entries, cpkNames, verdicts))
         val known = recorded.map { it.name.lowercase(Locale.US) }.toSet()
+        // A replaced component keeps its place but takes the fresh
+        // verdict the scan sampled from its new inner files.
+        val freshByName = fresh.associateBy { it.name.lowercase(Locale.US) }
+        val kept = recorded.map { old ->
+            val freshVerdict = freshByName[old.name.lowercase(Locale.US)]
+            if (freshVerdict?.verdict != null) {
+                old.copy(
+                    cachedSize = freshVerdict.cachedSize,
+                    verdict = freshVerdict.verdict,
+                )
+            } else {
+                old
+            }
+        }
         // New components append below every recorded priority, whatever
         // priority their own pack gave them.
         var next = recorded.minOf { it.priority } - 1
-        val merged = recorded + fresh
+        val merged = kept + fresh
             .filter { it.name.lowercase(Locale.US) !in known }
             .map { it.copy(priority = next--) }
-        return merged.joinToString("\n") {
-            "${it.priority}\t${it.unknown0}\t${it.unknown1}\t${it.name}"
-        }
+        return merged.joinToString("\n") { it.encode() }
     }
 
     // ---- reading ---------------------------------------------------------
@@ -227,14 +258,28 @@ object InstalledPatchContents {
         return order.map { recorded ->
             val file = byLower.getValue(recorded.name.lowercase(Locale.US))
             val entry = entryByLower[recorded.name.lowercase(Locale.US)]
+            // What the component is comes from its inner files, sampled
+            // by seeking to the CPK's table of contents — or from the
+            // record's cache of that sample, while the size still
+            // matches. The file name only speaks when neither can.
+            val verdict = recorded.verdictFor(file.length())
+                ?: CpkToc.sample(file)?.let { PatchContents.classifyPaths(it) }
+            val byName = PatchContents.categorize(file.name)
+            val category = when {
+                verdict == null -> byName
+                verdict.category == PatchContentCategory.OTHER &&
+                    byName != PatchContentCategory.OTHER -> byName
+                else -> verdict.category
+            }
             InstalledContentItem(
                 name = file.name,
                 size = file.length(),
-                category = PatchContents.categorize(file.name),
+                category = category,
                 enabled = entry != null,
                 priority = entry?.priority ?: recorded.priority,
                 unknown0 = entry?.unknown0 ?: recorded.unknown0,
                 unknown1 = entry?.unknown1 ?: recorded.unknown1,
+                verdict = verdict,
             )
         }
     }
@@ -260,32 +305,63 @@ object InstalledPatchContents {
 
     private fun encodeRecord(items: List<InstalledContentItem>): String =
         items.joinToString("\n") {
-            "${it.priority}\t${it.unknown0}\t${it.unknown1}\t${it.name}"
+            Recorded(
+                it.name, it.priority, it.unknown0, it.unknown1,
+                cachedSize = if (it.verdict != null) it.size else -1L,
+                verdict = it.verdict,
+            ).encode()
         }
 
-    /** One recorded place: name, priority and the record constants. */
+    /**
+     * One recorded place: name, priority, the record constants, and —
+     * since the contents menu learned to read a CPK's inner files — a
+     * cache of that verdict, guarded by the file size it was sampled at.
+     * A record written before the cache existed simply has no fifth
+     * field and the verdict is sampled fresh.
+     */
     private data class Recorded(
         val name: String,
         val priority: Int,
         val unknown0: Int,
         val unknown1: Int,
-    )
+        val cachedSize: Long = -1L,
+        val verdict: PatchContentVerdict? = null,
+    ) {
+        fun verdictFor(size: Long): PatchContentVerdict? =
+            if (cachedSize == size) verdict else null
+
+        fun encode(): String {
+            val base = "$priority\t$unknown0\t$unknown1\t$name"
+            return if (verdict != null && cachedSize >= 0) {
+                "$base\t$cachedSize@${verdict.encode()}"
+            } else {
+                base
+            }
+        }
+    }
 
     private fun parseRecord(record: String?): List<Recorded> {
         if (record.isNullOrBlank()) return emptyList()
         val seen = HashSet<String>()
         return record.lines().mapNotNull { line ->
-            val parts = line.split('\t', limit = 4)
+            val parts = line.split('\t', limit = 5)
             if (parts.size < 4) return@mapNotNull null
             val priority = parts[0].trim().toIntOrNull() ?: return@mapNotNull null
             val unknown0 = parts[1].trim().toIntOrNull() ?: return@mapNotNull null
             val unknown1 = parts[2].trim().toIntOrNull() ?: return@mapNotNull null
             val name = parts[3].trim()
             if (name.isEmpty() || !seen.add(name.lowercase(Locale.US))) {
-                null
-            } else {
-                Recorded(name, priority, unknown0, unknown1)
+                return@mapNotNull null
             }
+            val cache = parts.getOrNull(4)?.trim()
+            val cachedSize = cache?.substringBefore('@')?.toLongOrNull() ?: -1L
+            val verdict = cache?.substringAfter('@', "")
+                ?.let { PatchContentVerdict.decode(it) }
+            Recorded(
+                name, priority, unknown0, unknown1,
+                cachedSize = if (verdict != null) cachedSize else -1L,
+                verdict = verdict,
+            )
         }
     }
 

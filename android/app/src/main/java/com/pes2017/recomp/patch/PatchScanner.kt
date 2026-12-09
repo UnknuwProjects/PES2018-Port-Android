@@ -83,6 +83,7 @@ class PatchScanner(private val scratchDir: File) {
                                     consecutive = true,
                                     variant = if (head.size > 4) head[4].toInt() and 0xFF else 0,
                                     loose = true,
+                                    verdict = looseVerdict(head, stream),
                                 )
                                 addCpk(cpks, candidate, warnings)
                                 continue
@@ -646,6 +647,7 @@ class PatchScanner(private val scratchDir: File) {
             return null
         }
         var variant = -1
+        var verdict: PatchContentVerdict? = null
         try {
             val magic = prefix.readInner(inner, 0x40)
             if (magic.size >= 4 &&
@@ -657,6 +659,19 @@ class PatchScanner(private val scratchDir: File) {
                 )
             }
             if (magic.size > 4) variant = magic[4].toInt() and 0xFF
+            // The same prefix usually holds the CPK's table of contents,
+            // which is what names a numbered component in the contents
+            // menu. A table past the prefix is no failure: the component
+            // falls back to its file name.
+            verdict = try {
+                val sample = prefix.readInner(
+                    inner,
+                    minOf(inner.size, PREFIX_BYTES.toLong()).toInt(),
+                )
+                CpkToc.sample(sample)?.let { PatchContents.classifyPaths(it) }
+            } catch (_: StfsException) {
+                null
+            }
         } catch (e: StfsException) {
             if (e.kind != StfsErrorKind.TRUNCATED) throw stfsFailure(entry.path, e)
             warnings.add(
@@ -674,6 +689,7 @@ class PatchScanner(private val scratchDir: File) {
                 startBlock = inner.start,
                 consecutive = inner.consecutive,
                 variant = variant,
+                verdict = verdict,
             ),
         )
     }
@@ -966,6 +982,22 @@ class PatchScanner(private val scratchDir: File) {
         return magic == "CON " || magic == "LIVE" || magic == "PIRS"
     }
 
+    /**
+     * What a loose CPK contains, from its table of contents. The head
+     * already read usually covers the table; when the header says it runs
+     * further, read on a little — bounded, so classifying a numbered pack
+     * never turns into extracting it. The stream is sequential and the
+     * rest of the entry is skipped either way.
+     */
+    private fun looseVerdict(head: ByteArray, stream: InputStream): PatchContentVerdict? {
+        var sample = head
+        val end = CpkToc.tocEnd(head)
+        if (end != null && end > head.size && end <= MAX_TOC_SAMPLE) {
+            sample = head + readUpTo(stream, (end - head.size).toInt())
+        }
+        return CpkToc.sample(sample)?.let { PatchContents.classifyPaths(it) }
+    }
+
     private fun readUpTo(input: InputStream, limit: Int): ByteArray {
         val out = ByteArrayOutputStream(minOf(limit, COPY_BUFFER))
         val buffer = ByteArray(minOf(COPY_BUFFER, limit.coerceAtLeast(1)))
@@ -983,6 +1015,9 @@ class PatchScanner(private val scratchDir: File) {
         const val TITLE_ID = 0x4A3007D3L
         const val PREFIX_BYTES = 0x20000
         const val OUTSIDE_HEAD = 0x400
+
+        /** Most head bytes read to sample one CPK's table of contents. */
+        const val MAX_TOC_SAMPLE = 4 * 1024 * 1024
         const val TITLE_FIELD_END = 0x364
         const val MAX_SAVE_CON = 128L * 1024 * 1024
         const val MAX_DP_BYTES = 1024 * 1024
@@ -1034,6 +1069,7 @@ class PatchScanner(private val scratchDir: File) {
         val loose: Boolean = false,
         val listed: Boolean = false,
         val priority: Int? = null,
+        val verdict: PatchContentVerdict? = null,
     ) {
         fun toPlanned(listed: Boolean, priority: Int?): PlannedCpk = PlannedCpk(
             innerName = innerName,
@@ -1047,6 +1083,7 @@ class PatchScanner(private val scratchDir: File) {
             priority = priority,
             listed = listed,
             loose = loose,
+            verdict = verdict,
         )
     }
 

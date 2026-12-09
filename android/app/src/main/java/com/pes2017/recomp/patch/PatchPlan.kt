@@ -46,6 +46,12 @@ data class PlannedCpk(
     val listed: Boolean,
     /** True when the source entry is the CPK itself, not an STFS wrapper. */
     val loose: Boolean = false,
+    /**
+     * What the CPK's inner files say it is, sampled from its table of
+     * contents during the scan. Null when the table could not be sampled;
+     * the contents menu then falls back to the file name.
+     */
+    val verdict: PatchContentVerdict? = null,
 )
 
 data class PlannedDpFileList(

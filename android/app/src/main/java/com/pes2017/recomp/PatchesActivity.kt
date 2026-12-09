@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import com.pes2017.recomp.patch.InstalledContentItem
 import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContentVerdict
 import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchFormat
 import com.pes2017.recomp.patch.PatchesDashboard
@@ -56,6 +57,7 @@ class PatchesActivity : LocalizedActivity() {
     /** One switch per installed CPK, keyed by file name. */
     private val contentSwitches = LinkedHashMap<String, SwitchCompat>()
     private val contentCategories = HashMap<String, PatchContentCategory>()
+    private val contentVerdicts = HashMap<String, PatchContentVerdict?>()
     private val contentCategorySwitches =
         HashMap<PatchContentCategory, SwitchCompat>()
     private var syncingContents = false
@@ -135,7 +137,12 @@ class PatchesActivity : LocalizedActivity() {
         contentsActions = findViewById(R.id.patch_contents_actions)
         contentsApply = findViewById(R.id.patch_contents_apply)
         contentsKeepStock.setOnClickListener {
-            setContentsChecked { it in PatchContents.STOCK_PRESENTATION }
+            setContentsChecked { name ->
+                PatchContents.keepStockOff(
+                    contentCategories[name] ?: PatchContentCategory.OTHER,
+                    contentVerdicts[name],
+                )
+            }
         }
         findViewById<Button>(R.id.patch_contents_all_on).setOnClickListener {
             setContentsChecked { false }
@@ -301,7 +308,7 @@ class PatchesActivity : LocalizedActivity() {
         contentsGroup.visibility = visibility
         contentsActions.visibility = visibility
         contentsKeepStock.visibility = if (
-            show && items.any { it.category in PatchContents.STOCK_PRESENTATION }
+            show && items.any { PatchContents.keepStockOff(it.category, it.verdict) }
         ) {
             View.VISIBLE
         } else {
@@ -311,6 +318,7 @@ class PatchesActivity : LocalizedActivity() {
             contentsSignature = null
             contentSwitches.clear()
             contentCategories.clear()
+            contentVerdicts.clear()
             contentCategorySwitches.clear()
             contentsGroup.removeAllViews()
             return
@@ -322,7 +330,7 @@ class PatchesActivity : LocalizedActivity() {
                 items.size,
             )
         val signature = items.joinToString("|") {
-            "${it.name}:${it.size}:${it.enabled}"
+            "${it.name}:${it.size}:${it.enabled}:${it.category}"
         }
         if (signature == contentsSignature) return
         contentsSignature = signature
@@ -333,6 +341,7 @@ class PatchesActivity : LocalizedActivity() {
         contentsGroup.removeAllViews()
         contentSwitches.clear()
         contentCategories.clear()
+        contentVerdicts.clear()
         contentCategorySwitches.clear()
         val grouped = items.groupBy { it.category }
         for (category in PatchContentCategory.values()) {
@@ -356,7 +365,7 @@ class PatchesActivity : LocalizedActivity() {
                         R.string.patch_import_component_toggle,
                         item.name,
                         PatchFormat.formatBytes(item.size),
-                    )
+                    ) + composition(item.category, item.verdict)
                     isChecked = item.enabled
                     minHeight = (48 * resources.displayMetrics.density).toInt()
                     setPadding((28 * resources.displayMetrics.density).toInt(), 0, 0, 0)
@@ -373,6 +382,7 @@ class PatchesActivity : LocalizedActivity() {
                 }
                 contentSwitches[item.name] = switch
                 contentCategories[item.name] = category
+                contentVerdicts[item.name] = item.verdict
                 contentsGroup.addView(switch)
                 switch
             }
@@ -388,11 +398,11 @@ class PatchesActivity : LocalizedActivity() {
         syncContentsApply()
     }
 
-    /** Turns off every component whose category [off] accepts; on for the rest. */
-    private fun setContentsChecked(off: (PatchContentCategory) -> Boolean) {
+    /** Turns off every component [off] accepts by name; on for the rest. */
+    private fun setContentsChecked(off: (String) -> Boolean) {
         syncingContents = true
         contentSwitches.forEach { (name, switch) ->
-            switch.isChecked = !off(contentCategories[name] ?: PatchContentCategory.OTHER)
+            switch.isChecked = !off(name)
         }
         // Category switches follow their files.
         contentCategorySwitches.forEach { (category, switch) ->
@@ -438,6 +448,23 @@ class PatchesActivity : LocalizedActivity() {
         )
     }
 
+    /**
+     * A mixed component's composition, largest shares first, so the
+     * player sees what turning it off would also lose.
+     */
+    private fun composition(
+        category: PatchContentCategory,
+        verdict: PatchContentVerdict?,
+    ): String {
+        if (category != PatchContentCategory.MIXED || verdict == null) return ""
+        return verdict.shares.take(3).joinToString(
+            separator = " · ",
+            prefix = "\n",
+        ) { (shareCategory, percent) ->
+            "${categoryLabel(shareCategory)} $percent%"
+        }
+    }
+
     private fun categoryLabel(category: PatchContentCategory): String = getString(
         when (category) {
             PatchContentCategory.CLUB_PLAYER -> R.string.patch_category_club_player
@@ -454,6 +481,7 @@ class PatchesActivity : LocalizedActivity() {
             PatchContentCategory.LOGO -> R.string.patch_category_logo
             PatchContentCategory.DATABASE -> R.string.patch_category_database
             PatchContentCategory.LANGUAGE -> R.string.patch_category_language
+            PatchContentCategory.MIXED -> R.string.patch_category_mixed
             PatchContentCategory.OTHER -> R.string.patch_category_other
         },
     )

@@ -531,7 +531,7 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="patches_patch_none">No data pack installed. INSTALL PATCH opens the import flow.</string>
     <string name="patches_patch_incomplete">INCOMPLETE · The data pack is missing files. REPLACE it, or remove it and use the game as it is.</string>
     <string name="patches_patch_hint">The data pack lives in the game folder. RESTORE puts the previous one back.</string>
-    <string name="patches_contents_hint">Turn a category or file off and the game stops loading it. The file stays installed, nothing is reinstalled, and turning it back on restores it. Takes effect the next time the game starts. Categories are read from file names, so a file whose name says nothing is shown as not known.</string>
+    <string name="patches_contents_hint">Turn a category or file off and the game stops loading it. The file stays installed, nothing is reinstalled, and turning it back on restores it. Takes effect the next time the game starts. Categories are read from the files inside each component, so even a numbered file is named by what it replaces; one that cannot be read is shown as not known.</string>
     <string name="patches_contents_apply">APPLY CONTENTS</string>
     <string name="patches_contents_all_on">TURN EVERYTHING ON</string>
     <string name="patches_contents_applied">Patch contents updated</string>
@@ -625,7 +625,7 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="patch_import_nothing">Tick PATCH or EDITED DATA to install something.</string>
     <string name="patch_import_install">INSTALL PATCH</string>
     <string name="patch_import_contents">PATCH CONTENTS</string>
-    <string name="patch_import_contents_hint">Everything is on by default. Turn a category or file off to leave it out; the list inside the game is rebuilt to name only what installs. Categories are read from file names, so a file whose name says nothing is shown as not known.</string>
+    <string name="patch_import_contents_hint">Everything is on by default. Turn a category or file off to leave it out; the list inside the game is rebuilt to name only what installs. Categories are read from the files inside each component, so even a numbered file is named by what it replaces; one that cannot be read is shown as not known.</string>
     <string name="patch_import_keep_stock">KEEP STOCK INTRO / MENU / LOADING</string>
     <string name="patch_import_category_toggle">%1$s · %2$d files, %3$s</string>
     <string name="patch_import_component_toggle">%1$s · %2$s</string>
@@ -643,7 +643,8 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="patch_category_logo">LOGOS &amp; EMBLEMS</string>
     <string name="patch_category_database">DATABASE</string>
     <string name="patch_category_language">LANGUAGE &amp; TEXT</string>
-    <string name="patch_category_other">NOT KNOWN FROM THE NAME</string>
+    <string name="patch_category_mixed">MIXED CONTENTS</string>
+    <string name="patch_category_other">NOT KNOWN</string>
     <string name="patch_import_copy_move_title">Copy or move the patch file?</string>
     <string name="patch_import_copy_move_body">Copy keeps %1$s where it is. Move deletes it (%2$s) after the install is verified and finished, freeing that space; if the install fails or is stopped, the file is kept. Move does not lower the peak space above, because both copies exist until the install ends.</string>
     <string name="patch_import_move_partial">Some components are unticked, and they live only inside the patch file, so it is kept. Copy installs the ticked components and leaves the file where it is.</string>
