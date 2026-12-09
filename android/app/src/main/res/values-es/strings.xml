@@ -485,7 +485,7 @@
     <string name="patches_header_game">Carpeta del juego:\n%1$s</string>
     <string name="patches_header_no_game_body">Elige una carpeta del juego antes de poder instalar un parche.</string>
     <string name="patches_header_iso">EL JUEGO ES UNA IMAGEN DE DISCO</string>
-    <string name="patches_header_iso_body">Los parches se instalan en una carpeta del juego extraída. Este juego se ejecuta directamente desde la imagen de disco:\n%1$s</string>
+    <string name="patches_header_iso_body">Los parches se instalan junto a la imagen de disco, con sus partidas y DLC. Este juego se ejecuta directamente desde la imagen:\n%1$s</string>
     <string name="patches_header_system">GUARDADO GLOBAL · %1$s</string>
     <string name="patches_system_untouched">sin tocar</string>
     <string name="patches_system_updated">actualizado por un parche</string>

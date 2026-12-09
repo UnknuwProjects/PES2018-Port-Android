@@ -485,7 +485,7 @@
     <string name="patches_header_game">Pasta do jogo:\n%1$s</string>
     <string name="patches_header_no_game_body">Escolha uma pasta do jogo antes que um patch possa ser instalado.</string>
     <string name="patches_header_iso">O JOGO É UMA IMAGEM DE DISCO</string>
-    <string name="patches_header_iso_body">Patches são instalados numa pasta do jogo extraída. Este jogo roda direto da imagem de disco:\n%1$s</string>
+    <string name="patches_header_iso_body">Patches são instalados ao lado da imagem de disco, com seus saves e DLC. Este jogo roda direto da imagem:\n%1$s</string>
     <string name="patches_header_system">SAVE GLOBAL · %1$s</string>
     <string name="patches_system_untouched">intocado</string>
     <string name="patches_system_updated">atualizado por um patch</string>

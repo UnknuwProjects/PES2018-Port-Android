@@ -491,7 +491,7 @@
     <string name="patches_header_game">Game folder:\n%1$s</string>
     <string name="patches_header_no_game_body">Choose a game folder before a patch can be installed.</string>
     <string name="patches_header_iso">GAME IS A DISC IMAGE</string>
-    <string name="patches_header_iso_body">Patches are installed into an extracted game folder. This game runs straight from the disc image:\n%1$s</string>
+    <string name="patches_header_iso_body">Patches install beside the disc image, with its saves and DLC. This game runs straight from the image:\n%1$s</string>
     <string name="patches_header_system">GLOBAL SAVE · %1$s</string>
     <string name="patches_system_untouched">untouched</string>
     <string name="patches_system_updated">updated by a patch</string>

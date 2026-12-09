@@ -165,8 +165,8 @@ class PatchesActivity : LocalizedActivity() {
         lastState = state
         val path = prefs.gameDirectory
         val hasGame = path.isNotEmpty() && File(path, "default.xex").isFile
-        // The game can be the disc image itself: a real game, but one with
-        // no folder of loose files for a patch to be installed into.
+        // The game can be the disc image itself: patches install beside
+        // it, in the same folder its saves and DLC already use.
         val isImage = path.isNotEmpty() && File(path).isFile
 
         headerStatus.setText(
@@ -180,7 +180,7 @@ class PatchesActivity : LocalizedActivity() {
             },
         )
         headerStatus.setTextColor(getColor(if (hasGame || isImage) R.color.pes_blue else R.color.pes_red))
-        selectFolder.visibility = if (hasGame) View.GONE else View.VISIBLE
+        selectFolder.visibility = if (hasGame || isImage) View.GONE else View.VISIBLE
         headerGame.text = when {
             isImage -> getString(R.string.patches_header_iso_body, path)
             hasGame -> getString(R.string.patches_header_game, path)

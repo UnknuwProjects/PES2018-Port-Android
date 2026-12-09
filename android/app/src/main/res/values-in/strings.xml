@@ -485,7 +485,7 @@
     <string name="patches_header_game">Folder game:\n%1$s</string>
     <string name="patches_header_no_game_body">Pilih folder game sebelum patch bisa diinstal.</string>
     <string name="patches_header_iso">GAME BERUPA DISC IMAGE</string>
-    <string name="patches_header_iso_body">Patch diinstal ke folder game hasil ekstrak. Game ini berjalan langsung dari disc image:\n%1$s</string>
+    <string name="patches_header_iso_body">Patch diinstal di samping disc image, bersama save dan DLC-nya. Game ini berjalan langsung dari disc image:\n%1$s</string>
     <string name="patches_header_system">SAVE GLOBAL · %1$s</string>
     <string name="patches_system_untouched">belum diubah</string>
     <string name="patches_system_updated">diperbarui oleh patch</string>

@@ -123,7 +123,7 @@ data class StorageFacts(
         ): StorageFacts {
             val problem = when {
                 !root.isDirectory -> "the folder above the game folder is not readable"
-                !File(game, GameFolder.XEX).isFile -> "the game folder has no ${GameFolder.XEX}"
+                !game.isFile && !File(game, GameFolder.XEX).isFile -> "the game folder has no ${GameFolder.XEX}"
                 else -> null
             }
             return StorageFacts(
