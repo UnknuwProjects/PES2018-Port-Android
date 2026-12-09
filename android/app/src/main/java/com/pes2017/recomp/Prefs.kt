@@ -663,7 +663,7 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_WELCOME, value).apply()
 
     var autoLaunch: Boolean
-        get() = store.getBoolean(KEY_AUTO_LAUNCH, true)
+        get() = false // the launcher waits; Play is always pressed by hand
         set(value) = store.edit().putBoolean(KEY_AUTO_LAUNCH, value).apply()
 
     /**
