@@ -234,6 +234,10 @@ class StfsPackageTest {
         assertEquals(16, v16.version)
         assertEquals(67, v16.kindByte)
 
+        val base = SavePayloadParser.parse(SyntheticStfs.saveDataBin(14, teams = 300), 96)
+        assertEquals(300, base.teams)
+        assertEquals(300, base.field0x14)
+
         val king = SavePayloadParser.parse(SyntheticStfs.saveDataBin(14, teams = 700), 96)
         assertEquals(700, king.teams)
         assertEquals(700, king.field0x14)
@@ -250,8 +254,8 @@ class StfsPackageTest {
         expectMalformed(wrongPlayers)
 
         val belowRange = gemboxData.copyOf()
-        ByteBuffer.wrap(belowRange).putInt(0x10, 400)
-        ByteBuffer.wrap(belowRange).putInt(0x14, 400)
+        ByteBuffer.wrap(belowRange).putInt(0x10, 299)
+        ByteBuffer.wrap(belowRange).putInt(0x14, 299)
         expectMalformed(belowRange)
 
         val aboveRange = gemboxData.copyOf()
