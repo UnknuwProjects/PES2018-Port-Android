@@ -260,6 +260,20 @@
     <string name="settings_hint">Gambar, performa, kontrol dan file game untuk port ini.</string>
     <string name="patches_menu_hint">Paket data, data edit dan versi sebelumnya; terinstal di samping game.</string>
     <string name="install_game">Instal file game</string>
+    <string name="extract_iso">Ekstrak ISO, hemat ruang</string>
+    <string name="extract_iso_hint">Menyalin file game dari disc image ke folder di sampingnya. Kamu memilih ISO dihapus atau tidak sesudahnya; save, DLC, dan patch tetap di tempatnya.</string>
+    <string name="extract_iso_explained">Ekstrak %1$s (%2$s) ke:
+%3$s
+
+Butuh ruang bebas sekitar 7 GB selama menyalin; bebas %4$s.
+
+Kalau kamu pilih hapus, ISO dihapus hanya setelah game hasil ekstrak diperiksa, membebaskan sekitar %5$s. Kalau ada yang gagal, ISO tetap disimpan.</string>
+    <string name="extract_delete_iso">Ekstrak, hapus ISO</string>
+    <string name="extract_keep_iso">Ekstrak, simpan ISO</string>
+    <string name="extract_verifying">Memeriksa game hasil ekstrak…</string>
+    <string name="extract_verify_failed">Game hasil ekstrak tidak lolos pemeriksaan, jadi tidak ada yang diubah dan ISO tetap disimpan.</string>
+    <string name="extract_done_deleted">Sudah diekstrak dan diperiksa. ISO dihapus, ruangnya kembali.</string>
+    <string name="extract_delete_failed">Sudah diekstrak dan diperiksa, tapi ISO tidak bisa dihapus. Kamu bisa menghapusnya sendiri.</string>
     <string name="install_hint">Arahkan ini ke disc image (.iso) dari salinan PES 2018 milikmu, atau ke folder tempat file-nya diekstrak (default.xex dan arsip .cpk). Hanya file yang dibutuhkan game yang disalin ke penyimpanan aplikasi sendiri; dibutuhkan sekitar 7 GB ruang kosong.</string>
     <string name="status_not_installed">Belum ada data game.\n\nAplikasi ini tidak berisi data game. Main untuk menginstal salinan milikmu, atau arahkan aplikasi ke folder tempat game diekstrak.</string>
     <string name="status_ready">Siap bertanding.\nFolder game: %1$s</string>

@@ -266,6 +266,20 @@
     <string name="settings_hint">Picture, performance, controls and game files for this port.</string>
     <string name="patches_menu_hint">Data packs, edited data and the previous versions; installs beside the game.</string>
     <string name="install_game">Install the game files</string>
+    <string name="extract_iso">Extract the ISO and save space</string>
+    <string name="extract_iso_hint">Copies the game files out of the disc image into a folder beside it. You choose whether the ISO is deleted afterwards; saves, DLC and patches stay where they are.</string>
+    <string name="extract_iso_explained">Extract %1$s (%2$s) into:
+%3$s
+
+About 7 GB of free space is needed while it copies; %4$s is free.
+
+If you choose delete, the ISO is removed only after the extracted game is checked, freeing about %5$s. If anything fails, the ISO is kept.</string>
+    <string name="extract_delete_iso">Extract, delete ISO</string>
+    <string name="extract_keep_iso">Extract, keep ISO</string>
+    <string name="extract_verifying">Checking the extracted game…</string>
+    <string name="extract_verify_failed">The extracted game did not check out, so nothing was changed and the ISO was kept.</string>
+    <string name="extract_done_deleted">Extracted and checked. The ISO was deleted, so the space is back.</string>
+    <string name="extract_delete_failed">Extracted and checked, but the ISO could not be deleted. You can remove it yourself.</string>
     <string name="install_hint">Point this at a disc image (.iso) of your own PES 2018 copy, or at the folder its files were extracted to (default.xex and the .cpk archives). Only the files the game needs are copied into the app\'s own storage; about 7 GB of free space is wanted.</string>
     <string name="status_not_installed">No game data yet.\n\nThis app contains no game data. Kick off to install your own copy, or point the app at the folder it was extracted to.</string>
     <string name="status_ready">Match ready.\nGame folder: %1$s</string>

@@ -260,6 +260,20 @@
     <string name="settings_hint">Imagen, rendimiento, controles y archivos del juego para este port.</string>
     <string name="patches_menu_hint">Paquetes de datos, datos editados y las versiones anteriores; se instala junto al juego.</string>
     <string name="install_game">Instalar los archivos del juego</string>
+    <string name="extract_iso">Extraer la ISO y ahorrar espacio</string>
+    <string name="extract_iso_hint">Copia los archivos del juego desde la imagen de disco a una carpeta junto a ella. Tú eliges si la ISO se borra después; partidas, DLC y parches se quedan donde están.</string>
+    <string name="extract_iso_explained">¿Extraer %1$s (%2$s) en:
+%3$s
+
+Se necesitan unos 7 GB libres mientras copia; hay %4$s libres.
+
+Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraído, liberando unos %5$s. Si algo falla, la ISO se conserva.</string>
+    <string name="extract_delete_iso">Extraer, borrar ISO</string>
+    <string name="extract_keep_iso">Extraer, conservar ISO</string>
+    <string name="extract_verifying">Comprobando el juego extraído…</string>
+    <string name="extract_verify_failed">El juego extraído no pasó la comprobación, así que no se cambió nada y la ISO se conservó.</string>
+    <string name="extract_done_deleted">Extraído y comprobado. La ISO se borró y el espacio volvió.</string>
+    <string name="extract_delete_failed">Extraído y comprobado, pero la ISO no se pudo borrar. Puedes eliminarla tú.</string>
     <string name="install_hint">Apunta esto a una imagen de disco (.iso) de tu propia copia de PES 2018, o a la carpeta donde se extrajeron sus archivos (default.xex y los archivos .cpk). Solo se copian al almacenamiento propio de la app los archivos que el juego necesita; hacen falta unos 7 GB de espacio libre.</string>
     <string name="status_not_installed">Aún no hay datos del juego.\n\nEsta app no contiene datos del juego. Juega para instalar tu propia copia, o apunta la app a la carpeta donde se extrajo.</string>
     <string name="status_ready">Listo para el partido.\nCarpeta del juego: %1$s</string>

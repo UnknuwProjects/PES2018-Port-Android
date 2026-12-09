@@ -61,6 +61,9 @@ class InstallActivity : LocalizedActivity() {
     @Volatile
     private var copying = false
 
+    /** The player's choice in the extract dialog; the image goes only if this is set. */
+    private var deleteIsoAfter = false
+
     @Volatile
     private var activeCopyStream: java.io.InputStream? = null
 
@@ -176,6 +179,7 @@ class InstallActivity : LocalizedActivity() {
         const val EXTRA_INITIAL_PATH = "initial_path"
         const val EXTRA_AUTO_START = "auto_start"
         const val EXTRA_REQUIRED = "required"
+        const val EXTRA_EXTRACT_ISO = "extract_iso"
     }
 
     private fun useSource(path: String) {
@@ -184,7 +188,31 @@ class InstallActivity : LocalizedActivity() {
         begin.isEnabled = NativeBridge.isLoaded()
     }
 
+    private fun importDir(): File = File(getExternalFilesDir(null) ?: filesDir, "import")
+
+    private fun inImport(file: File): Boolean = try {
+        file.canonicalPath.startsWith(importDir().canonicalPath + File.separator)
+    } catch (_: Throwable) { false }
+
     private fun gameDirectory(): File {
+        // A disc image extracts beside itself: the folder above the extract
+        // is the folder above the image, so saves, DLC, patches and logs
+        // that already live there stay exactly where they are. An image
+        // copied into import/ is the exception -- that folder is cleaned
+        // up after an install, so nothing may land inside it.
+        val sourceFile = File(source)
+        val image = when {
+            IsoExtract.isIso(sourceFile) -> sourceFile
+            prefs.gameDirectory.isNotEmpty() && IsoExtract.isIso(File(prefs.gameDirectory)) ->
+                File(prefs.gameDirectory)
+            else -> null
+        }
+        if (image != null && !inImport(image)) {
+            val parent = image.absoluteFile.parentFile
+            if (parent != null && parent.isDirectory && parent.canWrite()) {
+                return IsoExtract.targetFor(image)
+            }
+        }
         // Where the player already keeps the game, when there is one and it
         // can be written: the install then lands there -- beside the saves
         // and logs that gather around it -- instead of a second copy under
@@ -454,7 +482,50 @@ class InstallActivity : LocalizedActivity() {
 
     private fun start() {
         if (!NativeBridge.isLoaded() || running) return
+        val sourceFile = File(source)
+        if (IsoExtract.isIso(sourceFile) && !inImport(sourceFile)) {
+            confirmExtract(sourceFile)
+            return
+        }
+        deleteIsoAfter = false
+        checkSpaceAndStart(gameDirectory())
+    }
+
+    /**
+     * Extracting is the player's call, and so is the image's fate: the
+     * dialog says plainly that deleting frees the space, that it happens
+     * only after the extract is verified, and that any failure keeps the
+     * image. Keeping it is offered just as plainly.
+     */
+    private fun confirmExtract(iso: File) {
         val target = gameDirectory()
+        val parent = target.absoluteFile.parentFile
+        val free = try {
+            StatFs((parent ?: target).absolutePath).availableBytes
+        } catch (_: Throwable) { 0L }
+        val fmt = { bytes: Long -> android.text.format.Formatter.formatFileSize(this, bytes) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.extract_iso)
+            .setMessage(
+                getString(
+                    R.string.extract_iso_explained,
+                    iso.name, fmt(iso.length()), target.absolutePath,
+                    fmt(free), fmt(IsoExtract.spaceBack(iso.length())),
+                )
+            )
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.extract_keep_iso) { _, _ ->
+                deleteIsoAfter = false
+                checkSpaceAndStart(target)
+            }
+            .setPositiveButton(R.string.extract_delete_iso) { _, _ ->
+                deleteIsoAfter = true
+                checkSpaceAndStart(target)
+            }
+            .show()
+    }
+
+    private fun checkSpaceAndStart(target: File) {
         target.mkdirs()
 
         val free = StatFs(target.absolutePath).availableBytes
@@ -511,8 +582,10 @@ class InstallActivity : LocalizedActivity() {
         setBusy(false)
 
         if (error == null) {
-            installedDone(target)
+            verifyAndFinish(target)
         } else {
+            // A failed extract keeps the image, whatever was chosen.
+            deleteIsoAfter = false
             progressText.text = getString(R.string.install_failed, error)
             AlertDialog.Builder(this)
                 .setTitle(R.string.install_game)
@@ -528,18 +601,60 @@ class InstallActivity : LocalizedActivity() {
         false
     }
 
-    private fun installedDone(target: File) {
+    /**
+     * The extract is believed only once its executable is present, hashes
+     * to this build's game, and the runtime calls the folder installed.
+     * Until then the image stays and the chosen game does not change.
+     */
+    private fun verifyAndFinish(target: File) {
+        val iso = File(source)
+        val choseDelete = deleteIsoAfter
+        deleteIsoAfter = false
+        progressText.text = getString(R.string.extract_verifying)
+        thread(name = "verify-extract") {
+            val verified = try {
+                val xex = File(target, GameFolder.XEX)
+                xex.isFile && xex.length() > 0 &&
+                    GameFolder.sha256(xex).equals(BuildConfig.PES_XEX_SHA256, ignoreCase = true) &&
+                    safelyInstalled(target)
+            } catch (_: Throwable) { false }
+            handler.post {
+                if (!verified) {
+                    progressText.text = getString(R.string.extract_verify_failed)
+                    AlertDialog.Builder(this@InstallActivity)
+                        .setTitle(R.string.extract_iso)
+                        .setMessage(R.string.extract_verify_failed)
+                        .setPositiveButton(R.string.close, null)
+                        .show()
+                    return@post
+                }
+                // Switch first, delete second: at no point is the chosen
+                // game a file that is about to disappear.
+                prefs.gameDirectory = target.absolutePath
+                val note = when {
+                    !IsoExtract.shouldDelete(choseDelete, true, true, iso, target) ->
+                        R.string.install_done
+                    iso.delete() -> R.string.extract_done_deleted
+                    else -> R.string.extract_delete_failed
+                }
+                installedDone(target, note)
+            }
+        }
+    }
+
+    private fun installedDone(target: File, note: Int = R.string.install_done) {
         prefs.gameDirectory = target.absolutePath
-        progressText.text = getString(R.string.install_done)
-        // The imported copy has done its job and is the size of a disc.
-        File(getExternalFilesDir(null) ?: filesDir, "import").deleteRecursively()
+        progressText.text = getString(note)
+        // The imported copy has done its job and is the size of a disc --
+        // unless the game itself landed in there, which it must not lose.
+        if (!inImport(target)) importDir().deleteRecursively()
         if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
             GameActivity.start(this)
             finish()
         } else {
             AlertDialog.Builder(this)
                 .setTitle(R.string.install_game)
-                .setMessage(R.string.install_done)
+                .setMessage(note)
                 .setPositiveButton(R.string.play) { _, _ ->
                     GameActivity.start(this)
                     finish()

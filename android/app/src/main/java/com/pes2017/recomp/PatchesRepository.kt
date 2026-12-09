@@ -221,7 +221,7 @@ object PatchesRepository {
         val game = File(configured)
         // A disc image is a real game too: its patch, saves and DLC live
         // in the folder beside it, exactly as an extracted folder's do.
-        val isGame = game.isFile ||
+        val isGame = IsoExtract.isIso(game) ||
             (game.isDirectory && File(game, GameFolder.XEX).isFile)
         if (!isGame) return null
         return game.parentFile ?: SaveBackup.savesDir(ctx, prefs).parentFile

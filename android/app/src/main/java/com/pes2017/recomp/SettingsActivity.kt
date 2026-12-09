@@ -215,6 +215,14 @@ class SettingsActivity : LocalizedActivity() {
         findViewById<Button>(R.id.install_game).setOnClickListener {
             startActivity(Intent(this, InstallActivity::class.java))
         }
+        findViewById<Button>(R.id.extract_iso).setOnClickListener {
+            // The installer asks keep-or-delete before anything is copied.
+            startActivity(Intent(this, InstallActivity::class.java).apply {
+                putExtra(InstallActivity.EXTRA_INITIAL_PATH, prefs.gameDirectory)
+                putExtra(InstallActivity.EXTRA_EXTRACT_ISO, true)
+            })
+        }
+        refreshExtractIso()
         findViewById<Button>(R.id.change_folder).setOnClickListener {
             // The picker checks default.xex and writes prefs.gameDirectory; the
             // result only says whether a folder was taken.
@@ -228,6 +236,7 @@ class SettingsActivity : LocalizedActivity() {
                 .setPositiveButton(R.string.reset) { _, _ ->
                     prefs.gameDirectory = ""
                     paths.text = getString(R.string.paths_none)
+                    refreshExtractIso()
                     refreshSaves()
                     refreshDashboard(force = true)
                 }
@@ -284,6 +293,7 @@ class SettingsActivity : LocalizedActivity() {
         // Back from the permission screen, the folder picker or the installer.
         refreshStorageAccess()
         paths.text = pathsText()
+        refreshExtractIso()
         // The saves live beside the game folder, so a folder chosen or
         // forgotten while this screen was away moves them too.
         refreshSaves()
@@ -547,6 +557,15 @@ class SettingsActivity : LocalizedActivity() {
                 }.start()
             }
             .show()
+    }
+
+    /** Extracting only makes sense while the game is the disc image itself. */
+    private fun refreshExtractIso() {
+        val iso = prefs.gameDirectory.isNotEmpty() &&
+            IsoExtract.isIso(java.io.File(prefs.gameDirectory))
+        val visibility = if (iso) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<android.view.View>(R.id.extract_iso).visibility = visibility
+        findViewById<android.view.View>(R.id.extract_iso_hint).visibility = visibility
     }
 
     private fun pathsText(): String =

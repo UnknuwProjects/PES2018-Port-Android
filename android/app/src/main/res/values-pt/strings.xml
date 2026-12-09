@@ -260,6 +260,20 @@
     <string name="settings_hint">Imagem, desempenho, controles e arquivos do jogo para este port.</string>
     <string name="patches_menu_hint">Pacotes de dados, dados editados e as versões anteriores; instala ao lado do jogo.</string>
     <string name="install_game">Instalar os arquivos do jogo</string>
+    <string name="extract_iso">Extrair a ISO e economizar espaço</string>
+    <string name="extract_iso_hint">Copia os arquivos do jogo da imagem de disco para uma pasta ao lado dela. Você escolhe se a ISO é apagada depois; saves, DLC e patches ficam onde estão.</string>
+    <string name="extract_iso_explained">Extrair %1$s (%2$s) para:
+%3$s
+
+São necessários cerca de 7 GB livres enquanto copia; há %4$s livres.
+
+Se você escolher apagar, a ISO só é removida depois que o jogo extraído é conferido, liberando cerca de %5$s. Se algo falhar, a ISO é mantida.</string>
+    <string name="extract_delete_iso">Extrair, apagar ISO</string>
+    <string name="extract_keep_iso">Extrair, manter ISO</string>
+    <string name="extract_verifying">Conferindo o jogo extraído…</string>
+    <string name="extract_verify_failed">O jogo extraído não passou na conferência, então nada foi alterado e a ISO foi mantida.</string>
+    <string name="extract_done_deleted">Extraído e conferido. A ISO foi apagada e o espaço voltou.</string>
+    <string name="extract_delete_failed">Extraído e conferido, mas a ISO não pôde ser apagada. Você pode removê-la.</string>
     <string name="install_hint">Aponte isto para uma imagem de disco (.iso) da sua própria cópia do PES 2018, ou para a pasta onde os arquivos dele foram extraídos (default.xex e os arquivos .cpk). Só os arquivos de que o jogo precisa são copiados para o armazenamento do próprio app; são necessários cerca de 7 GB de espaço livre.</string>
     <string name="status_not_installed">Nenhum dado de jogo ainda.\n\nEste app não contém dados de jogo. Jogue para instalar sua própria cópia, ou aponte o app para a pasta onde ele foi extraído.</string>
     <string name="status_ready">Pronto para a partida.\nPasta do jogo: %1$s</string>
