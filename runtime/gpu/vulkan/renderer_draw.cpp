@@ -2168,11 +2168,9 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     if (call.primitive == 8 && !rectangles) { Skip("rectangle list this pass cannot expand"); return; }
 
     // The match ball (ball_draw.h): PES 2017's vertex shaders at this
-    // title's ball-model index counts. The old 4020 count was PES 2017's
-    // mesh and matched nothing here, so the cheat and frame generation's
-    // ball placement never fired. Drawn larger so it reads on a phone's
-    // screen; the first match and any near miss are logged once, so one
-    // run proves the tuple or names the count that replaced it.
+    // title's ball-model index counts -- a tuple no device run has
+    // matched yet, so the cheat and frame generation's ball placement
+    // stay inert and candidate draws are logged for identification.
     const bool ballDraw = balldraw::IsBallDraw(call.vertexHash, call.indexCount);
     if (ballDraw)
     {
@@ -2181,21 +2179,34 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
             LOGI("renderer: ball draw matched (vs %016llX, %u indices)",
                  (unsigned long long)call.vertexHash, call.indexCount);
     }
-    else if (balldraw::IsBallVertexShader(call.vertexHash) && call.indexed &&
-             call.indexCount >= 1500 && call.indexCount <= 6000)
+    else if (call.indexed && call.indexCount >= 48 && call.indexCount <= 6000 &&
+             (balldraw::IsBallVertexShader(call.vertexHash) ||
+              balldraw::IsBallIndexCount(call.indexCount)))
     {
-        static std::atomic<uint32_t> nearMisses[8]{};
-        static std::atomic<unsigned> nearNext{ 0 };
+        // Candidate census (ball_draw.h): the PES 2017 tuple matches
+        // nothing here, so name every draw that could be the ball --
+        // either shader at any count, any shader at a ball-model count --
+        // once per (shader, count), capped. One match run then shows
+        // which tuple repeats every frame in the colour pass.
+        struct Candidate { std::atomic<uint64_t> vs; std::atomic<uint32_t> count; };
+        static Candidate candidates[24]{};
+        static std::atomic<unsigned> candidateNext{ 0 };
         bool known = false;
-        for (auto& seen : nearMisses)
-            if (seen.load(std::memory_order_relaxed) == call.indexCount) known = true;
-        if (!known && nearNext.load(std::memory_order_relaxed) < 8)
+        for (auto& seen : candidates)
+            if (seen.vs.load(std::memory_order_relaxed) == call.vertexHash &&
+                seen.count.load(std::memory_order_relaxed) == call.indexCount)
+                known = true;
+        if (!known && candidateNext.load(std::memory_order_relaxed) < 24)
         {
-            nearMisses[nearNext.fetch_add(1, std::memory_order_relaxed)]
-                .store(call.indexCount, std::memory_order_relaxed);
-            LOGI("renderer: ball-shader draw at %u indices is not a known ball "
-                 "model (vs %016llX)", call.indexCount,
-                 (unsigned long long)call.vertexHash);
+            Candidate& slot = candidates[candidateNext.fetch_add(
+                1, std::memory_order_relaxed)];
+            slot.vs.store(call.vertexHash, std::memory_order_relaxed);
+            slot.count.store(call.indexCount, std::memory_order_relaxed);
+            LOGI("renderer: ball candidate draw vs %016llX ps %016llX at %u "
+                 "indices (primitive %u)",
+                 (unsigned long long)call.vertexHash,
+                 (unsigned long long)call.pixelHash, call.indexCount,
+                 call.primitive);
         }
     }
     const bool isBall = g.ballScale != 1.0f && ballDraw;

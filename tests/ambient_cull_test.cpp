@@ -149,6 +149,16 @@ namespace
         other.vertexShader = 0x5867DE0B52B6EFCEull;
         other.indexCount = 3000;
         Check(!Denylisted(other), "ball shader at another count is not the ball");
+        // The one near miss a device match produced: the depth shader at
+        // 2880 indices. No ball model on the disc has that count, so it
+        // must not classify as the ball (ball_draw.h).
+        other.vertexShader = 0xEA544757ADDA275Aull;
+        other.indexCount = 2880;
+        Check(!vk::balldraw::IsBallIndexCount(2880), "2880 is no ball model");
+        Check(!vk::balldraw::IsBallDraw(other.vertexShader, 2880),
+              "2880 depth draw is not the ball");
+        Check(vk::balldraw::IsBallIndexCount(3618), "ball000 count is a ball model");
+        Check(!Denylisted(other), "2880 depth draw is not denylisted as the ball");
     }
 
     void Guards()

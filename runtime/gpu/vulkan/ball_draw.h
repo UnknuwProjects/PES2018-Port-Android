@@ -1,16 +1,19 @@
 #pragma once
 // Which draw is the match ball, for the ball-size cheat and frame
-// generation's ball placement. The vertex shaders are the ones PES 2017
-// used -- both are in this title's shader seed and pipeline log -- but
-// the mesh is not: PES 2017's ball was 4020 indices, and no draw in a
-// PES 2018 match matches that count (frame generation reported the
-// ball seen in 0 of 600 frames through whole matches, and the cheat
-// changed nothing on device). The counts below are the index counts of
-// the ball models on this title's disc (common/render/model/ball/*/ball.model
-// in dt15: the index run of each model, read out of the files), so any
-// ball the player picks is recognised, in the colour pass and in the
-// depth/shadow pass alike. A draw with one of these shaders at another
-// count is another mesh and is left alone.
+// generation's ball placement. Still unproven in this title: the vertex
+// shaders are PES 2017's, and on device (beta-6d352fd, three match
+// processes) no draw ever matched the tuple below -- the colour shader
+// never appeared at all, and the depth shader's only draw in range was
+// 2880 indices, once a process as the match got going. 2880 is not a
+// ball model: every ball on the disc (common/render/model/ball/*/ball.model
+// in dt15, all 48 read out) is a single mesh at one of the counts below,
+// with no LOD or shadow twin in the file, and no model in dt12/dt15/
+// dt33/dt35 has a 2880 index run. Scaling that draw would grow a
+// depth-only mesh of unknown identity while the colour ball stayed
+// put, so it is left alone. Until a run names the real tuple, the
+// renderer logs candidate draws (either shader at any count, or any
+// shader at a ball count) once each; the cheat and frame generation's
+// ball placement stay inert rather than guess.
 #include <array>
 #include <cstdint>
 
@@ -36,11 +39,15 @@ namespace vk::balldraw
                vertexShader == kDepthVertexShader;
     }
 
-    inline bool IsBallDraw(uint64_t vertexShader, uint32_t indexCount)
+    inline bool IsBallIndexCount(uint32_t indexCount)
     {
-        if (!IsBallVertexShader(vertexShader)) return false;
         for (const uint32_t count : kIndexCounts)
             if (count == indexCount) return true;
         return false;
+    }
+
+    inline bool IsBallDraw(uint64_t vertexShader, uint32_t indexCount)
+    {
+        return IsBallVertexShader(vertexShader) && IsBallIndexCount(indexCount);
     }
 }
