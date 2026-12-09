@@ -355,6 +355,38 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_GRADE_SHARPNESS, 0).coerceIn(0, 100)
         set(value) = store.edit().putInt(KEY_GRADE_SHARPNESS, value.coerceIn(0, 100)).apply()
 
+    /**
+     * The camera mod (camera_mod.h): four sliders on the panel's
+     * Graphics page, live -- the next camera the title computes
+     * carries them, no restart. Zero everywhere is the game's own
+     * camera exactly; no preset decides or resets them.
+     */
+    var cameraHeight: Int
+        get() = store.getInt(KEY_CAMERA_HEIGHT, 0).coerceIn(-100, 100)
+        set(value) = store.edit().putInt(KEY_CAMERA_HEIGHT, value.coerceIn(-100, 100)).apply()
+
+    var cameraZoom: Int
+        get() = store.getInt(KEY_CAMERA_ZOOM, 0).coerceIn(-100, 100)
+        set(value) = store.edit().putInt(KEY_CAMERA_ZOOM, value.coerceIn(-100, 100)).apply()
+
+    var cameraFov: Int
+        get() = store.getInt(KEY_CAMERA_FOV, 0).coerceIn(-100, 100)
+        set(value) = store.edit().putInt(KEY_CAMERA_FOV, value.coerceIn(-100, 100)).apply()
+
+    var cameraAngle: Int
+        get() = store.getInt(KEY_CAMERA_ANGLE, 0).coerceIn(-100, 100)
+        set(value) = store.edit().putInt(KEY_CAMERA_ANGLE, value.coerceIn(-100, 100)).apply()
+
+    /** The camera mod's BAWAAN button: the game's own camera again. */
+    fun resetCameraMod() {
+        store.edit()
+            .putInt(KEY_CAMERA_HEIGHT, 0)
+            .putInt(KEY_CAMERA_ZOOM, 0)
+            .putInt(KEY_CAMERA_FOV, 0)
+            .putInt(KEY_CAMERA_ANGLE, 0)
+            .apply()
+    }
+
     /** The grade's BAWAAN button: every slider back to neutral. */
     fun resetColorGrade() {
         store.edit()
@@ -717,6 +749,10 @@ class Prefs(context: Context) {
         private const val KEY_GRADE_TINT = "gradeTint"
         private const val KEY_GRADE_GAMMA = "gradeGamma"
         private const val KEY_GRADE_SHARPNESS = "gradeSharpness"
+        private const val KEY_CAMERA_HEIGHT = "cameraHeight"
+        private const val KEY_CAMERA_ZOOM = "cameraZoom"
+        private const val KEY_CAMERA_FOV = "cameraFov"
+        private const val KEY_CAMERA_ANGLE = "cameraAngle"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
         private const val KEY_FORCE_60 = "force60Fps"

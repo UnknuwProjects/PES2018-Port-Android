@@ -9,6 +9,7 @@
 #include "match_state.h"
 #include "env.h"
 #include "replay_skip.h"
+#include "camera_mod.h"
 #ifdef PES17_ANDROID
 #include "android/android.h"
 #endif
@@ -763,6 +764,61 @@ GUEST_HOOK(831B4F60)
         LOGI("wsdiag: GetAspect #%llu self %08X mode %u %ux%u -> f1 %.6f (caller %08X)",
              (unsigned long long)call, self, mode, width, height, ctx.f1.f64, caller);
     }
+}
+
+
+// Camera mod (camera_mod.h): the panel's height/zoom/FOV/angle
+// sliders, live through PES17_CAMERA_* (-100..100, 0 is the title's
+// own camera). The two match-camera compute functions write
+// { target xyz, eye xyz at +16, view angle at +64 } into r4; the hook
+// runs the original first, then moves the eye around the target.
+// All sliders at zero writes nothing back.
+namespace cameramodhook
+{
+    inline float Read(uint32_t address) { return float(*GuestPtr<be<float>>(address)); }
+    inline void Write(uint32_t address, float value) { *GuestPtr<be<float>>(address) = value; }
+
+    inline void Apply(uint32_t out)
+    {
+        static env::LiveValue& height = env::Live("PES17_CAMERA_HEIGHT");
+        static env::LiveValue& zoom = env::Live("PES17_CAMERA_ZOOM");
+        static env::LiveValue& fov = env::Live("PES17_CAMERA_FOV");
+        static env::LiveValue& angle = env::Live("PES17_CAMERA_ANGLE");
+        const cameramod::Params params{ env::LiveReal(height) / 100.0,
+                                        env::LiveReal(zoom) / 100.0,
+                                        env::LiveReal(fov) / 100.0,
+                                        env::LiveReal(angle) / 100.0 };
+        if (!cameramod::Active(cameramod::Clamped(params)) || !out) return;
+        cameramod::Camera camera{};
+        for (int i = 0; i < 3; i++)
+        {
+            camera.target[i] = Read(out + 4 * i);
+            camera.eye[i] = Read(out + 16 + 4 * i);
+        }
+        camera.viewAngle = Read(out + 64);
+        const cameramod::Camera moved = cameramod::Apply(camera, params);
+        for (int i = 0; i < 3; i++) Write(out + 16 + 4 * i, moved.eye[i]);
+        Write(out + 64, moved.viewAngle);
+        static std::atomic<int> announced{ 0 };
+        if (announced++ == 0)
+            LOGI("camera mod: active (height %.0f zoom %.0f fov %.0f angle %.0f)",
+                 params.height * 100, params.zoom * 100, params.fov * 100,
+                 params.angle * 100);
+    }
+}
+
+GUEST_HOOK(8292A458)
+{
+    const uint32_t out = ctx.r4.u32;
+    GUEST_ORIG(8292A458)(ctx, base);
+    cameramodhook::Apply(out);
+}
+
+GUEST_HOOK(8292B0C0)
+{
+    const uint32_t out = ctx.r4.u32;
+    GUEST_ORIG(8292B0C0)(ctx, base);
+    cameramodhook::Apply(out);
 }
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits

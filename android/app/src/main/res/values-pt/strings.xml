@@ -394,6 +394,12 @@ Se você escolher apagar, a ISO só é removida depois que o jogo extraído é c
     <string name="frame_gen">Geração de quadros (30 para 60)</string>
     <string name="frame_gen_hint">O jogo desenha 30 quadros por segundo e um quadro gerado entre cada dois preenche as lacunas, então a tela de 60 Hz fica suave com cerca de metade do trabalho e do calor. Movimento rápido pode parecer macio. Define o limite de 30 fps enquanto estiver ligado.</string>
     <string name="fsr_sharp">Suavidade da nitidez FSR: %1$.1f (0 = mais forte)</string>
+    <string name="camera_section">Mod de câmera</string>
+    <string name="camera_height">Altura da câmera: %1$s</string>
+    <string name="camera_zoom">Zoom da câmera: %1$s</string>
+    <string name="camera_fov">Campo de visão: %1$s</string>
+    <string name="camera_angle">Ângulo da câmera: %1$s</string>
+    <string name="camera_hint">Aplica na hora, sem reiniciar. Tudo em zero é a câmera do jogo; os controles movem-na ao redor da bola.</string>
     <string name="grade_section">Cor da imagem</string>
     <string name="grade_brightness">Brilho: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

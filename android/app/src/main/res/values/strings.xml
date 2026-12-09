@@ -400,6 +400,12 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="frame_gen">Frame generation (30 to 60)</string>
     <string name="frame_gen_hint">The game draws 30 frames a second and a frame made between each two fills the gaps, so the 60 Hz screen stays smooth for about half the work and heat. Fast movement can look soft. Sets the 30 fps limit while on.</string>
     <string name="fsr_sharp">FSR sharpening softness: %1$.1f (0 = strongest)</string>
+    <string name="camera_section">Camera mod</string>
+    <string name="camera_height">Camera height: %1$s</string>
+    <string name="camera_zoom">Camera zoom: %1$s</string>
+    <string name="camera_fov">Field of view: %1$s</string>
+    <string name="camera_angle">Camera angle: %1$s</string>
+    <string name="camera_hint">Applies at once, no restart. Zero everywhere is the game's own camera; the sliders move it around the ball.</string>
     <string name="grade_section">Colour grade</string>
     <string name="grade_brightness">Brightness: %1$s</string>
     <string name="grade_contrast">Contrast: %1$d%%</string>

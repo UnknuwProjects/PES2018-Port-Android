@@ -807,6 +807,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         pushColorGrade()
+        pushCameraMod()
         // For trying other caps without a rebuild: a number in files/fps_limit
         // (adb shell "echo 40 > /sdcard/Android/data/com.unknuw.pes2018.unofficial/files/fps_limit") wins over the switch.
         val fpsOverride = try {
@@ -1066,6 +1067,17 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     }
 
     override fun panelColorGradeChanged() = pushColorGrade()
+
+    override fun panelCameraModChanged() = pushCameraMod()
+
+    /** The stored camera mod into the runtime's live switches. */
+    private fun pushCameraMod() {
+        if (!NativeBridge.isLoaded()) return
+        NativeBridge.nativeSetOption("PES17_CAMERA_HEIGHT", prefs.cameraHeight.toString())
+        NativeBridge.nativeSetOption("PES17_CAMERA_ZOOM", prefs.cameraZoom.toString())
+        NativeBridge.nativeSetOption("PES17_CAMERA_FOV", prefs.cameraFov.toString())
+        NativeBridge.nativeSetOption("PES17_CAMERA_ANGLE", prefs.cameraAngle.toString())
+    }
 
     /** The stored grade into the presenter, in color_grade.h's units. */
     private fun pushColorGrade() {

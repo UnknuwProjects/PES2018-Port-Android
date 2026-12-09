@@ -82,6 +82,9 @@ class PausePanel(
         /** A colour-grade slider moved; the picture follows at once. */
         fun panelColorGradeChanged()
 
+        /** A camera-mod slider moved; the match camera follows at once. */
+        fun panelCameraModChanged()
+
         /** Play a macro, or stop the one playing (developer tools). */
         fun panelMacroPressed()
 
@@ -165,6 +168,8 @@ class PausePanel(
     // the presenter the moment a slider moves, never staged.
     private lateinit var gradeBars: List<SeekBar>
     private lateinit var gradeLabels: List<TextView>
+    private lateinit var cameraBars: List<SeekBar>
+    private lateinit var cameraLabels: List<TextView>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
     private val crowdIds = listOf(
@@ -750,6 +755,7 @@ class PausePanel(
         panel.findViewById<Button>(R.id.panel_gamepad_mapping).setOnClickListener { host.panelOpenGamepadMapping() }
 
         bindGrade(panel)
+        bindCamera(panel)
     }
 
     // ---- colour grade (live, Graphics page) --------------------------------
@@ -831,6 +837,69 @@ class PausePanel(
         gradeBars.forEachIndexed { index, bar ->
             bar.progress = gradeProgress(index)
             gradeLabels[index].text = gradeLabelText(index)
+        }
+        quiet = wasQuiet
+    }
+
+    // ---- camera mod (live, Graphics page) ----------------------------------
+    //
+    // Four sliders over the game's own match camera: height, zoom,
+    // field of view and swing angle. Stored and pushed as they move;
+    // zero everywhere is the camera exactly as the game computes it.
+
+    private fun cameraValue(index: Int): Int = when (index) {
+        0 -> prefs.cameraHeight
+        1 -> prefs.cameraZoom
+        2 -> prefs.cameraFov
+        else -> prefs.cameraAngle
+    }
+
+    private fun cameraLabelText(index: Int): String = when (index) {
+        0 -> activity.getString(R.string.camera_height, signed(prefs.cameraHeight))
+        1 -> activity.getString(R.string.camera_zoom, signed(prefs.cameraZoom))
+        2 -> activity.getString(R.string.camera_fov, signed(prefs.cameraFov))
+        else -> activity.getString(R.string.camera_angle, signed(prefs.cameraAngle))
+    }
+
+    private fun bindCamera(panel: View) {
+        cameraBars = listOf(
+            panel.findViewById(R.id.panel_camera_height),
+            panel.findViewById(R.id.panel_camera_zoom),
+            panel.findViewById(R.id.panel_camera_fov),
+            panel.findViewById(R.id.panel_camera_angle),
+        )
+        cameraLabels = listOf(
+            panel.findViewById(R.id.panel_camera_height_label),
+            panel.findViewById(R.id.panel_camera_zoom_label),
+            panel.findViewById(R.id.panel_camera_fov_label),
+            panel.findViewById(R.id.panel_camera_angle_label),
+        )
+        cameraBars.forEachIndexed { index, bar ->
+            bindBar(bar) { progress ->
+                when (index) {
+                    0 -> prefs.cameraHeight = progress - 100
+                    1 -> prefs.cameraZoom = progress - 100
+                    2 -> prefs.cameraFov = progress - 100
+                    else -> prefs.cameraAngle = progress - 100
+                }
+                cameraLabels[index].text = cameraLabelText(index)
+                host.panelCameraModChanged()
+            }
+        }
+        panel.findViewById<Button>(R.id.panel_camera_reset).setOnClickListener {
+            prefs.resetCameraMod()
+            refreshCamera()
+            host.panelCameraModChanged()
+        }
+        refreshCamera()
+    }
+
+    private fun refreshCamera() {
+        val wasQuiet = quiet
+        quiet = true
+        cameraBars.forEachIndexed { index, bar ->
+            bar.progress = cameraValue(index) + 100
+            cameraLabels[index].text = cameraLabelText(index)
         }
         quiet = wasQuiet
     }
