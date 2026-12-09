@@ -666,7 +666,7 @@
     <string name="combo_delete_explained">Hapus tombol kombinasi %1$s dari pad?</string>
     <string name="combo_full">Pad sudah punya %1$d tombol kombinasi. Hapus satu dulu.</string>
     <string name="combo_pick_title">Tombol kombinasi</string>
-    <string name="combo_pick_hint">Pilih dua sampai empat tombol. Tombol baru menekan semuanya bersamaan.</string>
+    <string name="combo_pick_hint">Pilih dua sampai empat tombol. Tombol baru menekan semuanya bersamaan, dan namanya mengikuti urutan kamu memilihnya.</string>
     <string name="combo_quick">Cepat: %1$s</string>
     <string name="combo_save">Simpan</string>
     <string name="combo_pick_count">Pilih dua sampai empat tombol.</string>

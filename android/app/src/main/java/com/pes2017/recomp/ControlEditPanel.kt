@@ -173,8 +173,8 @@ class ControlEditPanel(
         actions.findViewById<Button>(R.id.edit_done).setOnClickListener { onDone() }
         editCombo.setOnClickListener {
             val element = current ?: return@setOnClickListener
-            pickCombo(element.value) { value ->
-                if (overlay.layout.updateCombo(element, value)) {
+            pickCombo(element.value, element.comboOrder) { value, order ->
+                if (overlay.layout.updateCombo(element, value, order)) {
                     overlay.refresh()
                     show(element)
                     save()
@@ -213,8 +213,8 @@ class ControlEditPanel(
             ).show()
             return
         }
-        pickCombo(PadButtons.QUICK_COMBO) { value ->
-            val element = overlay.layout.addCombo(value) ?: return@pickCombo
+        pickCombo(PadButtons.QUICK_COMBO, PadButtons.QUICK_ORDER) { value, order ->
+            val element = overlay.layout.addCombo(value, order) ?: return@pickCombo
             overlay.select(element)
             overlay.refresh()
             save()
@@ -226,10 +226,17 @@ class ControlEditPanel(
      * on show; the neutral button is the quick pick (sprint + pressure),
      * and saving with the wrong count says so instead of closing.
      */
-    private fun pickCombo(initial: Int, onPicked: (Int) -> Unit) {
+    private fun pickCombo(
+        initial: Int,
+        initialOrder: List<String>,
+        onPicked: (Int, List<String>) -> Unit,
+    ) {
         val choices = PadButtons.comboChoices
         val names = choices.map { it.name(overlay.playStation) }.toTypedArray()
         val checked = BooleanArray(choices.size) { initial and choices[it].value != 0 }
+        // Pick order for the label: first ticked, first named. Unticking
+        // drops a button from the order; ticking it again puts it last.
+        val order = PadButtons.orderFor(initial, initialOrder).toMutableList()
         // AlertDialog drops the multi-choice list when a message is set, which
         // left this dialog with only the quick pick. The hint travels in a
         // custom title above the choices instead, as in PatchesActivity.
@@ -256,13 +263,14 @@ class ControlEditPanel(
             .setCustomTitle(header)
             .setMultiChoiceItems(names, checked) { _, which, isChecked ->
                 checked[which] = isChecked
+                if (isChecked) order.add(choices[which].id) else order.remove(choices[which].id)
                 refreshSave()
             }
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(
                 activity.getString(
                     R.string.combo_quick,
-                    PadButtons.labelFor(PadButtons.QUICK_COMBO, overlay.playStation),
+                    PadButtons.labelFor(PadButtons.QUICK_COMBO, overlay.playStation, PadButtons.QUICK_ORDER),
                 ),
                 null,
             )
@@ -274,6 +282,8 @@ class ControlEditPanel(
                     checked[i] = PadButtons.QUICK_COMBO and choices[i].value != 0
                     dialog.listView.setItemChecked(i, checked[i])
                 }
+                order.clear()
+                order.addAll(PadButtons.QUICK_ORDER)
                 refreshSave()
             }
             refreshSave()
@@ -287,7 +297,7 @@ class ControlEditPanel(
                     return@setOnClickListener
                 }
                 dialog.dismiss()
-                onPicked(value)
+                onPicked(value, order.toList())
             }
         }
         dialog.show()

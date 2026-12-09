@@ -71,11 +71,23 @@ object PadButtons {
     fun presentIn(value: Int): List<Choice> = choices.filter { value and it.value != 0 }
 
     /**
-     * "R1+X" for a combo (or a mapping target), in the active model's
-     * names. A single button is just its name; nothing is an empty label.
+     * The ids in [value], in [order] where it names them (the order the
+     * player picked them), catalogue order for the rest. Ids not in the
+     * value, repeats and unknown ids drop out.
      */
-    fun labelFor(value: Int, playStationNames: Boolean): String =
-        presentIn(value).joinToString("+") { it.name(playStationNames) }
+    fun orderFor(value: Int, order: List<String>): List<String> {
+        val present = presentIn(value)
+        val picked = order.distinct().filter { id -> present.any { it.id == id } }
+        return picked + present.map { it.id }.filter { it !in picked }
+    }
+
+    /**
+     * "R1+X" for a combo (or a mapping target), in the active model's
+     * names and the player's pick order when [order] carries one. A
+     * single button is just its name; nothing is an empty label.
+     */
+    fun labelFor(value: Int, playStationNames: Boolean, order: List<String> = emptyList()): String =
+        orderFor(value, order).joinToString("+") { byId(it)!!.name(playStationNames) }
 
     /** A touch combo holds two to four buttons, and nothing outside the catalogue. */
     fun isComboValue(value: Int): Boolean {
@@ -88,4 +100,7 @@ object PadButtons {
 
     /** The quick pick in the combo dialog: sprint and pressure together. */
     val QUICK_COMBO: Int = NativeBridge.RB or NativeBridge.X
+
+    /** The quick pick's label order: sprint first, as it reads. */
+    val QUICK_ORDER: List<String> = listOf("rb", "x")
 }

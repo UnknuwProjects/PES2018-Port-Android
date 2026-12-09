@@ -666,7 +666,7 @@
     <string name="combo_delete_explained">¿Quitar el botón combo %1$s del mando en pantalla?</string>
     <string name="combo_full">El mando ya tiene %1$d botones combo. Elimina uno primero.</string>
     <string name="combo_pick_title">Botones del combo</string>
-    <string name="combo_pick_hint">Elige de dos a cuatro botones. El botón nuevo los mantiene todos pulsados a la vez.</string>
+    <string name="combo_pick_hint">Elige de dos a cuatro botones. El botón nuevo los mantiene todos pulsados a la vez, y su nombre sigue el orden en que los eliges.</string>
     <string name="combo_quick">Rápido: %1$s</string>
     <string name="combo_save">Guardar</string>
     <string name="combo_pick_count">Elige de dos a cuatro botones.</string>

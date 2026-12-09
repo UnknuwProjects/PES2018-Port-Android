@@ -16,8 +16,14 @@ class ComboButtonsTest {
         assertTrue(PadButtons.isComboValue(value))
         assertEquals(value, PadButtons.guestMask(value))
         assertFalse(PadButtons.holdsLeftTrigger(value))
-        assertEquals("RB+X", PadButtons.labelFor(value, playStationNames = false))
-        assertEquals("R1+X", PadButtons.labelFor(value, playStationNames = true))
+        // No pick order: catalogue order. The quick pick's order reads
+        // sprint first.
+        assertEquals("X+RB", PadButtons.labelFor(value, playStationNames = false))
+        assertEquals("SQUARE+R1", PadButtons.labelFor(value, playStationNames = true))
+        assertEquals(
+            "R1+SQUARE",
+            PadButtons.labelFor(value, playStationNames = true, PadButtons.QUICK_ORDER),
+        )
     }
 
     @Test
@@ -26,7 +32,7 @@ class ComboButtonsTest {
         assertTrue(PadButtons.isComboValue(value))
         assertEquals(NativeBridge.X, PadButtons.guestMask(value))
         assertTrue(PadButtons.holdsRightTrigger(value))
-        assertEquals("R2+X", PadButtons.labelFor(value, playStationNames = true))
+        assertEquals("SQUARE+R2", PadButtons.labelFor(value, playStationNames = true))
     }
 
     @Test
@@ -54,11 +60,11 @@ class ComboButtonsTest {
         val layout = ControlLayout.defaults()
         assertTrue(layout.combos().isEmpty())
 
-        val combo = layout.addCombo(PadButtons.QUICK_COMBO)
+        val combo = layout.addCombo(PadButtons.QUICK_COMBO, PadButtons.QUICK_ORDER)
         assertNotNull(combo)
         combo!!
         assertTrue(ControlLayout.isCombo(combo))
-        assertEquals("R1+X", ControlLayout.labelFor(combo, playStation = true))
+        assertEquals("R1+SQUARE", ControlLayout.labelFor(combo, playStation = true))
         assertEquals(1, layout.combos().size)
 
         val other = NativeBridge.LB or NativeBridge.Y
@@ -71,6 +77,45 @@ class ComboButtonsTest {
         assertTrue(layout.combos().isEmpty())
         // The built-ins cannot be removed through the combo path.
         assertFalse(layout.removeCombo(layout.find("a")!!))
+    }
+
+    @Test
+    fun theLabelFollowsPickOrder() {
+        val value = NativeBridge.A or NativeBridge.RB
+        // No order (an older saved combo): catalogue order, as before.
+        assertEquals("CROSS+R1", PadButtons.labelFor(value, playStationNames = true))
+        // R1 picked first reads first.
+        assertEquals(
+            "R1+CROSS",
+            PadButtons.labelFor(value, playStationNames = true, listOf("rb", "a")),
+        )
+        assertEquals(
+            "RB+A",
+            PadButtons.labelFor(value, playStationNames = false, listOf("rb", "a")),
+        )
+        // Stale, repeated and unknown ids drop out; the rest keep order.
+        assertEquals(
+            listOf("rb", "a"),
+            PadButtons.orderFor(value, listOf("rb", "rb", "y", "nope", "a")),
+        )
+        // A partial order names its buttons first, the rest follow.
+        val three = value or NativeBridge.Y
+        assertEquals(
+            "R1+CROSS+TRIANGLE",
+            PadButtons.labelFor(three, playStationNames = true, listOf("rb")),
+        )
+    }
+
+    @Test
+    fun theLayoutKeepsPickOrder() {
+        val layout = ControlLayout.defaults()
+        val combo = layout.addCombo(NativeBridge.A or NativeBridge.RB, listOf("rb", "a"))!!
+        assertEquals(listOf("rb", "a"), combo.comboOrder)
+        assertEquals("R1+CROSS", ControlLayout.labelFor(combo, playStation = true))
+
+        // Re-picking in the other order rewrites the label with it.
+        assertTrue(layout.updateCombo(combo, NativeBridge.A or NativeBridge.RB, listOf("a", "rb")))
+        assertEquals("CROSS+R1", ControlLayout.labelFor(combo, playStation = true))
     }
 
     @Test

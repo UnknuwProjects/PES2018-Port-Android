@@ -672,7 +672,7 @@
     <string name="combo_delete_explained">Remove the %1$s combo button from the pad?</string>
     <string name="combo_full">The pad already holds %1$d combo buttons. Delete one first.</string>
     <string name="combo_pick_title">Combo buttons</string>
-    <string name="combo_pick_hint">Pick two to four buttons. The new button holds them all down together.</string>
+    <string name="combo_pick_hint">Pick two to four buttons. The new button holds them all down together, and its name follows the order you pick them in.</string>
     <string name="combo_quick">Quick: %1$s</string>
     <string name="combo_save">Save</string>
     <string name="combo_pick_count">Pick two to four buttons.</string>

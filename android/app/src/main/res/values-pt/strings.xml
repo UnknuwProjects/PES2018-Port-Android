@@ -666,7 +666,7 @@
     <string name="combo_delete_explained">Remover o botão combo %1$s do controle na tela?</string>
     <string name="combo_full">O controle já tem %1$d botões combo. Exclua um primeiro.</string>
     <string name="combo_pick_title">Botões do combo</string>
-    <string name="combo_pick_hint">Escolha de dois a quatro botões. O novo botão mantém todos pressionados juntos.</string>
+    <string name="combo_pick_hint">Escolha de dois a quatro botões. O novo botão mantém todos pressionados juntos, e o nome dele segue a ordem em que você os escolhe.</string>
     <string name="combo_quick">Rápido: %1$s</string>
     <string name="combo_save">Salvar</string>
     <string name="combo_pick_count">Escolha de dois a quatro botões.</string>

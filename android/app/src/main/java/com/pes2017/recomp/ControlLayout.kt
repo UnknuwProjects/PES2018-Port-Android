@@ -56,6 +56,8 @@ data class ControlElement(
     val sub: String = "",
     /** What it does without the ball -- defending -- drawn smaller beneath. */
     val sub2: String = "",
+    /** A combo's button ids in pick order, for its label; empty otherwise. */
+    var comboOrder: List<String> = emptyList(),
 )
 
 /**
@@ -82,15 +84,16 @@ class ControlLayout private constructor(
      * null when the value is not a combo or the layout already holds
      * [MAX_COMBOS] of them.
      */
-    fun addCombo(value: Int): ControlElement? {
+    fun addCombo(value: Int, order: List<String> = emptyList()): ControlElement? {
         if (!PadButtons.isComboValue(value)) return null
         if (combos().size >= MAX_COMBOS) return null
         var n = 1
         while (find("$COMBO_PREFIX$n") != null) n++
         val element = ControlElement(
             "$COMBO_PREFIX$n", ControlKind.BUTTON, value,
-            PadButtons.labelFor(value, playStationNames = false),
+            PadButtons.labelFor(value, playStationNames = false, order),
             0.5f, 0.5f, 64f,
+            comboOrder = PadButtons.orderFor(value, order),
         )
         elements.add(element)
         separateFromOthers(element.id)
@@ -98,10 +101,11 @@ class ControlLayout private constructor(
     }
 
     /** Rewrites a combo button's buttons; false when the value is not a combo. */
-    fun updateCombo(element: ControlElement, value: Int): Boolean {
+    fun updateCombo(element: ControlElement, value: Int, order: List<String> = emptyList()): Boolean {
         if (!isCombo(element) || !PadButtons.isComboValue(value)) return false
         element.value = value
-        element.label = PadButtons.labelFor(value, playStationNames = false)
+        element.comboOrder = PadButtons.orderFor(value, order)
+        element.label = PadButtons.labelFor(value, playStationNames = false, element.comboOrder)
         return true
     }
 
@@ -174,6 +178,8 @@ class ControlLayout private constructor(
             if (isCombo(element)) {
                 item.put("kind", "combo")
                 item.put("value", element.value)
+                // Pick order for the label; older builds ignore the field.
+                item.put("order", JSONArray(element.comboOrder))
             }
             array.put(item)
         }
@@ -276,16 +282,22 @@ class ControlLayout private constructor(
                         if (layout.combos().size >= MAX_COMBOS) continue
                         val id = item.optString("id")
                         if (!id.startsWith(COMBO_PREFIX) || layout.find(id) != null) continue
+                        // No order in an older file: catalogue order, as before.
+                        val savedOrder = item.optJSONArray("order")?.let { array ->
+                            List(array.length()) { array.optString(it) }
+                        } ?: emptyList()
+                        val order = PadButtons.orderFor(value, savedOrder)
                         layout.elements.add(
                             ControlElement(
                                 id, ControlKind.BUTTON, value,
-                                PadButtons.labelFor(value, playStationNames = false),
+                                PadButtons.labelFor(value, playStationNames = false, order),
                                 item.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f),
                                 item.optDouble("y", 0.5).toFloat().coerceIn(0.02f, 0.98f),
                                 item.optDouble("size", 64.0).toFloat().coerceIn(32f, 200f),
                                 item.optDouble("alpha", 0.45).toFloat().coerceIn(0.05f, 1f),
                                 item.optBoolean("visible", true),
                                 item.optBoolean("toggle", false),
+                                comboOrder = order,
                             ),
                         )
                         continue
@@ -626,7 +638,9 @@ class ControlLayout private constructor(
         /** The name printed on a control: its Xbox name, or the PlayStation one. */
         fun labelFor(element: ControlElement, playStation: Boolean): String {
             // A combo's name is its buttons, in whichever model is showing.
-            if (isCombo(element)) return PadButtons.labelFor(element.value, playStation)
+            if (isCombo(element)) {
+                return PadButtons.labelFor(element.value, playStation, element.comboOrder)
+            }
             if (!playStation) return element.label
             return when (element.id) {
                 "a" -> "CROSS"
