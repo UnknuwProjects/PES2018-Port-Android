@@ -135,7 +135,7 @@
             android:name=".GamepadMappingActivity"
             android:exported="false"
             android:parentActivityName=".SettingsActivity"
-            android:screenOrientation="fullUser"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 

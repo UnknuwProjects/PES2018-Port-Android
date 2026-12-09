@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 
 /**
@@ -39,6 +40,15 @@ class GamepadMappingActivity : LocalizedActivity() {
     private var waitingGuest: String? = null
     private var waitingDialog: AlertDialog? = null
 
+    /** Focusables in walk order, rebuilt with the page. */
+    private var navItems: List<View> = emptyList()
+    /** Tag of the focused item, so a rebuild keeps the player's place. */
+    private var focusTag: String? = null
+    private var padsSignature: String? = null
+    private var stickDirection = PanelNav.NONE
+    private var stickSteppedAt = 0L
+    private lateinit var scrollView: ScrollView
+
     private val deviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = refreshPads()
         override fun onInputDeviceRemoved(deviceId: Int) = refreshPads()
@@ -52,7 +62,11 @@ class GamepadMappingActivity : LocalizedActivity() {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.pes_panel_deep))
             isFillViewport = true
+            // The pad walks the rows itself; the scroll view must not
+            // trap focus or swallow the hat as a scroll.
+            isFocusable = false
         }
+        scrollView = scroll
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(16))
@@ -100,6 +114,11 @@ class GamepadMappingActivity : LocalizedActivity() {
     private fun refreshPads() {
         pads = connectedPads()
         if (selected >= pads.size) selected = maxOf(0, pads.size - 1)
+        // A pad reports itself changed for presses and touches too;
+        // rebuilding then would throw away focus and scroll mid-walk.
+        val signature = pads.joinToString("|") { "${it.id}:${it.name}" } + "#" + selected
+        if (signature == padsSignature && ::content.isInitialized && content.childCount > 0) return
+        padsSignature = signature
         rebuild()
     }
 
@@ -126,6 +145,7 @@ class GamepadMappingActivity : LocalizedActivity() {
         content.addView(hint(R.string.gamepad_mapping_hint))
 
         if (pads.isEmpty()) {
+            navItems = emptyList()
             content.addView(TextView(this).apply {
                 setText(R.string.gamepad_mapping_none)
                 setTextColor(getColor(R.color.pes_panel_muted))
@@ -143,8 +163,9 @@ class GamepadMappingActivity : LocalizedActivity() {
         pads.forEachIndexed { index, _ ->
             selector.addView(chip(getString(R.string.gamepad_stik, index + 1), index == selected) {
                 selected = index
+                padsSignature = null
                 rebuild()
-            })
+            }.apply { tag = "stik:$index" })
         }
         content.addView(selector)
 
@@ -169,7 +190,7 @@ class GamepadMappingActivity : LocalizedActivity() {
                 profile.preferredPlayer = player
                 save()
                 rebuild()
-            })
+            }.apply { tag = "player:$player" })
         }
         content.addView(players)
         content.addView(hint(R.string.gamepad_combo_hint))
@@ -205,7 +226,78 @@ class GamepadMappingActivity : LocalizedActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(16) }
+            tag = "revert"
         })
+        collectNav()
+        restoreFocus()
+    }
+
+    /** Every control the pad can land on, in page order. */
+    private fun collectNav() {
+        val out = mutableListOf<View>()
+        fun walk(view: View) {
+            if (view.visibility != View.VISIBLE) return
+            if (view.isClickable && view.isFocusable) {
+                out.add(view)
+                // An axis row carries its invert chip inside it; the
+                // chip is its own stop, so keep walking into rows.
+                if (view !is ViewGroup) return
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+        }
+        walk(content)
+        navItems = out
+        val wash = ContextCompat.getDrawable(this, R.drawable.bg_pause_focus)
+        for (item in navItems) {
+            item.isFocusableInTouchMode = true
+            item.foreground = wash?.constantState?.newDrawable()?.mutate()
+            item.setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) {
+                    focusTag = view.tag as? String
+                    view.post {
+                        view.requestRectangleOnScreen(
+                            android.graphics.Rect(0, 0, view.width, view.height), false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun restoreFocus() {
+        if (navItems.isEmpty()) return
+        val target = navItems.firstOrNull { it.tag == focusTag }
+            ?: navItems.firstOrNull { (it.tag as? String)?.startsWith("row:") == true }
+            ?: navItems.first()
+        target.post { target.requestFocus() }
+    }
+
+    /** One pad step through the page; wraps at neither end. */
+    private fun moveNav(delta: Int) {
+        if (navItems.isEmpty()) return
+        val current = window.decorView.findFocus()
+        val index = navItems.indexOf(current)
+        if (index < 0) {
+            restoreFocus()
+            return
+        }
+        navItems.getOrNull(index + delta)?.let { target ->
+            target.requestFocus()
+            target.post {
+                target.requestRectangleOnScreen(
+                    android.graphics.Rect(0, 0, target.width, target.height), false,
+                )
+            }
+        }
+    }
+
+    private fun stepDirection(direction: Int) {
+        when (direction) {
+            PanelNav.UP, PanelNav.LEFT -> moveNav(-1)
+            PanelNav.DOWN, PanelNav.RIGHT -> moveNav(1)
+        }
     }
 
     private fun row(choice: PadButtons.Choice, source: String): View {
@@ -239,6 +331,7 @@ class GamepadMappingActivity : LocalizedActivity() {
                 textSize = 15f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             })
+            tag = "row:${choice.id}"
             setOnClickListener { bindRow(choice) }
         }
     }
@@ -281,7 +374,9 @@ class GamepadMappingActivity : LocalizedActivity() {
                 rebuild()
             }.apply {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                tag = "invert:$guest"
             })
+            tag = "axis:$guest"
             setOnClickListener { pickAxis(profile, guest, stickRes, labelRes) }
         }
     }
@@ -340,7 +435,71 @@ class GamepadMappingActivity : LocalizedActivity() {
             }
             .create()
         waitingDialog = dialog
+        // The dialog is its own window: pad presses land there, not
+        // on this activity, so without these listeners pressing the
+        // new button only walked the dialog's own buttons -- and
+        // could unassign the row. Capture on the dialog itself.
+        dialog.setOnKeyListener { _, _, event -> captureKey(event) }
         dialog.show()
+        dialog.window?.decorView?.setOnGenericMotionListener { _, event ->
+            captureMotion(event)
+        }
+    }
+
+    /** A press while a row waits: bind it, whichever pad device sent it. */
+    private fun captureKey(event: KeyEvent): Boolean {
+        if (waitingGuest == null || event.action != KeyEvent.ACTION_DOWN) return false
+        if (event.repeatCount > 0) return true
+        val fromPad = event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+            event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
+            event.source and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD
+        val source = GamepadMapping.sourceForKey(event.keyCode) ?: return false
+        if (!fromPad) return false
+        val selectedName = selectedDevice()?.name
+        val eventName = InputDevice.getDevice(event.deviceId)?.name
+        if (selectedDevice() != null && event.deviceId != selectedDevice()?.id &&
+            !GamepadMapping.samePad(selectedName, eventName)
+        ) {
+            return true
+        }
+        finishBind(source)
+        return true
+    }
+
+    /** Trigger axes and hat d-pads while a row waits. */
+    private fun captureMotion(event: MotionEvent): Boolean {
+        if (waitingGuest == null) return false
+        if (event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) {
+            return false
+        }
+        val selectedName = selectedDevice()?.name
+        val eventName = InputDevice.getDevice(event.deviceId)?.name
+        if (selectedDevice() != null && event.deviceId != selectedDevice()?.id &&
+            !GamepadMapping.samePad(selectedName, eventName)
+        ) {
+            return false
+        }
+        val lt = maxOf(
+            event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+            event.getAxisValue(MotionEvent.AXIS_BRAKE),
+        )
+        val rt = maxOf(
+            event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+            event.getAxisValue(MotionEvent.AXIS_GAS),
+        )
+        when {
+            lt > 0.7f -> { finishBind("lt_axis"); return true }
+            rt > 0.7f -> { finishBind("rt_axis"); return true }
+        }
+        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        when {
+            hatX < -0.5f -> { finishBind("left"); return true }
+            hatX > 0.5f -> { finishBind("right"); return true }
+            hatY < -0.5f -> { finishBind("up"); return true }
+            hatY > 0.5f -> { finishBind("down"); return true }
+        }
+        return false
     }
 
     private fun pickFromList(choice: PadButtons.Choice, profile: GamepadMapping.Profile) {
@@ -374,48 +533,90 @@ class GamepadMappingActivity : LocalizedActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (waitingGuest != null && event.action == KeyEvent.ACTION_DOWN) {
-            val fromPad = event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
-                event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
-                event.source and InputDevice.SOURCE_DPAD == InputDevice.SOURCE_DPAD
-            val source = GamepadMapping.sourceForKey(event.keyCode)
-            if (fromPad && source != null &&
-                (selectedDevice() == null || event.deviceId == selectedDevice()?.id)
-            ) {
-                finishBind(source)
-                return true
+        if (waitingGuest != null) {
+            if (captureKey(event)) return true
+            return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    moveNav(-1); return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    moveNav(1); return true
+                }
+                // L1/R1 switch Stik 1 / Stik 2, like the panel tabs.
+                KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> {
+                    if (event.repeatCount == 0 && pads.size > 1) {
+                        val delta = if (event.keyCode == KeyEvent.KEYCODE_BUTTON_R1) 1 else -1
+                        selected = (selected + delta + pads.size) % pads.size
+                        padsSignature = null
+                        focusTag = "stik:$selected"
+                        rebuild()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (event.repeatCount == 0) {
+                        window.decorView.findFocus()?.performClick()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    if (event.repeatCount == 0) finish()
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (waitingGuest != null &&
-            event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK &&
-            (selectedDevice() == null || event.deviceId == selectedDevice()?.id)
+        if (waitingGuest != null) {
+            if (captureMotion(event)) return true
+            return super.dispatchGenericMotionEvent(event)
+        }
+        if (event.action == MotionEvent.ACTION_MOVE &&
+            event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
         ) {
-            val lt = maxOf(
-                event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
-                event.getAxisValue(MotionEvent.AXIS_BRAKE),
+            // Left stick and hat walk the rows, right stick scrolls:
+            // the same hands as the pause panel.
+            val direction = PanelNav.direction(
+                event.getAxisValue(MotionEvent.AXIS_HAT_X),
+                event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+                event.getAxisValue(MotionEvent.AXIS_X),
+                event.getAxisValue(MotionEvent.AXIS_Y),
             )
-            val rt = maxOf(
-                event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
-                event.getAxisValue(MotionEvent.AXIS_GAS),
+            if (direction == PanelNav.NONE) {
+                stickDirection = PanelNav.NONE
+            } else if (PanelNav.stepDue(
+                    direction, stickDirection, event.eventTime, stickSteppedAt,
+                    PanelNav.FOCUS_REPEAT_MS,
+                )
+            ) {
+                stickDirection = direction
+                stickSteppedAt = event.eventTime
+                stepDirection(direction)
+            } else {
+                stickDirection = direction
+            }
+            val ry = maxOf(
+                kotlin.math.abs(event.getAxisValue(MotionEvent.AXIS_RZ)),
+                kotlin.math.abs(event.getAxisValue(MotionEvent.AXIS_RY)),
             )
-            when {
-                lt > 0.7f -> { finishBind("lt_axis"); return true }
-                rt > 0.7f -> { finishBind("rt_axis"); return true }
+            val signed = if (kotlin.math.abs(event.getAxisValue(MotionEvent.AXIS_RY)) >=
+                kotlin.math.abs(event.getAxisValue(MotionEvent.AXIS_RZ))
+            ) {
+                event.getAxisValue(MotionEvent.AXIS_RY)
+            } else {
+                event.getAxisValue(MotionEvent.AXIS_RZ)
             }
-            // A pad that reports its d-pad only as a hat has no d-pad
-            // keys to press; the hat binds the same sources.
-            val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
-            val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
-            when {
-                hatX < -0.5f -> { finishBind("left"); return true }
-                hatX > 0.5f -> { finishBind("right"); return true }
-                hatY < -0.5f -> { finishBind("up"); return true }
-                hatY > 0.5f -> { finishBind("down"); return true }
+            if (ry > PanelNav.SCROLL_DEADZONE) {
+                scrollView.scrollBy(0, PanelNav.scrollPixels(signed, PanelNav.SCROLL_DEADZONE))
             }
+            return true
         }
         return super.dispatchGenericMotionEvent(event)
     }
@@ -426,6 +627,11 @@ class GamepadMappingActivity : LocalizedActivity() {
             textSize = 14f
             minWidth = 0
             minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            includeFontPadding = false
+            isSingleLine = true
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             if (chosen) {
                 setBackgroundColor(getColor(R.color.pes_cyan))
                 setTextColor(getColor(R.color.pes_panel_deep))

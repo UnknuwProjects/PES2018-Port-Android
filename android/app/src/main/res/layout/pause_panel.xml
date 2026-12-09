@@ -835,7 +835,7 @@
 
                         <RadioButton
                             android:id="@+id/panel_style_playstation"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-condensed"
                             android:text="@string/button_style_playstation"
@@ -845,7 +845,7 @@
 
                         <RadioButton
                             android:id="@+id/panel_style_xbox"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-condensed"
                             android:text="@string/button_style_xbox"

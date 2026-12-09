@@ -233,4 +233,21 @@ class GamepadMappingTest {
         assertEquals("Pad|1|2", GamepadMapping.deviceKey("", "Pad", 1, 2))
         assertEquals("Pad|1|2", GamepadMapping.deviceKey(null, "Pad", 1, 2))
     }
+
+    @Test
+    fun aDualShockTouchpadIsTheSamePadAsItsButtons() {
+        assertTrue(
+            GamepadMapping.samePad(
+                "Wireless Controller Touchpad", "Wireless Controller",
+            ),
+        )
+        assertTrue(
+            GamepadMapping.samePad(
+                "Wireless Controller", "Wireless Controller Touchpad",
+            ),
+        )
+        assertFalse(GamepadMapping.samePad("Wireless Controller", "Xbox Pad"))
+        assertFalse(GamepadMapping.samePad(null, "Wireless Controller"))
+        assertFalse(GamepadMapping.samePad("", ""))
+    }
 }

@@ -70,6 +70,22 @@ object GamepadMapping {
         else -> null
     }
 
+    /**
+     * Whether two device names are the same physical pad. A DualShock
+     * arrives as two devices -- "Wireless Controller" for the buttons
+     * and "Wireless Controller Touchpad" for the pad surface -- and
+     * which one the mapping screen lists is not always the one the
+     * button press arrives on, so a press-to-bind that demanded the
+     * listed device id never heard the press.
+     */
+    fun samePad(selectedName: String?, eventName: String?): Boolean {
+        fun base(name: String?): String =
+            (name ?: "").trim().removeSuffix(" Touchpad").trim().lowercase()
+        val a = base(selectedName)
+        val b = base(eventName)
+        return a.isNotEmpty() && a == b
+    }
+
     /** The mapping a pad starts with: itself, triggers on their axes. */
     fun defaultAssignments(): Map<String, String> = PadButtons.choices.associate { choice ->
         choice.id to when (choice.id) {

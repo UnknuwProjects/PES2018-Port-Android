@@ -60,6 +60,39 @@ object PanelNav {
         }
     }
 
+    /**
+     * Where a step from a radio item lands, as a list index, or null
+     * to stay. Along the group's own axis the step walks the items
+     * and, at the end item, leaves the group -- the old walk stayed
+     * put there, so Getaran -> Label Tombol -> Edit Kontrol needed a
+     * sideways press to escape the radios. Across the axis it leaves
+     * the group at once.
+     */
+    fun radioStep(
+        groupHorizontal: Boolean,
+        horizontal: Boolean,
+        delta: Int,
+        itemIndex: Int,
+        itemCount: Int,
+        groupFirst: Int,
+        groupLast: Int,
+        listSize: Int,
+    ): Int? {
+        val alongRow = groupHorizontal == horizontal
+        val target = if (alongRow) {
+            when {
+                itemIndex + delta in 0 until itemCount -> groupFirst + itemIndex + delta
+                delta > 0 -> groupLast + 1
+                else -> groupFirst - 1
+            }
+        } else if (delta > 0) {
+            groupLast + 1
+        } else {
+            groupFirst - 1
+        }
+        return target.takeIf { it in 0 until listSize }
+    }
+
     /** The slider step the right stick's sideways push asks for. */
     fun sliderStep(rightX: Float): Int = when {
         rightX > DEADZONE -> 1

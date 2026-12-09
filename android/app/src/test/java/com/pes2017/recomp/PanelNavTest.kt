@@ -81,4 +81,29 @@ class PanelNavTest {
         // Nothing asked, nothing steps.
         assertFalse(PanelNav.stepDue(PanelNav.NONE, PanelNav.DOWN, 5000, 1000, 220))
     }
+
+    @Test
+    fun aVerticalRadioGroupWalksThroughWithUpAndDown() {
+        // Kontrol page: Getaran(4), PlayStation(5), Xbox(6), Edit(7).
+        fun step(item: Int, delta: Int, horizontal: Boolean = false) =
+            PanelNav.radioStep(false, horizontal, delta, item, 2, 5, 6, 12)
+        assertEquals(6, step(0, 1))
+        assertEquals(7, step(1, 1))
+        assertEquals(5, step(1, -1))
+        assertEquals(4, step(0, -1))
+        // Across the axis leaves the group at once.
+        assertEquals(7, step(0, 1, horizontal = true))
+        assertEquals(4, step(1, -1, horizontal = true))
+    }
+
+    @Test
+    fun aHorizontalRadioGroupWalksThroughWithLeftAndRight() {
+        fun step(item: Int, delta: Int, horizontal: Boolean = true) =
+            PanelNav.radioStep(true, horizontal, delta, item, 3, 2, 4, 9)
+        assertEquals(3, step(0, 1))
+        assertEquals(5, step(2, 1))
+        assertEquals(1, step(0, -1))
+        assertEquals(5, step(0, 1, horizontal = false))
+        assertEquals(1, step(2, -1, horizontal = false))
+    }
 }

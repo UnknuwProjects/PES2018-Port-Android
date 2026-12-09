@@ -994,6 +994,24 @@ class PausePanel(
                     view.isFocusableInTouchMode = true
                     view.foreground = wash?.constantState?.newDrawable()?.mutate()
                     view.setOnFocusChangeListener { focused, hasFocus ->
+                        // A radio's wash alone was easy to miss -- the
+                        // walk from Getaran through Label Tombol looked
+                        // dead for two steps. Tint the row itself too.
+                        if (focused is RadioButton) {
+                            focused.setBackgroundColor(
+                                if (hasFocus) {
+                                    ContextCompat.getColor(activity, R.color.pes_cyan)
+                                } else {
+                                    android.graphics.Color.TRANSPARENT
+                                },
+                            )
+                            focused.setTextColor(
+                                ContextCompat.getColor(
+                                    activity,
+                                    if (hasFocus) R.color.pes_panel_deep else R.color.pes_on_dark,
+                                ),
+                            )
+                        }
                         if (hasFocus) {
                             if (tabPages.getOrNull(tab)?.let { isDescendant(it, focused) } == true) {
                                 lastFocus[tab] = focused
@@ -1099,14 +1117,16 @@ class PausePanel(
         val group = focused.parent as? RadioGroup
         if (group != null) {
             val items = list.filter { it.parent === group }
-            val alongRow = (group.orientation == LinearLayout.HORIZONTAL) == horizontal
-            if (alongRow) {
-                items.getOrNull(items.indexOf(focused) + delta)?.let { focusView(it) }
-            } else if (delta > 0) {
-                list.getOrNull(list.indexOf(items.last()) + 1)?.let { focusView(it) }
-            } else {
-                list.getOrNull(list.indexOf(items.first()) - 1)?.let { focusView(it) }
-            }
+            PanelNav.radioStep(
+                groupHorizontal = group.orientation == LinearLayout.HORIZONTAL,
+                horizontal = horizontal,
+                delta = delta,
+                itemIndex = items.indexOf(focused),
+                itemCount = items.size,
+                groupFirst = list.indexOf(items.first()),
+                groupLast = list.indexOf(items.last()),
+                listSize = list.size,
+            )?.let { list.getOrNull(it)?.let { target -> focusView(target) } }
             return
         }
 
