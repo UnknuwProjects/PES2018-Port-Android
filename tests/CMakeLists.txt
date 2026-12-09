@@ -300,3 +300,12 @@ add_executable(live-settings-test
     "${CMAKE_CURRENT_SOURCE_DIR}/live_settings_test.cpp")
 target_include_directories(live-settings-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME live-settings COMMAND live-settings-test)
+
+# ---- the replay-skip gate --------------------------------------------------
+# Which states may force or inject DEMO_SKIP (runtime/replay_skip.h):
+# demo mode 2 only, live play never, one injection per press.
+# Header-only.
+add_executable(replay-skip-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/replay_skip_test.cpp")
+target_include_directories(replay-skip-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME replay-skip COMMAND replay-skip-test)

@@ -1,0 +1,76 @@
+// The replay-skip assist's gate (runtime/replay_skip.h), run against
+// the states the beta-6d352fd device logs actually sampled: mode 2
+// phase 1 (the demo/replay stretches, no dive kind generated), mode 1
+// phase 0 and mode 3 phase 1 (live play), mode 3 phase 4/5 and mode 2
+// phase 5 (sampled, never with a human dive kind).
+#include "replay_skip.h"
+
+#include <cstdio>
+
+static int failures = 0;
+
+static void Check(bool ok, const char* what)
+{
+    if (!ok)
+    {
+        std::printf("FAIL: %s\n", what);
+        failures++;
+    }
+}
+
+int main()
+{
+    using namespace replay_skip;
+
+    // The stock mode-2 mapping, and nothing else moves.
+    Check(StockDemoKind(8) == 42, "dive becomes DEMO_SKIP");
+    Check(StockDemoKind(9) == 41, "auto-move becomes PAUSE, never DEMO_SKIP");
+    Check(StockDemoKind(10) == 43, "free-kick pass becomes RESUME");
+    Check(StockDemoKind(2) == 2 && StockDemoKind(86) == 86, "other kinds unchanged");
+
+    // Remap forcing: demo mode only, unconverted dive kinds only.
+    Check(ForceRemap(true, 2, 8, 8), "mode 2 dive forced");
+    Check(!ForceRemap(true, 2, 8, 42), "already converted left alone");
+    Check(!ForceRemap(true, 1, 8, 8), "mode 1 live play untouched");
+    Check(!ForceRemap(true, 3, 9, 9), "mode 3 live play untouched (the freeze)");
+    Check(!ForceRemap(true, 3, 8, 8), "mode 3 phase 4 no longer forced");
+    Check(!ForceRemap(true, 2, 86, 86), "non-dive kind untouched");
+    Check(!ForceRemap(false, 2, 8, 8), "assist off untouched");
+
+    // Injection: a fresh press in demo mode, and only there. This is
+    // the path that can fire when no dive kind is generated at all.
+    Check(InjectDemoSkip(true, 2, true), "press in mode 2 injects");
+    Check(!InjectDemoSkip(true, 2, false), "no press, no injection");
+    Check(!InjectDemoSkip(true, 1, true), "press in live play injects nothing");
+    Check(!InjectDemoSkip(true, 3, true), "press in mode 3 injects nothing");
+    Check(!InjectDemoSkip(true, 0, true), "press before the match injects nothing");
+    Check(!InjectDemoSkip(false, 2, true), "assist off injects nothing");
+
+    // One tap, one edge; a held button does not repeat, and a button
+    // already held when the replay starts never edges inside it.
+    PressEdge edge;
+    Check(!edge.Update(false), "idle");
+    Check(edge.Update(true), "tap edges");
+    Check(!edge.Update(true), "held does not repeat");
+    Check(!edge.Update(false), "release");
+    Check(edge.Update(true), "second tap edges again");
+
+    // The logged run, replayed through the gate: live play presses
+    // (mode 1, mode 3 phase 1) inject nothing, the mode 2 stretch
+    // injects exactly once on the tap, and play resuming is clean.
+    PressEdge run;
+    int injected = 0;
+    const struct { uint32_t mode; bool down; } steps[] = {
+        {1, false}, {1, true}, {1, false},   // live play, A tapped
+        {3, true}, {3, false},               // mode 3 phase 1, tapped
+        {2, false}, {2, false},              // replay running
+        {2, true}, {2, true}, {2, false},    // START tapped in replay
+        {3, false}, {1, false},              // play resumes
+    };
+    for (const auto& step : steps)
+        if (InjectDemoSkip(true, step.mode, run.Update(step.down))) injected++;
+    Check(injected == 1, "exactly one injection in the logged sequence");
+
+    if (failures == 0) std::printf("replay-skip gate: all checks pass\n");
+    return failures ? 1 : 0;
+}

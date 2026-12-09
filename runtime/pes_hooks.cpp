@@ -8,6 +8,10 @@
 #include "kernel/kernel.h"
 #include "match_state.h"
 #include "env.h"
+#include "replay_skip.h"
+#ifdef PES17_ANDROID
+#include "android/android.h"
+#endif
 #include <cstring>
 #include <string>
 #include "gpu/gpu.h"
@@ -203,16 +207,18 @@ namespace replayprobe
             static std::atomic<int> announced{ 0 };
             if (announced++ == 0)
                 LOGI("replayprobe: active (widened edge, DEMO_SKIP forced for "
-                     "unremapped dive actions in match mode 2 and for a human "
-                     "kind 8 in mode 3 phase 4, remap/fill/push counters; "
-                     "sampled, see pes_hooks.cpp)");
+                     "unremapped dive actions in match mode 2, live START/A "
+                     "press in mode 2 answered with DEMO_SKIP, state "
+                     "transitions and press edges logged, remap/fill/push "
+                     "counters; sampled, see pes_hooks.cpp)");
         }
         return on;
     }
 
     std::atomic<uint64_t> gPadCalls{ 0 }, gPadHits{ 0 }, gPushCalls{ 0 },
         gPushFilled{ 0 }, gPushButtons{ 0 }, gWideFired{ 0 }, gEdgeHits{ 0 },
-        gFillCalls{ 0 }, gRemapCalls{ 0 }, gRemapForced{ 0 };
+        gFillCalls{ 0 }, gRemapCalls{ 0 }, gRemapForced{ 0 },
+        gInjected{ 0 }, gPadEdges{ 0 }, gDiveMode2{ 0 };
 
     // At most `perSecond` sampled lines from this bucket.
     bool Sample(std::atomic<int64_t>& lastMs, int perSecond)
@@ -260,27 +266,27 @@ namespace replayprobe
     // match with per-player actions (callers 10/13/22, kind 2 action
     // 1 constantly, kind 9 from caller 10 forced to DEMO_SKIP 16
     // times) and the player could not move -- forcing there was the
-    // bug. Only mode 2 is the demo state the remap exists for. The
-    // stock remap only produces its demo kinds (8->42, 9->41,
-    // 10->43) in mode 2 phase 5 with the owner id matching the
-    // caller; on device that gate never opens in a Master League
-    // replay (mode/phase sampled 2/1, owner 255, never 2/5), so
-    // START/A do nothing. The assist therefore applies the stock
-    // mapping in the remap hook below for a dive action the stock
-    // remap left unchanged in mode 2; a kind the stock remap did
-    // convert is left alone, and modes 1 and 3 are never touched.
-    // The 2026-12-09 beta-d329e06 run still could not skip a Master
-    // League replay: no dive kind was generated in mode 2 at all, the
-    // human's action 17 -> kind 8 was sampled in mode 1, and the run
-    // ended in mode 3 phase 4 (the remap's table there maps dive kinds
-    // to MOVE_SLOW/MOVE_NORMAL -- a movement context, sampled at the
-    // replay's end). So the assist also forces a human caller's
-    // (player 0/1; the AI callers sampled are 10-24) kind 8 alone to
-    // DEMO_SKIP in mode 3 phase 4, in the remap and in the command
-    // mapper above it. Kind 9/10 are never forced outside mode 2:
-    // kind 9 forced in live play is what froze movement. A DEMO_SKIP
-    // kind reaching the command layer outside a replay is the title's
-    // own no-op; movement kinds are untouched either way.
+    // bug. Caller ids are pitch-player ids, not pad slots: the human
+    // controls whichever id the cursor is on, so no caller range is
+    // "the human". Only mode 2 is the demo state the remap exists
+    // for. The stock remap only produces its demo kinds (8->42,
+    // 9->41, 10->43) in mode 2 phase 5 with the owner id matching
+    // the caller.
+    //
+    // The beta-6d352fd logs (2026-12-09, three runs) are exhibition
+    // matches -- no Master League, no Match/MatchReplay procedure --
+    // and in them the mode 2 stretches sample phase 1 with owner
+    // 255, forced stays 0, and no dive kind is generated in mode 2
+    // at all (every dive kind logs up to a cap the runs never
+    // reached; the only ones seen are mode 1 and mode 3 phase 1).
+    // Mode 3 phase 4, forced by the previous build on the strength
+    // of one sampled line, never occurs in these runs, and its
+    // remap table is MOVE_SLOW/MOVE_NORMAL -- a movement context.
+    // That forcing is gone. What remains, in replay_skip.h: the
+    // stock mapping for a dive kind left unchanged in mode 2, and
+    // -- the path that can actually fire -- a live START/A press in
+    // mode 2 answered with DEMO_SKIP in the command mapper below,
+    // since the human's press never becomes a command there.
     struct LockGate
     {
         uint32_t mode = 0xDEADDEADu;
@@ -302,16 +308,64 @@ namespace replayprobe
         return gate;
     }
 
-    // A human pad's slot, as opposed to the AI player ids (10-24 in the
-    // device logs) whose dive-class kinds are generated constantly.
-    bool HumanCaller(uint32_t caller) { return caller <= 1; }
-
-    // Where a human kind 8 (the START/A dive-class action) may be forced
-    // to DEMO_SKIP outside demo mode 2: mode 3 phase 4 only, the state
-    // sampled at the end of the unskippable Master League replay.
-    bool HumanSkipState(const LockGate& gate)
+    // Every mode/phase/owner change, logged as it happens. The
+    // sampled lines cannot say when a replay started or ended, or
+    // what state a press landed in; transitions plus the press-edge
+    // lines below can, in one run.
+    void NoteState(const LockGate& gate)
     {
-        return gate.demo || (gate.mode == 3 && gate.phase == 4);
+        static std::mutex mutex;
+        static uint32_t lastMode = 0xDEADDEADu, lastPhase = 0xDEADDEADu,
+                        lastOwner = 0xDEADDEADu;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (gate.mode == lastMode && gate.phase == lastPhase &&
+            gate.owner == lastOwner)
+            return;
+        LOGI("replayprobe: state mode %u phase %u owner %u (was %u/%u/%u, "
+             "remap calls %llu dive-in-mode2 %llu forced %llu injected %llu "
+             "pad edges %llu)",
+             gate.mode, gate.phase, gate.owner, lastMode, lastPhase,
+             lastOwner,
+             (unsigned long long)gRemapCalls.load(std::memory_order_relaxed),
+             (unsigned long long)gDiveMode2.load(std::memory_order_relaxed),
+             (unsigned long long)gRemapForced.load(std::memory_order_relaxed),
+             (unsigned long long)gInjected.load(std::memory_order_relaxed),
+             (unsigned long long)gPadEdges.load(std::memory_order_relaxed));
+        lastMode = gate.mode;
+        lastPhase = gate.phase;
+        lastOwner = gate.owner;
+    }
+
+    // A fresh START/A press on the live pad, edge-detected. The
+    // mapper runs thousands of times a second in a match, so the pad
+    // is read at most every 8 ms; Buttons() does not consume the
+    // look accumulator the way Poll() does. Every edge is logged
+    // with the match state it landed in, injected or not.
+    bool SkipPressEdge(const LockGate& gate)
+    {
+        static std::mutex mutex;
+        static replay_skip::PressEdge edge;
+        static int64_t lastPollMs = 0;
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        std::lock_guard<std::mutex> lock(mutex);
+        if (now - lastPollMs < 8) return false;
+        lastPollMs = now;
+#ifdef PES17_ANDROID
+        const uint16_t buttons = android::input::Buttons(0);
+        const bool down = (buttons & (android::input::kStart | android::input::kA)) != 0;
+#else
+        const bool down = false;
+#endif
+        if (!edge.Update(down)) return false;
+        const uint64_t edges =
+            gPadEdges.fetch_add(1, std::memory_order_relaxed) + 1;
+        LOGI("replayprobe: START/A press #%llu in match mode %u phase %u "
+             "owner %u%s",
+             (unsigned long long)edges, gate.mode, gate.phase, gate.owner,
+             gate.demo ? " (demo: DEMO_SKIP injected)" : " (not demo)");
+        return true;
     }
 }
 
@@ -465,20 +519,18 @@ GUEST_HOOK(82A8E6D8)
 }
 
 // The DEMO_SKIP remap itself (sub_82A971B8: caller id in r3, pointer
-// to the action kind in r4; kinds 8/9/10 are the dive-class actions
-// START/A produce). Stock converts 8->42, 9->41, 10->43 only in mode
-// 2 phase 5 with match+4524 == r3, and table kinds in mode 3; every
-// other state returns the kind unchanged, which is what a Master
-// League replay hits (mode/phase sampled 2/1 on device, never 2/5).
-// With the assist on, a dive kind the stock remap left unchanged in
-// demo mode 2 takes its stock mapping here (8->42 DEMO_SKIP, 9->41,
-// 10->43 -- never all 42: kind 9 forced to 42 in live mode 3 play
-// froze movement on device), so the command layer downstream sends
-// the replay-finish message the title already handles. Gameplay
-// (modes 1 and 3) is never forced, and a kind the stock remap
-// converted is never overridden. Every dive kind and a 2/s
-// sample of the rest are logged with mode/phase/owner, so one run
-// shows whether actions are generated during the replay at all.
+// to the action kind in r4; kinds 8/9/10 are the dive-class actions).
+// Stock converts 8->42, 9->41, 10->43 only in mode 2 phase 5 with
+// match+4524 == r3, and table kinds in mode 3; every other state
+// returns the kind unchanged. With the assist on, a dive kind the
+// stock remap left unchanged in demo mode 2 takes its stock mapping
+// here (never all 42: kind 9 forced to 42 in live mode 3 play froze
+// movement on device). Gameplay (modes 1 and 3) is never forced, and
+// a kind the stock remap converted is never overridden. In the
+// beta-6d352fd logs this never fires -- no dive kind is generated in
+// mode 2 -- which is why the mapper below also watches the live pad.
+// Every dive kind and a 2/s sample of the rest are logged with
+// mode/phase/owner.
 GUEST_HOOK(82A971B8)
 {
     if (!replayprobe::On())
@@ -492,14 +544,14 @@ GUEST_HOOK(82A971B8)
     const replayprobe::LockGate gate = replayprobe::Gate();
     GUEST_ORIG(82A971B8)(ctx, base);
     uint32_t kindOut = replayprobe::Word(kindPtr);
-    const bool dive = kindIn >= 8 && kindIn <= 10;
+    const bool dive = replay_skip::IsDiveClass(kindIn);
+    if (dive && gate.demo)
+        replayprobe::gDiveMode2.fetch_add(1, std::memory_order_relaxed);
     bool forced = false;
-    const bool forceHere = gate.demo ||
-        (kindIn == 8 && replayprobe::HumanCaller(caller) &&
-         replayprobe::HumanSkipState(gate));
-    if (dive && kindOut == kindIn && forceHere && EdgeReadable(kindPtr))
+    if (replay_skip::ForceRemap(true, gate.mode, kindIn, kindOut) &&
+        EdgeReadable(kindPtr))
     {
-        kindOut = kindIn == 8 ? 42 : kindIn == 9 ? 41 : 43;
+        kindOut = replay_skip::StockDemoKind(kindIn);
         *GuestPtr<be32>(kindPtr) = kindOut;
         forced = true;
         replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
@@ -520,12 +572,16 @@ GUEST_HOOK(82A971B8)
 
 // The command mapper above the remap (sub_82A97400: player in r4,
 // action index in r5, kind back in r3). Mode 1 maps gameplay commands
-// itself; other modes fall through to the remap. Sampled logging proves
-// whether START/A become dive kinds during a replay and in which mode,
-// the one fact the remap log alone cannot show if the mapper never
-// falls through. It also forces a human kind 8 to DEMO_SKIP in the
-// skip states (mode 2, mode 3 phase 4), covering the mapper's early
-// returns that never reach the remap hook.
+// itself; other modes fall through to the remap. This hook is where
+// the live pad is watched: the mapper runs constantly through a
+// match, including the mode 2 demo stretches, so a fresh START/A
+// press there can be answered with DEMO_SKIP even though the title
+// generates no dive kind for the human in that state. One press
+// injects once; a button held into the replay injects nothing, and
+// modes 1 and 3 (live play) are never answered differently. State
+// transitions and every press edge are logged, so one run shows
+// what state the replay was in, whether the press was seen, whether
+// DEMO_SKIP was injected, and whether the state then changed.
 GUEST_HOOK(82A97400)
 {
     if (!replayprobe::On())
@@ -536,26 +592,27 @@ GUEST_HOOK(82A97400)
     const uint32_t player = ctx.r4.u32;
     const uint32_t action = ctx.r5.u32;
     const replayprobe::LockGate gate = replayprobe::Gate();
+    replayprobe::NoteState(gate);
+    const bool pressEdge = replayprobe::SkipPressEdge(gate);
     GUEST_ORIG(82A97400)(ctx, base);
     uint32_t kind = ctx.r3.u32;
-    bool forced = false;
-    if (kind == 8 && replayprobe::HumanCaller(player) &&
-        replayprobe::HumanSkipState(gate))
+    bool injected = false;
+    if (replay_skip::InjectDemoSkip(true, gate.mode, pressEdge))
     {
-        kind = 42;
+        kind = replay_skip::kDemoSkip;
         ctx.r3.u64 = kind;
-        forced = true;
-        replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
+        injected = true;
+        replayprobe::gInjected.fetch_add(1, std::memory_order_relaxed);
     }
     static std::atomic<int64_t> lastLog{ 0 };
     static std::atomic<uint64_t> diveLogs{ 0 };
-    const bool dive = kind >= 8 && kind <= 10;
-    if (forced || (dive && diveLogs.fetch_add(1, std::memory_order_relaxed) < 100) ||
+    const bool dive = replay_skip::IsDiveClass(kind);
+    if (injected || (dive && diveLogs.fetch_add(1, std::memory_order_relaxed) < 100) ||
         replayprobe::Sample(lastLog, 2))
         LOGI("replayprobe: command player %u action %u -> kind %u (match mode %u "
              "phase %u owner %u%s)",
              player, action, kind, gate.mode, gate.phase, gate.owner,
-             forced ? ", DEMO_SKIP forced" : "");
+             injected ? ", DEMO_SKIP injected from live pad" : "");
 }
 
 // The demo input lock that turned out not to exist on device. The
