@@ -401,7 +401,7 @@ namespace vk::renderer::detail
     static uint64_t g_hudArmedFrames = 0, g_hudSwaps = 0;
     static uint64_t g_hudCorrected[3] = {};   // sprite, panel, line
     static uint64_t g_hudUnarmedSprites = 0, g_hudUnclassified = 0;
-    static uint64_t g_hudRefused[7] = {};   // by hudfit::Reject, known candidates only
+    static uint64_t g_hudRefused[9] = {};   // by hudfit::Reject, known candidates only
     static std::unordered_map<uint64_t, uint64_t> g_hudUnclassifiedShaders;
     void LogHudFitMode()
     {
@@ -462,7 +462,7 @@ namespace vk::renderer::detail
         LOGI("renderer: HUD fit corrected %llu sprite, %llu panel, %llu line draws; armed in "
              "%llu of %llu frames; %llu sprite draws before the resolve, %llu unclassified "
              "draws after it; refused candidates: unarmed %llu, target %llu, depth-write %llu, "
-             "colour-mask %llu, clear %llu%s%s",
+             "depth-test %llu, full-frame %llu, colour-mask %llu, clear %llu%s%s",
              (unsigned long long)g_hudCorrected[0], (unsigned long long)g_hudCorrected[1],
              (unsigned long long)g_hudCorrected[2], (unsigned long long)g_hudArmedFrames,
              (unsigned long long)g_hudSwaps, (unsigned long long)g_hudUnarmedSprites,
@@ -470,6 +470,8 @@ namespace vk::renderer::detail
              (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Unarmed)],
              (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Target)],
              (unsigned long long)g_hudRefused[size_t(hudfit::Reject::DepthWrite)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::DepthTest)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::FullFrame)],
              (unsigned long long)g_hudRefused[size_t(hudfit::Reject::ColourMask)],
              (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Clear)],
              top.empty() ? "" : "; shaders:", top.c_str());

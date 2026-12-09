@@ -119,16 +119,15 @@ namespace
             Check(Classify(draw) == Kind::Panel, "a stencil-replacing panel moves with its sprites");
             draw.stencilWriteMask = 0;
             Check(Classify(draw) == Kind::None, "a panel that writes no mask is not one");
-            // The match interface's other shaders (2026-12-09 wide run:
-            // 9 and 3 draws a frame after the resolve, never in menus)
-            // move with the sprites; the one-a-frame post/fade pair does not.
-            for (uint64_t panel : kUiPanelPixelShaders)
+            // Two shaders once classified from draw counts alone drew the
+            // goal net and markers on device; counts are not identity, so
+            // they are counted unclassified like the post/fade pair.
+            for (uint64_t world : { 0xBE55E36D2886DAA0ull, 0xA4AF642B55160CC9ull })
             {
                 draw = Interface();
-                draw.pixelShader = panel;
-                Check(Classify(draw) == Kind::Sprite, "a match panel shader after the resolve");
-                draw.armed = false;
-                Check(Classify(draw) == Kind::None, "the same panel before the resolve");
+                draw.pixelShader = world;
+                Check(Classify(draw) == Kind::None, "a counted world shader is untouched");
+                Check(RejectReason(draw) == Reject::Unknown, "and is not a refused candidate");
             }
             for (uint64_t post : { 0x62F85ED86269EDE7ull, 0x42E00465D25A6FD7ull,
                                    0x681C1FF823B4E921ull })
@@ -148,8 +147,9 @@ namespace
             Check(Classify(draw) == Kind::None, "an unknown triangle draw is counted, not corrected");
         }
         {
-            // A depth write is the world's, however late; a depth test is
-            // how the match interface pass is issued and refuses nothing.
+            // A depth write or a real depth test is the world's, however
+            // late: the goal net and player indicator draw after the
+            // resolve in replay scenes and moved when corrected.
             Draw draw = Interface();
             draw.depthWrite = true;
             Check(Classify(draw) == Kind::None, "a depth-writing draw is the world's");
@@ -157,21 +157,20 @@ namespace
             draw = Interface();
             draw.depthTest = true;
             draw.depthFunc = 1;
-            Check(Classify(draw) == Kind::Sprite, "a depth-testing sprite still classifies");
+            Check(Classify(draw) == Kind::None, "a depth-testing draw is the world's");
+            Check(RejectReason(draw) == Reject::DepthTest, "refused for its depth test");
+            draw.depthFunc = 7;
+            Check(Classify(draw) == Kind::Sprite, "an ALWAYS depth test still classifies");
         }
         {
-            // The match pass as the 2026-12-09 run issued it, every
-            // pass-level trait at once: a surface taller than the frame
-            // (its height is the tallest scissor reach, not the frame's),
-            // a full-frame scissor, a depth test and window coordinates.
-            // Each trait alone used to refuse the whole match HUD while
-            // the same shader corrected 72153 menu draws.
+            // The match surface taller than the frame (its height is the
+            // tallest scissor reach, not the frame's) with window
+            // coordinates: the height pin alone refused the whole match
+            // HUD while the same shader corrected 72153 menu draws.
             Draw draw = Interface();
             draw.targetHeight = 2048;
             draw.scissorWidth = 1280;
             draw.scissorHeight = 720;
-            draw.depthTest = true;
-            draw.depthFunc = 1;
             draw.viewportTransform = false;
             Check(Classify(draw) == Kind::Sprite, "the match interface pass classifies");
             Check(RejectReason(draw) == Reject::None, "and nothing refuses it");
@@ -195,14 +194,13 @@ namespace
             Check(Classify(draw) == Kind::None, "a draw writing no colour moves nothing");
         }
         {
-            // The scissor is the pass's clip, not the element's extent:
-            // the match interface draws under a full-frame scissor, and
-            // refusing it refused every element. Full-screen protection
-            // is the shader table -- the post/fade pair above -- not this.
+            // A full-frame clip on a frame-sized target is a pass, not an
+            // element; shrinking it warps whatever it covers.
             Draw draw = Interface();
             draw.scissorWidth = 1280;
             draw.scissorHeight = 720;
-            Check(Classify(draw) == Kind::Sprite, "a full-frame scissor still classifies");
+            Check(Classify(draw) == Kind::None, "a full-frame pass is untouched");
+            Check(RejectReason(draw) == Reject::FullFrame, "refused as a full-frame pass");
         }
         // The resolve that arms it, and the two same-sized ones that must not.
         Check(IsPreInterfaceResolve(1280, 720, 0, 0, false, false), "the blur copy arms");

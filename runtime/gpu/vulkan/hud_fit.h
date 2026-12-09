@@ -32,21 +32,13 @@ namespace vk::hudfit
 {
     // The interface's sprite pixel shader, as the stencil dumps named it.
     inline constexpr uint64_t kUiSpritePixelShader = 0xB401ACD7DE3D19F7ull;
-    // Two more match-interface shaders, from the 2026-12-09 wide run: after
-    // the resolve they drew 9 and 3 times a frame for 1303 armed frames
-    // (8423 and 2974 draws) and effectively never in the menus, while the
-    // two shaders at exactly one draw a frame -- the full-screen post/fade
-    // pair -- stay unclassified. Panels left stretched under centred text
-    // would misalign, so these move with the sprites.
-    inline constexpr uint64_t kUiPanelPixelShaders[] = {
-        0xBE55E36D2886DAA0ull, 0xA4AF642B55160CC9ull,
-    };
+    // Two shaders once added here from draw counts alone (BE55E36D2886DAA0,
+    // A4AF642B55160CC9) turned out to draw world geometry -- the goal net
+    // and markers moved with the correction on device -- so counts after
+    // the resolve are not identity. Only the named sprite shader counts.
     inline bool IsInterfaceShader(uint64_t pixelShader)
     {
-        if (pixelShader == kUiSpritePixelShader) return true;
-        for (uint64_t panel : kUiPanelPixelShaders)
-            if (pixelShader == panel) return true;
-        return false;
+        return pixelShader == kUiSpritePixelShader;
     }
 
     struct Correction
@@ -125,7 +117,7 @@ namespace vk::hudfit
     // the resolve, was refusing the match interface. The guards that
     // described the pass rather than the element are gone below; this
     // census is how the next run proves none of them still bite.
-    enum class Reject { None, Unarmed, Target, DepthWrite, ColourMask, Clear, Unknown };
+    enum class Reject { None, Unarmed, Target, DepthWrite, DepthTest, FullFrame, ColourMask, Clear, Unknown };
 
     inline Reject RejectReason(const Draw& draw)
     {
@@ -137,6 +129,18 @@ namespace vk::hudfit
         if (draw.targetWidth < 1152 || draw.targetWidth > 1408 || draw.targetHeight < 600)
             return Reject::Target;
         if (draw.depthWrite) return Reject::DepthWrite;
+        // A real depth test is the world's: the goal net, the player
+        // indicator and other markers draw after the resolve in replay
+        // and celebration scenes, and correcting them displaced them on
+        // device. The interface neither hides behind the world nor is
+        // hidden by it, so it tests ALWAYS or not at all.
+        if (draw.depthTest && draw.depthFunc != 7) return Reject::DepthTest;
+        // A draw clipped to (nearly) the whole frame is a pass, not an
+        // element -- a fade, a wash, a world overlay. Shrinking it warps
+        // whatever it covers and leaves its edges uncovered.
+        if (uint64_t(draw.scissorWidth) * 100 >= uint64_t(draw.targetWidth) * 95 &&
+            uint64_t(draw.scissorHeight) * 100 >= uint64_t(draw.targetHeight) * 95)
+            return Reject::FullFrame;
         if (!draw.colourMask) return Reject::ColourMask;
         if (draw.clearRectangle) return Reject::Clear;
         return Reject::None;
@@ -147,15 +151,15 @@ namespace vk::hudfit
         // Identity and phase only. The target's height is not the frame's:
         // an EDRAM surface's height here is the tallest scissor reach ever
         // seen into it (2048 rows for the match surface, from a reset
-        // scissor), so pinning it to 720 refused the whole match HUD. The
-        // scissor is the pass's clip, not the element's extent -- the match
-        // interface draws under a full-frame scissor -- and a depth test
-        // (never a write) or window coordinates are how this pass is
-        // issued, not evidence of the world. What still refuses a draw:
-        // before the resolve (nameplates over the scene, the 3D picture),
-        // a target that is not frame-width (a kit, an atlas), a depth
-        // write, no colour, or a clearing rectangle. The full-screen post
-        // and fade shaders are simply not in the table above.
+        // scissor), so pinning it to 720 refused the whole match HUD; that
+        // height pin was the one guard describing the surface, not the
+        // element. The rest describe the element and stay: before the
+        // resolve, a target that is not frame-width, a depth write or a
+        // real depth test, a full-frame clip, no colour, or a clearing
+        // rectangle all refuse -- on device, dropping them corrected the
+        // goal net and player indicator along with the HUD. Window
+        // coordinates alone refuse nothing; they are corrected in the
+        // window transform instead.
         if (RejectReason(draw) != Reject::None) return Kind::None;
         if (IsInterfaceShader(draw.pixelShader)) return Kind::Sprite;
         // A panel writes the stencil mask its sprites then test against;
