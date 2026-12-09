@@ -1077,6 +1077,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_CAMERA_ZOOM", prefs.cameraZoom.toString())
         NativeBridge.nativeSetOption("PES17_CAMERA_FOV", prefs.cameraFov.toString())
         NativeBridge.nativeSetOption("PES17_CAMERA_ANGLE", prefs.cameraAngle.toString())
+        NativeBridge.nativeSetOption("PES17_CAMERA_FREE", if (prefs.cameraFree) "1" else "0")
     }
 
     /** The stored grade into the presenter, in color_grade.h's units. */

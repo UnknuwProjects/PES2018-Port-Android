@@ -80,6 +80,48 @@ int main()
     const Camera kept = Apply(degenerate, Params{ 1, 1, 1, 1 });
     Check(kept.eye[1] == degenerate.eye[1], "degenerate camera is left alone");
 
+    // Free camera: seeded from the title camera without a jump,
+    // sticks fly it, extremes clamp, reset reseeds clean.
+    {
+        cameramod::FreeCam free;
+        const Camera seeded = free.Step(base, cameramod::FreeInput{}, 0.016);
+        Check(seeded.eye[0] == base.eye[0] && seeded.eye[1] == base.eye[1] &&
+                  seeded.eye[2] == base.eye[2],
+              "free camera seeds without jumping");
+        Check(std::fabs(seeded.target[0] - base.target[0]) < 0.01 &&
+                  seeded.target[2] > seeded.eye[2],
+              "free camera keeps looking at the ball");
+
+        cameramod::FreeInput fwd; fwd.moveY = 1;
+        const Camera flown = free.Step(base, fwd, 0.05);
+        Check(flown.eye[2] > seeded.eye[2], "left stick up flies toward the pitch");
+
+        cameramod::FreeInput look; look.lookX = 1;
+        const double yawBefore = free.yaw;
+        free.Step(base, look, 0.05);
+        Check(free.yaw < yawBefore, "right stick right turns right");
+
+        cameramod::FreeInput rise; rise.rise = 1;
+        const float yBefore = free.Step(base, cameramod::FreeInput{}, 0).eye[1];
+        Check(free.Step(base, rise, 0.05).eye[1] > yBefore, "trigger rises");
+
+        cameramod::FreeInput wild; wild.moveX = wild.moveY = wild.lookY = wild.rise = 9;
+        Camera end;
+        for (int i = 0; i < 2000; i++) end = free.Step(base, wild, 0.05);
+        Check(std::isfinite(end.eye[0]) && end.eye[1] <= 60.0f && end.eye[1] >= 0.5f &&
+                  std::fabs(end.eye[0]) <= 95.0f && std::fabs(end.eye[2]) <= 75.0f &&
+                  std::fabs(free.pitch) <= 1.45,
+              "free camera extremes clamp, never NaN");
+
+        cameramod::FreeInput drift; drift.moveY = 0.1;
+        const Camera still = free.Step(base, drift, 0.05);
+        Check(still.eye[2] == end.eye[2], "stick deadzone holds still");
+
+        free.Reset();
+        const Camera reseeded = free.Step(base, fwd, 0.05);
+        Check(reseeded.eye[2] == base.eye[2], "reset reseeds from the title camera");
+    }
+
     std::printf("camera-mod: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

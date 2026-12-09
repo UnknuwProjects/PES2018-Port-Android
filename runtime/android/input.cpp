@@ -249,6 +249,29 @@ bool android::input::Poll(uint32_t user, Pad& out)
     return any;
 }
 
+bool android::input::Peek(uint32_t user, Pad& out)
+{
+    out = Pad{};
+    if (user >= 4) return false;
+    bool any = false;
+    if (user == 0)
+    {
+        std::lock_guard lock(g_touch.lock);
+        if (g_touch.connected) { out = g_touch.pad; any = true; }
+    }
+    if (HardwarePadEnabled())
+    {
+        std::lock_guard lock(g_hardware[user].lock);
+        if (g_hardware[user].connected)
+        {
+            if (any) Merge(out, g_hardware[user].pad);
+            else     out = g_hardware[user].pad;
+            any = true;
+        }
+    }
+    return any || user == 0;
+}
+
 uint16_t android::input::Buttons(uint32_t user)
 {
     if (user >= 4) return 0;

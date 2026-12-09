@@ -399,7 +399,8 @@ Kalau kamu pilih hapus, ISO dihapus hanya setelah game hasil ekstrak diperiksa, 
     <string name="camera_zoom">Zoom kamera: %1$s</string>
     <string name="camera_fov">Sudut pandang: %1$s</string>
     <string name="camera_angle">Sudut kamera: %1$s</string>
-    <string name="camera_hint">Berlaku seketika, tanpa mulai ulang. Nol semua berarti kamera bawaan game; slider menggerakkannya mengelilingi bola.</string>
+    <string name="camera_free">Kamera bebas</string>
+    <string name="camera_hint">Kamera bebas: stik kiri bergerak, stik kanan melihat, trigger naik dan turun. Pemainmu diam selama kamera terbang; matikan dan kamera game kembali seketika.</string>
     <string name="grade_section">Warna gambar</string>
     <string name="grade_brightness">Kecerahan: %1$s</string>
     <string name="grade_contrast">Kontras: %1$d%%</string>

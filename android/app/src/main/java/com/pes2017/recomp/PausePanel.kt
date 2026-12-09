@@ -168,6 +168,7 @@ class PausePanel(
     // the presenter the moment a slider moves, never staged.
     private lateinit var gradeBars: List<SeekBar>
     private lateinit var gradeLabels: List<TextView>
+    private lateinit var cameraFreeSwitch: SwitchCompat
     private lateinit var cameraBars: List<SeekBar>
     private lateinit var cameraLabels: List<TextView>
 
@@ -862,6 +863,13 @@ class PausePanel(
     }
 
     private fun bindCamera(panel: View) {
+        cameraFreeSwitch = panel.findViewById(R.id.panel_camera_free)
+        cameraFreeSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                prefs.cameraFree = on
+                host.panelCameraModChanged()
+            }
+        }
         cameraBars = listOf(
             panel.findViewById(R.id.panel_camera_height),
             panel.findViewById(R.id.panel_camera_zoom),
@@ -897,6 +905,7 @@ class PausePanel(
     private fun refreshCamera() {
         val wasQuiet = quiet
         quiet = true
+        cameraFreeSwitch.isChecked = prefs.cameraFree
         cameraBars.forEachIndexed { index, bar ->
             bar.progress = cameraValue(index) + 100
             cameraLabels[index].text = cameraLabelText(index)

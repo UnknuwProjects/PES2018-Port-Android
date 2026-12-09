@@ -377,6 +377,11 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_CAMERA_ANGLE, 0).coerceIn(-100, 100)
         set(value) = store.edit().putInt(KEY_CAMERA_ANGLE, value.coerceIn(-100, 100)).apply()
 
+    /** Free camera: fly the match camera with the sticks, live. */
+    var cameraFree: Boolean
+        get() = store.getBoolean(KEY_CAMERA_FREE, false)
+        set(value) = store.edit().putBoolean(KEY_CAMERA_FREE, value).apply()
+
     /** The camera mod's BAWAAN button: the game's own camera again. */
     fun resetCameraMod() {
         store.edit()
@@ -384,6 +389,7 @@ class Prefs(context: Context) {
             .putInt(KEY_CAMERA_ZOOM, 0)
             .putInt(KEY_CAMERA_FOV, 0)
             .putInt(KEY_CAMERA_ANGLE, 0)
+            .putBoolean(KEY_CAMERA_FREE, false)
             .apply()
     }
 
@@ -753,6 +759,7 @@ class Prefs(context: Context) {
         private const val KEY_CAMERA_ZOOM = "cameraZoom"
         private const val KEY_CAMERA_FOV = "cameraFov"
         private const val KEY_CAMERA_ANGLE = "cameraAngle"
+        private const val KEY_CAMERA_FREE = "cameraFree"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
         private const val KEY_FORCE_60 = "force60Fps"

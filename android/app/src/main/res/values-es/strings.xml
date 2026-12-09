@@ -399,7 +399,8 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="camera_zoom">Zoom de cámara: %1$s</string>
     <string name="camera_fov">Campo de visión: %1$s</string>
     <string name="camera_angle">Ángulo de cámara: %1$s</string>
-    <string name="camera_hint">Se aplica al instante, sin reiniciar. Todo en cero es la cámara del juego; los controles la mueven alrededor del balón.</string>
+    <string name="camera_free">Cámara libre</string>
+    <string name="camera_hint">Cámara libre: el stick izquierdo mueve, el derecho mira, los gatillos suben y bajan. Tu jugador se queda quieto mientras vuela; apágala y la cámara del juego vuelve al instante.</string>
     <string name="grade_section">Color de la imagen</string>
     <string name="grade_brightness">Brillo: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

@@ -780,6 +780,57 @@ namespace cameramodhook
 
     inline void Apply(uint32_t out)
     {
+        if (!out) return;
+        static env::LiveValue& freeCam = env::Live("PES17_CAMERA_FREE");
+        static cameramod::FreeCam state;
+        static std::mutex lock;
+        static std::chrono::steady_clock::time_point last{};
+        if (env::LiveReal(freeCam) != 0)
+        {
+            cameramod::Camera camera{};
+            for (int i = 0; i < 3; i++)
+            {
+                camera.target[i] = Read(out + 4 * i);
+                camera.eye[i] = Read(out + 16 + 4 * i);
+            }
+            camera.viewAngle = Read(out + 64);
+            cameramod::FreeInput in;
+#ifdef PES17_ANDROID
+            android::input::Pad pad;
+            if (android::input::Peek(0, pad))
+            {
+                in.moveX = pad.leftX / 32767.0;
+                in.moveY = pad.leftY / 32767.0;
+                in.lookX = pad.rightX / 32767.0;
+                in.lookY = pad.rightY / 32767.0;
+                in.rise = (int(pad.rightTrigger) - int(pad.leftTrigger)) / 255.0;
+            }
+#endif
+            std::lock_guard guard(lock);
+            const auto now = std::chrono::steady_clock::now();
+            const double dt = last.time_since_epoch().count()
+                ? std::chrono::duration<double>(now - last).count() : 0;
+            last = now;
+            const bool wasSeeded = state.seeded;
+            const cameramod::Camera moved = state.Step(camera, in, dt);
+            if (!wasSeeded && state.seeded)
+                LOGI("camera mod: free camera on (left stick moves, right stick looks, triggers rise/sink)");
+            for (int i = 0; i < 3; i++)
+            {
+                Write(out + 4 * i, moved.target[i]);
+                Write(out + 16 + 4 * i, moved.eye[i]);
+            }
+            return;
+        }
+        {
+            std::lock_guard guard(lock);
+            if (state.seeded)
+            {
+                state.Reset();
+                last = {};
+                LOGI("camera mod: free camera off, title camera restored");
+            }
+        }
         static env::LiveValue& height = env::Live("PES17_CAMERA_HEIGHT");
         static env::LiveValue& zoom = env::Live("PES17_CAMERA_ZOOM");
         static env::LiveValue& fov = env::Live("PES17_CAMERA_FOV");
@@ -788,7 +839,7 @@ namespace cameramodhook
                                         env::LiveReal(zoom) / 100.0,
                                         env::LiveReal(fov) / 100.0,
                                         env::LiveReal(angle) / 100.0 };
-        if (!cameramod::Active(cameramod::Clamped(params)) || !out) return;
+        if (!cameramod::Active(cameramod::Clamped(params))) return;
         cameramod::Camera camera{};
         for (int i = 0; i < 3; i++)
         {

@@ -82,4 +82,69 @@ namespace cameramod
                 double(camera.viewAngle) * (1.0 + 0.45 * p.fov), 0.15, 1.35));
         return camera;
     }
+
+    // Free camera: an eye the player flies with the sticks while the
+    // title keeps computing its own camera underneath. Seeded from
+    // that camera the first frame, so switching it on never jumps;
+    // switching it off just stops writing, and the title's camera is
+    // back exactly as computed. Left stick moves, right stick looks,
+    // triggers sink and rise.
+    struct FreeInput
+    {
+        double moveX = 0, moveY = 0;  // left stick, -1..1, Y up
+        double lookX = 0, lookY = 0;  // right stick, -1..1, Y up
+        double rise = 0;              // -1..1, triggers
+    };
+
+    struct FreeCam
+    {
+        bool seeded = false;
+        double eye[3]{};
+        double yaw = 0;    // around Y, 0 looking down -Z
+        double pitch = 0;  // up positive
+
+        void Reset() { seeded = false; }
+
+        // One frame: seed from the title's camera when fresh, fly by
+        // dt seconds, answer the camera to write back.
+        Camera Step(const Camera& title, FreeInput in, double dt)
+        {
+            if (!seeded)
+            {
+                for (int i = 0; i < 3; i++) eye[i] = title.eye[i];
+                const double dx = double(title.target[0]) - eye[0];
+                const double dy = double(title.target[1]) - eye[1];
+                const double dz = double(title.target[2]) - eye[2];
+                const double flat = std::sqrt(dx * dx + dz * dz);
+                if (flat < 0.01 || !std::isfinite(flat)) return title;
+                yaw = std::atan2(-dx, -dz);
+                pitch = std::clamp(std::atan2(dy, flat), -1.45, 1.45);
+                seeded = true;
+                dt = 0;  // the seed frame itself does not move
+            }
+            dt = std::clamp(dt, 0.0, 0.05);
+            auto dead = [](double v) {
+                v = std::clamp(v, -1.0, 1.0);
+                return std::fabs(v) < 0.15 ? 0.0 : v;
+            };
+            yaw -= dead(in.lookX) * 1.9 * dt;
+            pitch = std::clamp(pitch + dead(in.lookY) * 1.4 * dt, -1.45, 1.45);
+            const double speed = 20.0 * dt;
+            const double fx = -std::sin(yaw), fz = -std::cos(yaw);
+            const double rx = -fz, rz = fx;
+            eye[0] += (fx * dead(in.moveY) + rx * dead(in.moveX)) * speed;
+            eye[2] += (fz * dead(in.moveY) + rz * dead(in.moveX)) * speed;
+            eye[1] += std::clamp(in.rise, -1.0, 1.0) * speed * 0.7;
+            eye[0] = std::clamp(eye[0], -95.0, 95.0);
+            eye[1] = std::clamp(eye[1], 0.5, 60.0);
+            eye[2] = std::clamp(eye[2], -75.0, 75.0);
+            Camera out = title;
+            const double cp = std::cos(pitch);
+            for (int i = 0; i < 3; i++) out.eye[i] = float(eye[i]);
+            out.target[0] = float(eye[0] + fx * cp * 10.0);
+            out.target[1] = float(eye[1] + std::sin(pitch) * 10.0);
+            out.target[2] = float(eye[2] + fz * cp * 10.0);
+            return out;
+        }
+    };
 }

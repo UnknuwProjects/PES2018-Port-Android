@@ -401,6 +401,13 @@
                         android:layout_height="wrap_content"
                         android:text="@string/camera_section" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_camera_free"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/camera_free" />
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
