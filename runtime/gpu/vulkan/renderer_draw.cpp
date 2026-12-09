@@ -362,11 +362,11 @@ namespace vk::renderer::detail
     // widescreen off, fill-screen), nothing here runs and every draw is
     // exactly as before. Classification arms only after the title
     // resolves the finished screen into its 1280x720 blur copy, the
-    // resolve it makes before drawing the interface, so menu backgrounds
-    // and the post chain -- drawn before it, or in frames without it --
-    // keep covering the screen whole. What classification cannot name is
-    // counted by shader hash and logged, so coverage is measured from a
-    // run rather than claimed.
+    // resolve it makes before drawing the interface, so the 3D picture
+    // and the post chain keep covering the screen whole. What
+    // classification cannot name is counted by shader hash and logged,
+    // and known candidates it refuses by reason, so coverage is measured
+    // from a run rather than claimed.
     bool HudFitOn()
     {
         // Live (the pause panel's Testing tab), loaded per draw.
@@ -401,13 +401,14 @@ namespace vk::renderer::detail
     static uint64_t g_hudArmedFrames = 0, g_hudSwaps = 0;
     static uint64_t g_hudCorrected[3] = {};   // sprite, panel, line
     static uint64_t g_hudUnarmedSprites = 0, g_hudUnclassified = 0;
+    static uint64_t g_hudRefused[7] = {};   // by hudfit::Reject, known candidates only
     static std::unordered_map<uint64_t, uint64_t> g_hudUnclassifiedShaders;
     void LogHudFitMode()
     {
         const hudfit::Correction& correction = HudFitCorrection();
         LOGI("renderer: HUD fit (Testing) %s (PES17_TESTING_HUD_FIT=%d); aspect %.4f, fill %s; "
              "correction x%.3f y%.3f%s; coverage: interface sprite, stencil-panel and line draws "
-             "after the pre-interface resolve only, full-screen draws untouched",
+             "after the pre-interface resolve only, post/fade draws untouched",
              HudFitOn() ? "on" : "off", HudFitOn() ? 1 : 0, env::Real("PES17_ASPECT"),
              env::LiveFlag("PES17_FILL_SCREEN") ? "on" : "off",
              correction.scaleX, correction.scaleY,
@@ -460,12 +461,18 @@ namespace vk::renderer::detail
         }
         LOGI("renderer: HUD fit corrected %llu sprite, %llu panel, %llu line draws; armed in "
              "%llu of %llu frames; %llu sprite draws before the resolve, %llu unclassified "
-             "draws after it%s%s",
+             "draws after it; refused candidates: unarmed %llu, target %llu, depth-write %llu, "
+             "colour-mask %llu, clear %llu%s%s",
              (unsigned long long)g_hudCorrected[0], (unsigned long long)g_hudCorrected[1],
              (unsigned long long)g_hudCorrected[2], (unsigned long long)g_hudArmedFrames,
              (unsigned long long)g_hudSwaps, (unsigned long long)g_hudUnarmedSprites,
-             (unsigned long long)g_hudUnclassified, top.empty() ? "" : "; shaders:",
-             top.c_str());
+             (unsigned long long)g_hudUnclassified,
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Unarmed)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Target)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::DepthWrite)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::ColourMask)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Clear)],
+             top.empty() ? "" : "; shaders:", top.c_str());
     }
     uint32_t g_drawLo = 0, g_drawHi = 0xFFFFFFFFu, g_frameDraw = 0;
     bool g_noVertexReuse = false;
@@ -2595,6 +2602,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // further down see the changed rectangles and re-emit them, and the
     // next ordinary draw re-emits its own. Anything unclassified after
     // the resolve is counted by shader for the coverage line.
+    bool hudWindowCorrection = false;
     if (HudFitActive())
     {
         hudfit::Draw hud;
@@ -2633,9 +2641,17 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                 scissor.extent = { clipped.width, clipped.height };
                 g_hudCorrected[kind == hudfit::Kind::Sprite ? 0 :
                                kind == hudfit::Kind::Panel ? 1 : 2]++;
+                // Window coordinates: the viewport reset below would undo
+                // the correction, so it is applied to the window-to-clip
+                // transform there instead (hud_fit.h).
+                hudWindowCorrection = !viewportControl.XScale() && !viewportControl.YScale();
             }
         }
-        else if (g_hudArmed && hud.colourMask && !hud.depthWrite &&
+        if (kind == hudfit::Kind::None &&
+            hudfit::RejectReason(hud) != hudfit::Reject::Unknown &&
+            hudfit::RejectReason(hud) != hudfit::Reject::None)
+            g_hudRefused[size_t(hudfit::RejectReason(hud))]++;
+        else if (kind == hudfit::Kind::None && g_hudArmed && hud.colourMask && !hud.depthWrite &&
                  colourTarget->width >= 1152 && colourTarget->height >= 600)
         {
             g_hudUnclassified++;
@@ -2643,7 +2659,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                 g_hudUnclassifiedShaders.count(call.pixelHash))
                 g_hudUnclassifiedShaders[call.pixelHash]++;
         }
-        else if (!g_hudArmed && call.pixelHash == hudfit::kUiSpritePixelShader)
+        if (!g_hudArmed && call.pixelHash == hudfit::kUiSpritePixelShader)
             g_hudUnarmedSprites++;
     }
 
@@ -2686,6 +2702,16 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
             {
                 ndc[2] += 0.5f * ndc[0];
                 ndc[3] += 0.5f * ndc[1];
+            }
+            if (hudWindowCorrection)
+            {
+                const hudfit::Correction& correction = HudFitCorrection();
+                const hudfit::WindowTransform x = hudfit::ScaleWindowTransform(
+                    { ndc[0], ndc[2] }, hudfit::kCentreX, correction.scaleX);
+                const hudfit::WindowTransform y = hudfit::ScaleWindowTransform(
+                    { ndc[1], ndc[3] }, hudfit::kCentreY, correction.scaleY);
+                ndc[0] = x.scale; ndc[2] = x.offset;
+                ndc[1] = y.scale; ndc[3] = y.offset;
             }
             viewport.x = 0.0f;
             viewport.y = 0.0f;

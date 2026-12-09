@@ -9,23 +9,21 @@
 // inverse factor, so what the presenter stretches back lands at its
 // authored proportions inside a centred 16:9 area: full height and side
 // room on a wide screen, full width and top/bottom room on a narrow one.
-// Full-screen draws (menu backgrounds, fades, the post chain) are never
-// classified, so they keep covering the screen exactly as before; a menu
-// frame that makes the same resolve gets its sprite elements centred
-// undistorted like the match interface, over that untouched background.
+// The post chain and fades are never classified, so they keep covering
+// the screen exactly as before; a menu frame that makes the same resolve
+// gets its elements centred undistorted like the match interface.
 //
-// Classification is deliberately narrow, because nothing at draw time says
-// "interface" outright. A draw counts only after the title has resolved
-// the finished screen into its 1280x720 blur copy for the next frame --
-// the resolve it makes before drawing the interface -- and only in the
-// shapes the interface is known to take there: its sprite shader (the one
-// the stencil work in renderer_draw.cpp identified), a stencil-replacing
-// panel the sprites are clipped against, or a line/point draw (the
-// radar's frame). Everything else after that resolve -- text or panels in
-// another shader, a fade -- is counted by shader hash in the log instead
-// of corrected, so coverage can be widened from a real run's numbers
-// rather than guessed. Pure arithmetic and predicates, kept out of the
-// renderer so tests/ can table them without a GPU.
+// Classification is by identity and phase, because nothing at draw time
+// says "interface" outright. A draw counts only after the title has
+// resolved the finished screen into its 1280x720 blur copy -- the resolve
+// it makes before drawing the interface -- and only in the shapes the
+// interface is known to take there: its sprite shaders, a
+// stencil-replacing panel the sprites are clipped against, or a
+// line/point draw (the radar's frame). Everything else after that resolve
+// is counted by shader hash in the log instead of corrected, so coverage
+// can be widened from a real run's numbers rather than guessed. Pure
+// arithmetic and predicates, kept out of the renderer so tests/ can table
+// them without a GPU.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -34,6 +32,22 @@ namespace vk::hudfit
 {
     // The interface's sprite pixel shader, as the stencil dumps named it.
     inline constexpr uint64_t kUiSpritePixelShader = 0xB401ACD7DE3D19F7ull;
+    // Two more match-interface shaders, from the 2026-12-09 wide run: after
+    // the resolve they drew 9 and 3 times a frame for 1303 armed frames
+    // (8423 and 2974 draws) and effectively never in the menus, while the
+    // two shaders at exactly one draw a frame -- the full-screen post/fade
+    // pair -- stay unclassified. Panels left stretched under centred text
+    // would misalign, so these move with the sprites.
+    inline constexpr uint64_t kUiPanelPixelShaders[] = {
+        0xBE55E36D2886DAA0ull, 0xA4AF642B55160CC9ull,
+    };
+    inline bool IsInterfaceShader(uint64_t pixelShader)
+    {
+        if (pixelShader == kUiSpritePixelShader) return true;
+        for (uint64_t panel : kUiPanelPixelShaders)
+            if (pixelShader == panel) return true;
+        return false;
+    }
 
     struct Correction
     {
@@ -103,35 +117,52 @@ namespace vk::hudfit
         bool clearRectangle = false;
     };
 
+    // Why a known interface draw was refused, for the coverage log: the
+    // first guard it failed, or None when it classified (or was never a
+    // candidate). The 2026-12-09 run armed in 1303 frames and corrected
+    // nothing in the match, while the same sprite shader corrected 72153
+    // menu draws in another run -- a pass-level guard, not the shader or
+    // the resolve, was refusing the match interface. The guards that
+    // described the pass rather than the element are gone below; this
+    // census is how the next run proves none of them still bite.
+    enum class Reject { None, Unarmed, Target, DepthWrite, ColourMask, Clear, Unknown };
+
+    inline Reject RejectReason(const Draw& draw)
+    {
+        if (!IsInterfaceShader(draw.pixelShader) &&
+            !(draw.stencilEnable && draw.stencilZPass == 2 && draw.stencilWriteMask) &&
+            !(draw.primitive >= 1 && draw.primitive <= 3))
+            return Reject::Unknown;
+        if (!draw.armed) return Reject::Unarmed;
+        if (draw.targetWidth < 1152 || draw.targetWidth > 1408 || draw.targetHeight < 600)
+            return Reject::Target;
+        if (draw.depthWrite) return Reject::DepthWrite;
+        if (!draw.colourMask) return Reject::ColourMask;
+        if (draw.clearRectangle) return Reject::Clear;
+        return Reject::None;
+    }
+
     inline Kind Classify(const Draw& draw)
     {
-        // The frame the interface is authored in, at the size the title
-        // gives it; an off-screen composition (a kit, an atlas) is never
-        // the interface however it is drawn.
-        if (!draw.armed || draw.targetWidth < 1152 || draw.targetWidth > 1408 ||
-            draw.targetHeight < 600 || draw.targetHeight > 800)
-            return Kind::None;
-        // The interface neither tests nor writes depth in any way that
-        // could hide it behind the world; a draw that does either is the
-        // world's, however late it comes.
-        if (draw.depthWrite || (draw.depthTest && draw.depthFunc != 7))
-            return Kind::None;
-        if (!draw.colourMask || !draw.viewportTransform || draw.clearRectangle)
-            return Kind::None;
-        // A draw clipped to (nearly) the whole frame is a full-screen
-        // pass -- a fade, a wash -- whatever shader it carries; shrinking
-        // it would leave its edges uncovered. Interface elements clip to
-        // themselves, well inside this.
-        if (uint64_t(draw.scissorWidth) * 100 >= uint64_t(draw.targetWidth) * 95 &&
-            uint64_t(draw.scissorHeight) * 100 >= uint64_t(draw.targetHeight) * 95)
-            return Kind::None;
-        if (draw.pixelShader == kUiSpritePixelShader) return Kind::Sprite;
+        // Identity and phase only. The target's height is not the frame's:
+        // an EDRAM surface's height here is the tallest scissor reach ever
+        // seen into it (2048 rows for the match surface, from a reset
+        // scissor), so pinning it to 720 refused the whole match HUD. The
+        // scissor is the pass's clip, not the element's extent -- the match
+        // interface draws under a full-frame scissor -- and a depth test
+        // (never a write) or window coordinates are how this pass is
+        // issued, not evidence of the world. What still refuses a draw:
+        // before the resolve (nameplates over the scene, the 3D picture),
+        // a target that is not frame-width (a kit, an atlas), a depth
+        // write, no colour, or a clearing rectangle. The full-screen post
+        // and fade shaders are simply not in the table above.
+        if (RejectReason(draw) != Reject::None) return Kind::None;
+        if (IsInterfaceShader(draw.pixelShader)) return Kind::Sprite;
         // A panel writes the stencil mask its sprites then test against;
         // it has to move with them or the mask clips them where they were.
         if (draw.stencilEnable && draw.stencilZPass == 2 && draw.stencilWriteMask)
             return Kind::Panel;
-        if (draw.primitive >= 1 && draw.primitive <= 3) return Kind::Line;
-        return Kind::None;
+        return Kind::Line;
     }
 
     // The authored frame's centre, in the title's pixels: the point the
@@ -168,5 +199,22 @@ namespace vk::hudfit
         const int32_t right = std::clamp(int32_t(std::ceil(std::max(x0, x1))), left, int32_t(targetWidth));
         const int32_t bottom = std::clamp(int32_t(std::ceil(std::max(y0, y1))), top, int32_t(targetHeight));
         return { left, top, uint32_t(right - left), uint32_t(bottom - top) };
+    }
+
+    // A window-coordinate draw (viewport transform off) is corrected in
+    // its window-to-clip transform instead of its viewport, which the
+    // renderer resets to the whole surface for such draws. The transform
+    // is ndc = scale * window + offset; pre-shrinking the window
+    // coordinate about `centre` gives ndc' = s * ndc + (1 - s) * ndcCentre,
+    // where ndcCentre is the transform's value at the centre -- so the
+    // centre is fixed and an edge at the frame's side lands where the
+    // viewport path would put it.
+    struct WindowTransform { float scale = 1.0f, offset = 0.0f; };
+    inline WindowTransform ScaleWindowTransform(WindowTransform transform, float centre,
+                                                double correction)
+    {
+        const float ndcCentre = transform.scale * centre + transform.offset;
+        return { float(transform.scale * correction),
+                 float(correction * transform.offset + (1.0 - correction) * ndcCentre) };
     }
 }

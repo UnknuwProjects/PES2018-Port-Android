@@ -119,6 +119,25 @@ namespace
             Check(Classify(draw) == Kind::Panel, "a stencil-replacing panel moves with its sprites");
             draw.stencilWriteMask = 0;
             Check(Classify(draw) == Kind::None, "a panel that writes no mask is not one");
+            // The match interface's other shaders (2026-12-09 wide run:
+            // 9 and 3 draws a frame after the resolve, never in menus)
+            // move with the sprites; the one-a-frame post/fade pair does not.
+            for (uint64_t panel : kUiPanelPixelShaders)
+            {
+                draw = Interface();
+                draw.pixelShader = panel;
+                Check(Classify(draw) == Kind::Sprite, "a match panel shader after the resolve");
+                draw.armed = false;
+                Check(Classify(draw) == Kind::None, "the same panel before the resolve");
+            }
+            for (uint64_t post : { 0x62F85ED86269EDE7ull, 0x42E00465D25A6FD7ull,
+                                   0x681C1FF823B4E921ull })
+            {
+                draw = Interface();
+                draw.pixelShader = post;
+                Check(Classify(draw) == Kind::None, "a full-screen post/fade shader is untouched");
+                Check(RejectReason(draw) == Reject::Unknown, "and is not a refused candidate");
+            }
         }
         {
             Draw draw = Interface();
@@ -129,16 +148,35 @@ namespace
             Check(Classify(draw) == Kind::None, "an unknown triangle draw is counted, not corrected");
         }
         {
-            // The world, however late: depth is the tell.
+            // A depth write is the world's, however late; a depth test is
+            // how the match interface pass is issued and refuses nothing.
             Draw draw = Interface();
             draw.depthWrite = true;
             Check(Classify(draw) == Kind::None, "a depth-writing draw is the world's");
+            Check(RejectReason(draw) == Reject::DepthWrite, "refused for its depth write");
             draw = Interface();
             draw.depthTest = true;
             draw.depthFunc = 1;
-            Check(Classify(draw) == Kind::None, "a depth-testing draw is the world's");
-            draw.depthFunc = 7;
-            Check(Classify(draw) == Kind::Sprite, "ALWAYS is not a depth test in any way that hides");
+            Check(Classify(draw) == Kind::Sprite, "a depth-testing sprite still classifies");
+        }
+        {
+            // The match pass as the 2026-12-09 run issued it, every
+            // pass-level trait at once: a surface taller than the frame
+            // (its height is the tallest scissor reach, not the frame's),
+            // a full-frame scissor, a depth test and window coordinates.
+            // Each trait alone used to refuse the whole match HUD while
+            // the same shader corrected 72153 menu draws.
+            Draw draw = Interface();
+            draw.targetHeight = 2048;
+            draw.scissorWidth = 1280;
+            draw.scissorHeight = 720;
+            draw.depthTest = true;
+            draw.depthFunc = 1;
+            draw.viewportTransform = false;
+            Check(Classify(draw) == Kind::Sprite, "the match interface pass classifies");
+            Check(RejectReason(draw) == Reject::None, "and nothing refuses it");
+            draw.targetHeight = 4096;
+            Check(Classify(draw) == Kind::Sprite, "a 4096-row surface is still the frame's");
         }
         {
             Draw draw = Interface();
@@ -146,11 +184,9 @@ namespace
             draw.targetHeight = 256;
             Check(Classify(draw) == Kind::None, "an off-screen composition is never the interface");
             draw = Interface();
-            draw.targetHeight = 1024;
-            Check(Classify(draw) == Kind::None, "a taller-than-frame surface is not the frame");
-            draw = Interface();
-            draw.viewportTransform = false;
-            Check(Classify(draw) == Kind::None, "window coordinates are clears, not the interface");
+            draw.targetHeight = 512;
+            Check(Classify(draw) == Kind::None, "a shorter-than-frame surface is not the frame");
+            Check(RejectReason(draw) == Reject::Target, "refused for its target");
             draw = Interface();
             draw.clearRectangle = true;
             Check(Classify(draw) == Kind::None, "a clearing rectangle stays whole");
@@ -159,20 +195,14 @@ namespace
             Check(Classify(draw) == Kind::None, "a draw writing no colour moves nothing");
         }
         {
-            // A full-screen draw is a fade or a wash, whatever shader it
-            // carries: clipped to the whole frame it is never shrunk.
+            // The scissor is the pass's clip, not the element's extent:
+            // the match interface draws under a full-frame scissor, and
+            // refusing it refused every element. Full-screen protection
+            // is the shader table -- the post/fade pair above -- not this.
             Draw draw = Interface();
             draw.scissorWidth = 1280;
             draw.scissorHeight = 720;
-            Check(Classify(draw) == Kind::None, "a full-frame scissor is not the interface");
-            draw.scissorWidth = 1216;   // exactly 95% each way
-            draw.scissorHeight = 684;
-            Check(Classify(draw) == Kind::None, "a 95% scissor is still full-screen");
-            draw.scissorWidth = 1215;   // just inside, one dimension short
-            Check(Classify(draw) == Kind::Sprite, "under 95% across classifies again");
-            draw = Interface();
-            draw.scissorWidth = 1280;   // full width, an element's height
-            Check(Classify(draw) == Kind::Sprite, "a full-width strip is an element");
+            Check(Classify(draw) == Kind::Sprite, "a full-frame scissor still classifies");
         }
         // The resolve that arms it, and the two same-sized ones that must not.
         Check(IsPreInterfaceResolve(1280, 720, 0, 0, false, false), "the blur copy arms");
@@ -207,6 +237,24 @@ namespace
         const RectI scissor = ScaleScissor({ 526, 590, 228, 115 }, phone, 1280, 720);
         Check(scissor.x == 548 && scissor.width == 184 && scissor.y == 590 && scissor.height == 115,
               "the radar's scissor follows it inward");
+        // Window coordinates: ndc = 2/1280 * x - 1 corrected by 0.8 about
+        // x=640 fixes the centre (ndc 0) and puts the right edge (1280,
+        // ndc 1) at ndc 0.8 -- where the scaled viewport puts it.
+        const WindowTransform window = ScaleWindowTransform(
+            { 2.0f / 1280.0f, -1.0f }, kCentreX, phone.scaleX);
+        Check(std::fabs(window.scale * 640 + window.offset) < 1e-6 &&
+                  std::fabs(window.scale * 1280 + window.offset - 0.8) < 1e-6 &&
+                  std::fabs(window.offset + 0.8) < 1e-6,
+              "window transform centres the frame at 0.8");
+        // A taller-than-frame surface: ndc = 2/2048 * y - 1, corrected by
+        // 0.75 about y=360, whose ndc is not zero there. The centre stays.
+        const WindowTransform tall = ScaleWindowTransform(
+            { 2.0f / 2048.0f, -1.0f }, kCentreY, tablet.scaleY);
+        Check(std::fabs(tall.scale * 360 + tall.offset - (2.0 * 360 / 2048 - 1)) < 1e-6 &&
+                  std::fabs(tall.scale * 720 + tall.offset -
+                            (0.75 * (2.0 * 720 / 2048 - 1) +
+                             0.25 * (2.0 * 360 / 2048 - 1))) < 1e-6,
+              "window transform fixes a non-zero centre");
         const RectI whole = ScaleScissor({ 0, 0, 1280, 720 }, tablet, 1280, 720);
         Check(whole.x == 0 && whole.width == 1280 && whole.y == 90 && whole.height == 540,
               "a whole-frame scissor becomes the centred band on a tablet");
