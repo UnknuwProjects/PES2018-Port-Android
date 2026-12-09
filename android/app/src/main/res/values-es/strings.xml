@@ -525,6 +525,12 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="patches_patch_none">No hay paquete de datos instalado. INSTALAR PARCHE abre el flujo de importación.</string>
     <string name="patches_patch_incomplete">INCOMPLETO · Al paquete de datos le faltan archivos. REEMPLÁZALO, o quítalo y usa el juego tal cual.</string>
     <string name="patches_patch_hint">El paquete de datos vive en la carpeta del juego. RESTAURAR devuelve el anterior.</string>
+    <string name="patches_contents_hint">Apaga una categoría o un archivo y el juego dejará de cargarlo. El archivo sigue instalado, no se reinstala nada, y volver a encenderlo lo restaura. Se aplica la próxima vez que se inicie el juego. Las categorías se leen de los nombres de archivo, así que un archivo cuyo nombre no dice nada se muestra como no conocido.</string>
+    <string name="patches_contents_apply">APLICAR CONTENIDO</string>
+    <string name="patches_contents_all_on">ENCENDER TODO</string>
+    <string name="patches_contents_applied">Contenido del parche actualizado</string>
+    <string name="patches_contents_unreadable">La lista del parche (DpFileList.bin) no se puede leer, así que el contenido no se puede cambiar de forma segura. Reemplaza el parche para repararlo.</string>
+    <string name="patches_contents_summary">%1$d de %2$d encendidos</string>
     <string name="patches_edit_none">No hay guardado de edición instalado. DATOS EDITADOS es el guardado de edición, no el del sistema.</string>
     <string name="patches_edit_incomplete">INCOMPLETO · Al guardado de edición le faltan archivos. REEMPLÁZALO, o quítalo.</string>
     <string name="patches_edit_hint">EDIT00000000 · no SYSTEM00000000</string>

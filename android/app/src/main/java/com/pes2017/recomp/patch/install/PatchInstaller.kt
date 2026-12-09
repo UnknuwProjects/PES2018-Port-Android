@@ -1,6 +1,7 @@
 package com.pes2017.recomp.patch.install
 
 import com.pes2017.recomp.patch.DpFileListParser
+import com.pes2017.recomp.patch.InstalledPatchContents
 import com.pes2017.recomp.patch.PatchPlan
 import com.pes2017.recomp.patch.PatchSource
 import com.pes2017.recomp.patch.PatchSourceKind
@@ -1513,6 +1514,20 @@ class PatchInstaller(
                 values["patch.dpSha256"] = it.sha256
             }
             values["patch.manifest"] = cpkManifest(plan)
+            // The components' order and priorities, so the installed
+            // contents menu can turn one off and later put it back
+            // exactly where the pack had it.
+            // A full install starts the record over; only a partial one
+            // merging into the installed patch keeps the old places.
+            values["patch.contents"] = InstalledPatchContents.mergeRecord(
+                if (isPartialPatch(plan)) {
+                    PatchStateStore.read(gameRoot).getProperty("patch.contents")
+                } else {
+                    null
+                },
+                plan.dpFileList?.entries ?: emptyList(),
+                plan.cpks.map { it.innerName },
+            )
         }
         if (selection.editedData) {
             val save = plan.saves.firstOrNull { it.slot == SaveSlot.EDIT }

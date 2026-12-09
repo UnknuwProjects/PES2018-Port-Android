@@ -183,6 +183,77 @@
                         android:layout_height="wrap_content"
                         android:text="@string/patches_patch_hint" />
 
+                    <!-- Installed contents: the same category/file switches
+                         as the install summary, for the patch already here.
+                         Off only rebuilds the list; files stay installed. -->
+                    <TextView
+                        android:id="@+id/patch_contents_heading"
+                        style="@style/SettingLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/patch_import_contents"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/patch_contents_hint"
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/patches_contents_hint"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/patch_contents_unreadable"
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/patches_contents_unreadable"
+                        android:textColor="@color/pes_red"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/patch_contents_keep_stock"
+                        style="@style/ActionButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/patch_import_keep_stock"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/patch_contents_group"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/patch_contents_actions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <Button
+                            android:id="@+id/patch_contents_all_on"
+                            style="@style/ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/patches_contents_all_on" />
+
+                        <Button
+                            android:id="@+id/patch_contents_apply"
+                            style="@style/ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/patches_contents_apply" />
+                    </LinearLayout>
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

@@ -92,7 +92,9 @@ object DpFileListParser {
      * that were left behind.
      */
     fun serialize(entries: List<DpFileListEntry>): ByteArray {
-        val out = ByteArray(entries.size * RECORD_SIZE)
+        // One zero record after the last entry, as the lists packs ship
+        // are padded: the reader stops there instead of at the file end.
+        val out = ByteArray((entries.size + 1) * RECORD_SIZE)
         entries.forEachIndexed { index, entry ->
             val offset = index * RECORD_SIZE
             putBe32(out, offset, MAGIC)

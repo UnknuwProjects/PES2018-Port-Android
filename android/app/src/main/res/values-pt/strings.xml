@@ -525,6 +525,12 @@ Se você escolher apagar, a ISO só é removida depois que o jogo extraído é c
     <string name="patches_patch_none">Nenhum pacote de dados instalado. INSTALAR PATCH abre o fluxo de importação.</string>
     <string name="patches_patch_incomplete">INCOMPLETO · Faltam arquivos no pacote de dados. SUBSTITUA-o, ou remova-o e use o jogo como está.</string>
     <string name="patches_patch_hint">O pacote de dados mora na pasta do jogo. RESTAURAR traz o anterior de volta.</string>
+    <string name="patches_contents_hint">Desligue uma categoria ou arquivo e o jogo para de carregá-lo. O arquivo continua instalado, nada é reinstalado, e ligá-lo de novo o restaura. Vale na próxima vez que o jogo abrir. As categorias são lidas dos nomes dos arquivos, então um arquivo cujo nome não diz nada aparece como não conhecido.</string>
+    <string name="patches_contents_apply">APLICAR CONTEÚDO</string>
+    <string name="patches_contents_all_on">LIGAR TUDO</string>
+    <string name="patches_contents_applied">Conteúdo do patch atualizado</string>
+    <string name="patches_contents_unreadable">A lista do patch (DpFileList.bin) não pode ser lida, então o conteúdo não pode ser alterado com segurança. Substitua o patch para corrigi-lo.</string>
+    <string name="patches_contents_summary">%1$d de %2$d ligados</string>
     <string name="patches_edit_none">Nenhum save de edição instalado. DADOS EDITADOS é o save de edição, não o save do sistema.</string>
     <string name="patches_edit_incomplete">INCOMPLETO · Faltam arquivos no save de edição. SUBSTITUA-o, ou remova-o.</string>
     <string name="patches_edit_hint">EDIT00000000 · não SYSTEM00000000</string>

@@ -4,10 +4,15 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import com.pes2017.recomp.patch.InstalledContentItem
+import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchFormat
 import com.pes2017.recomp.patch.PatchesDashboard
 import java.io.File
@@ -40,6 +45,27 @@ class PatchesActivity : LocalizedActivity() {
     private lateinit var patchReplace: Button
     private lateinit var patchRestore: Button
     private lateinit var patchRemove: Button
+    private lateinit var contentsHeading: TextView
+    private lateinit var contentsHint: TextView
+    private lateinit var contentsUnreadable: TextView
+    private lateinit var contentsKeepStock: Button
+    private lateinit var contentsGroup: LinearLayout
+    private lateinit var contentsActions: View
+    private lateinit var contentsApply: Button
+
+    /** One switch per installed CPK, keyed by file name. */
+    private val contentSwitches = LinkedHashMap<String, SwitchCompat>()
+    private val contentCategories = HashMap<String, PatchContentCategory>()
+    private val contentCategorySwitches =
+        HashMap<PatchContentCategory, SwitchCompat>()
+    private var syncingContents = false
+
+    /**
+     * The contents signature last drawn. A refresh that reads the same
+     * folder must not rebuild the switches and throw away toggles the
+     * player has not applied yet.
+     */
+    private var contentsSignature: String? = null
 
     private lateinit var editBadge: TextView
     private lateinit var editName: TextView
@@ -101,6 +127,20 @@ class PatchesActivity : LocalizedActivity() {
         patchReplace = findViewById(R.id.patch_replace)
         patchRestore = findViewById(R.id.patch_restore)
         patchRemove = findViewById(R.id.patch_remove)
+        contentsHeading = findViewById(R.id.patch_contents_heading)
+        contentsHint = findViewById(R.id.patch_contents_hint)
+        contentsUnreadable = findViewById(R.id.patch_contents_unreadable)
+        contentsKeepStock = findViewById(R.id.patch_contents_keep_stock)
+        contentsGroup = findViewById(R.id.patch_contents_group)
+        contentsActions = findViewById(R.id.patch_contents_actions)
+        contentsApply = findViewById(R.id.patch_contents_apply)
+        contentsKeepStock.setOnClickListener {
+            setContentsChecked { it in PatchContents.STOCK_PRESENTATION }
+        }
+        findViewById<Button>(R.id.patch_contents_all_on).setOnClickListener {
+            setContentsChecked { false }
+        }
+        contentsApply.setOnClickListener { applyContents() }
 
         editBadge = findViewById(R.id.edit_badge)
         editName = findViewById(R.id.edit_name)
@@ -240,7 +280,183 @@ class PatchesActivity : LocalizedActivity() {
         }
         patchRestore.isEnabled = state.patchBackup != null
         patchRestore.alpha = if (state.patchBackup != null) 1f else 0.45f
+        refreshContents(patch)
     }
+
+    // ---- installed contents ------------------------------------------------
+    //
+    // The same category/file switches as the install summary, for the patch
+    // already installed. Off only rebuilds the DpFileList so the game stops
+    // loading that component; the file stays, and on restores it. No new
+    // screen: it lives in the PATCH card, under the patch it changes.
+
+    private fun refreshContents(patch: PatchesRepository.PatchData?) {
+        val items = patch?.contents ?: emptyList()
+        val unreadable = patch != null && !patch.contentsReadable
+        contentsUnreadable.visibility = if (unreadable) View.VISIBLE else View.GONE
+        val show = items.isNotEmpty()
+        val visibility = if (show) View.VISIBLE else View.GONE
+        contentsHeading.visibility = visibility
+        contentsHint.visibility = visibility
+        contentsGroup.visibility = visibility
+        contentsActions.visibility = visibility
+        contentsKeepStock.visibility = if (
+            show && items.any { it.category in PatchContents.STOCK_PRESENTATION }
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        if (!show) {
+            contentsSignature = null
+            contentSwitches.clear()
+            contentCategories.clear()
+            contentCategorySwitches.clear()
+            contentsGroup.removeAllViews()
+            return
+        }
+        contentsHeading.text = getString(R.string.patch_import_contents) +
+            " · " + getString(
+                R.string.patches_contents_summary,
+                items.count { it.enabled },
+                items.size,
+            )
+        val signature = items.joinToString("|") {
+            "${it.name}:${it.size}:${it.enabled}"
+        }
+        if (signature == contentsSignature) return
+        contentsSignature = signature
+        buildContents(items)
+    }
+
+    private fun buildContents(items: List<InstalledContentItem>) {
+        contentsGroup.removeAllViews()
+        contentSwitches.clear()
+        contentCategories.clear()
+        contentCategorySwitches.clear()
+        val grouped = items.groupBy { it.category }
+        for (category in PatchContentCategory.values()) {
+            val group = grouped[category] ?: continue
+            val categorySwitch = SwitchCompat(this).apply {
+                text = getString(
+                    R.string.patch_import_category_toggle,
+                    categoryLabel(category),
+                    group.size,
+                    PatchFormat.formatBytes(group.sumOf { it.size }),
+                )
+                isChecked = group.all { it.enabled }
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setPadding((10 * resources.displayMetrics.density).toInt(), 0, 0, 0)
+            }
+            contentCategorySwitches[category] = categorySwitch
+            contentsGroup.addView(categorySwitch)
+            val itemSwitches = group.map { item ->
+                val switch = SwitchCompat(this).apply {
+                    text = getString(
+                        R.string.patch_import_component_toggle,
+                        item.name,
+                        PatchFormat.formatBytes(item.size),
+                    )
+                    isChecked = item.enabled
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                    setPadding((28 * resources.displayMetrics.density).toInt(), 0, 0, 0)
+                    setOnCheckedChangeListener { _, _ ->
+                        if (!syncingContents) {
+                            syncingContents = true
+                            categorySwitch.isChecked = group.all {
+                                contentSwitches[it.name]?.isChecked == true
+                            }
+                            syncingContents = false
+                            syncContentsApply()
+                        }
+                    }
+                }
+                contentSwitches[item.name] = switch
+                contentCategories[item.name] = category
+                contentsGroup.addView(switch)
+                switch
+            }
+            categorySwitch.setOnCheckedChangeListener { _, checked ->
+                if (!syncingContents) {
+                    syncingContents = true
+                    itemSwitches.forEach { it.isChecked = checked }
+                    syncingContents = false
+                    syncContentsApply()
+                }
+            }
+        }
+        syncContentsApply()
+    }
+
+    /** Turns off every component whose category [off] accepts; on for the rest. */
+    private fun setContentsChecked(off: (PatchContentCategory) -> Boolean) {
+        syncingContents = true
+        contentSwitches.forEach { (name, switch) ->
+            switch.isChecked = !off(contentCategories[name] ?: PatchContentCategory.OTHER)
+        }
+        // Category switches follow their files.
+        contentCategorySwitches.forEach { (category, switch) ->
+            switch.isChecked = contentSwitches.entries
+                .filter { contentCategories[it.key] == category }
+                .all { it.value.isChecked }
+        }
+        syncingContents = false
+        syncContentsApply()
+    }
+
+    /** APPLY only when the switches differ from what is installed. */
+    private fun syncContentsApply() {
+        val installed = lastState?.patch?.contents ?: return
+        val changed = installed.any { item ->
+            contentSwitches[item.name]?.isChecked != item.enabled
+        }
+        contentsApply.isEnabled = changed
+        contentsApply.alpha = if (changed) 1f else 0.45f
+    }
+
+    private fun applyContents() {
+        if (SaveBackup.gameRunning(this)) {
+            message(getString(R.string.patches_game_running))
+            return
+        }
+        val enabled = contentSwitches
+            .filter { it.value.isChecked }
+            .keys
+            .toSet()
+        runOperation(
+            message = getString(R.string.patches_working),
+            action = { PatchesRepository.setPatchContents(enabled, this) },
+            onSuccess = {
+                contentsSignature = null
+                refresh()
+                Toast.makeText(
+                    this,
+                    R.string.patches_contents_applied,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+        )
+    }
+
+    private fun categoryLabel(category: PatchContentCategory): String = getString(
+        when (category) {
+            PatchContentCategory.CLUB_PLAYER -> R.string.patch_category_club_player
+            PatchContentCategory.KIT -> R.string.patch_category_kit
+            PatchContentCategory.FACE -> R.string.patch_category_face
+            PatchContentCategory.STADIUM -> R.string.patch_category_stadium
+            PatchContentCategory.HUD -> R.string.patch_category_hud
+            PatchContentCategory.INTRO -> R.string.patch_category_intro
+            PatchContentCategory.MENU -> R.string.patch_category_menu
+            PatchContentCategory.LOADING -> R.string.patch_category_loading
+            PatchContentCategory.MUSIC -> R.string.patch_category_music
+            PatchContentCategory.BALL_BOOTS -> R.string.patch_category_ball_boots
+            PatchContentCategory.TURF_ADBOARD -> R.string.patch_category_turf_adboard
+            PatchContentCategory.LOGO -> R.string.patch_category_logo
+            PatchContentCategory.DATABASE -> R.string.patch_category_database
+            PatchContentCategory.LANGUAGE -> R.string.patch_category_language
+            PatchContentCategory.OTHER -> R.string.patch_category_other
+        },
+    )
 
     private fun refreshEdited(state: PatchesRepository.State) {
         val edited = state.edited

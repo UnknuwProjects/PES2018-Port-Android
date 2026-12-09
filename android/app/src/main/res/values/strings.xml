@@ -531,6 +531,12 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="patches_patch_none">No data pack installed. INSTALL PATCH opens the import flow.</string>
     <string name="patches_patch_incomplete">INCOMPLETE · The data pack is missing files. REPLACE it, or remove it and use the game as it is.</string>
     <string name="patches_patch_hint">The data pack lives in the game folder. RESTORE puts the previous one back.</string>
+    <string name="patches_contents_hint">Turn a category or file off and the game stops loading it. The file stays installed, nothing is reinstalled, and turning it back on restores it. Takes effect the next time the game starts. Categories are read from file names, so a file whose name says nothing is shown as not known.</string>
+    <string name="patches_contents_apply">APPLY CONTENTS</string>
+    <string name="patches_contents_all_on">TURN EVERYTHING ON</string>
+    <string name="patches_contents_applied">Patch contents updated</string>
+    <string name="patches_contents_unreadable">The patch list (DpFileList.bin) cannot be read, so contents cannot be changed safely. Replace the patch to repair it.</string>
+    <string name="patches_contents_summary">%1$d of %2$d on</string>
     <string name="patches_edit_none">No edit save installed. EDITED DATA is the edit save, not the system save.</string>
     <string name="patches_edit_incomplete">INCOMPLETE · The edit save is missing files. REPLACE it, or remove it.</string>
     <string name="patches_edit_hint">EDIT00000000 · not SYSTEM00000000</string>

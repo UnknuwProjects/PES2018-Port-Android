@@ -2,6 +2,8 @@ package com.pes2017.recomp
 
 import android.content.Context
 import com.pes2017.recomp.patch.DpFileListParser
+import com.pes2017.recomp.patch.InstalledContentItem
+import com.pes2017.recomp.patch.InstalledPatchContents
 import com.pes2017.recomp.patch.PatchPlan
 import com.pes2017.recomp.patch.PatchScanner
 import com.pes2017.recomp.patch.PatchSource
@@ -101,6 +103,18 @@ object PatchesRepository {
         /** What the install source was called ("ZIP", "folder"). */
         val sourceLabel: String = "",
         val layout: PatchLayout = PatchLayout.WITH_DP,
+        /**
+         * The installed components and whether the game loads each one,
+         * in list order. Empty when no CPKs are installed; see
+         * [contentsReadable] for a list that could not be read.
+         */
+        val contents: List<InstalledContentItem> = emptyList(),
+        /**
+         * False when a DpFileList is present but unreadable: the contents
+         * menu is refused then, because rebuilding the list from a guess
+         * could silently drop components.
+         */
+        val contentsReadable: Boolean = true,
     )
 
     data class EditedData(
@@ -337,6 +351,64 @@ object PatchesRepository {
 
     // ---- operations ------------------------------------------------------
 
+    /**
+     * Turns installed components on or off without reinstalling: the files
+     * stay, only the DpFileList is rebuilt to name the enabled ones, in
+     * their original order. Everything off removes the list and the game
+     * loads none of the patch; the recorded order brings it all back.
+     */
+    fun setPatchContents(
+        enabledNames: Set<String>,
+        context: Context? = appContext,
+    ): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (PatchInstaller.busy()) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        if (!dir.isDirectory) {
+            return OperationResult(Failure.FAILED, "no patch is installed")
+        }
+        val meta = runCatching { PatchStateStore.read(root) }.getOrDefault(Properties())
+        val applied = try {
+            InstalledPatchContents.apply(
+                dir,
+                enabledNames,
+                meta.getProperty("patch.contents"),
+            )
+        } catch (t: Throwable) {
+            return OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+        // The list is part of the install's identity: record the new one
+        // (or its absence) so the next read does not call this folder
+        // stale for a change the player just asked for.
+        val values = LinkedHashMap<String, String>()
+        values["patch.contents"] = applied.record
+        val remove = HashSet<String>()
+        if (applied.dpBytes != null) {
+            values["patch.dpBytes"] = applied.dpBytes.size.toString()
+            values["patch.dpSha256"] = sha256(applied.dpBytes)
+        } else {
+            remove += "patch.dpBytes"
+            remove += "patch.dpSha256"
+        }
+        runCatching { PatchStateStore.update(root, values, remove) }
+        EventLog.note(
+            ctx,
+            "patch.contents",
+            "enabled" to applied.enabled.toString(),
+            "total" to applied.total.toString(),
+            "droppedMissing" to applied.droppedMissing.size.toString(),
+        )
+        PatchesDashboard.invalidate()
+        return OperationResult()
+    }
+
     fun removePatch(context: Context? = appContext): OperationResult {
         val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
         return remove(ctx, InstallSlot.PATCH)
@@ -422,6 +494,8 @@ object PatchesRepository {
     // so the temp-dir tests drive it directly.
 
     private data class PatchContent(
+        val contents: List<InstalledContentItem>,
+        val contentsReadable: Boolean,
         val layout: PatchLayout,
         val cpks: Int,
         val bytes: Long,
@@ -469,7 +543,7 @@ object PatchesRepository {
      * is judged.
      */
     fun inspectPatch(dir: File, meta: Properties = Properties()): PatchData? {
-        val content = scanPatch(dir)
+        val content = scanPatch(dir, meta.getProperty("patch.contents"))
         if (content.layout == PatchLayout.ABSENT || content.layout == PatchLayout.EMPTY) {
             return null
         }
@@ -529,6 +603,8 @@ object PatchesRepository {
             dpSha256 = content.dpSha256,
             sourceLabel = sourceLabel,
             layout = content.layout,
+            contents = content.contents,
+            contentsReadable = content.contentsReadable,
         )
     }
 
@@ -584,7 +660,7 @@ object PatchesRepository {
         )
     }
 
-    private fun scanPatch(dir: File): PatchContent {
+    private fun scanPatch(dir: File, contentsRecord: String? = null): PatchContent {
         val layout = patchLayout(dir)
         val files = if (dir.isDirectory) {
             dir.listFiles()?.filter { it.isFile } ?: emptyList()
@@ -605,10 +681,16 @@ object PatchesRepository {
         // and every CPK is at least a header with the right magic. A CPK cut
         // short keeps its "CPK " magic, which is why size is checked against
         // the recorded manifest below instead of trusting the four bytes.
-        var structural = layout == PatchLayout.WITH_DP &&
-            dpData != null && entries != null && entries.isNotEmpty()
-        if (structural) {
-            structural = entries!!.all { record ->
+        val contents = InstalledPatchContents.read(dir, contentsRecord)
+        // Everything turned off is a state the player chose, not damage:
+        // no list, every CPK still here and named in the recorded order.
+        val allOff = layout == PatchLayout.NO_DP && contents != null &&
+            contents.isNotEmpty() && contents.none { it.enabled } &&
+            contentsRecord != null
+        var structural = (layout == PatchLayout.WITH_DP &&
+            dpData != null && entries != null && entries.isNotEmpty()) || allOff
+        if (structural && entries != null) {
+            structural = entries.all { record ->
                 sizes.containsKey(record.name.lowercase(Locale.US))
             }
         }
@@ -619,6 +701,8 @@ object PatchesRepository {
         }
 
         return PatchContent(
+            contents = contents ?: emptyList(),
+            contentsReadable = contents != null,
             layout = layout,
             cpks = cpks.size,
             bytes = cpks.sumOf { it.length() },
