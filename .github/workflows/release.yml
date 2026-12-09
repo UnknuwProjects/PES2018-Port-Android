@@ -129,7 +129,9 @@ jobs:
           cp "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$STAGE/"
 
       # The version comes from the tag: v1.0.3 stamps versionName 1.0.3 and
-      # versionCode 100000 + 1*10000 + 0*100 + 3. Version stamping is read
+      # versionCode 100000 + 1*10000 + 0*1000 + 3*100 = 110300, matching
+      # the shipped 1.0.0/1.0.1/1.0.2 codes 110000/110100/110200.
+      # Version stamping is read
       # from the environment by android/app/build.gradle.kts.
       - name: Stamp the version
         run: |
@@ -139,9 +141,13 @@ jobs:
             exit 1
           fi
           IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          if [ "$MINOR" -gt 9 ] || [ "$PATCH" -gt 9 ]; then
+            echo "::error::Minor and patch must stay single-digit for the versionCode layout"
+            exit 1
+          fi
           echo "PES17_VERSION_NAME=$VERSION${{ matrix.suffix }}" >> "$GITHUB_ENV"
           echo "PES17_COMPAT=${{ matrix.compat }}" >> "$GITHUB_ENV"
-          echo "PES17_VERSION_CODE=$((100000 + MAJOR * 10000 + MINOR * 100 + PATCH))" >> "$GITHUB_ENV"
+          echo "PES17_VERSION_CODE=$((100000 + MAJOR * 10000 + MINOR * 1000 + PATCH * 100))" >> "$GITHUB_ENV"
           echo "PES17_BUILD_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
 
       - name: Build the APK
@@ -227,7 +233,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
-          CODE=$((100000 + MAJOR * 10000 + MINOR * 100 + PATCH))
+          CODE=$((100000 + MAJOR * 10000 + MINOR * 1000 + PATCH * 100))
           if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" != tag ]; then
             echo "::error::$GITHUB_REF_NAME is not an annotated tag; tag the release with its notes: git tag -a $GITHUB_REF_NAME -m \"What's new: ...\""
             exit 1
