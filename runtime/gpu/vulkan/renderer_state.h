@@ -105,8 +105,9 @@ namespace vk::renderer::detail
         uint32_t bindless = vk::pipeline::FullBindless() ? 1 : 0;
         // Primitive restart (primitive_restart.h), in the key in every
         // mode: it is pipeline state no dynamic state here can set.
+        // Takes the old reserved slot: the key is hashed by its bytes, so
+        // its size must stay a multiple of eight with no padding.
         uint32_t primitiveRestart = 0;
-        uint32_t reserved = 0;     // the key is hashed by its bytes: no padding
         auto operator<=>(const PipelineKey&) const = default;
     };
 
