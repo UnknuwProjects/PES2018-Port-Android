@@ -108,7 +108,7 @@
 
                 <Button
                     android:id="@+id/own_music"
-                    style="@style/MenuEntry"
+                    style="@style/MenuEntryRow"
                     android:text="@string/panel_tab_music" />
 
                 <Button
