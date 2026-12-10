@@ -23,9 +23,6 @@
     <string name="patch_install_stopped_unexpectedly">El servicio de instalación se detuvo antes de tiempo</string>
     <string name="patch_install_result_unconfirmed">La app no pudo confirmar que la instalación terminó. Revisa la pantalla PARCHES antes de jugar.</string>
 
-    <string name="patch_scan_done">Escaneo del parche terminado. Toca para ver su contenido.</string>
-    <string name="patch_scan_cancelled">Escaneo del parche cancelado</string>
-    <string name="patch_scan_failed">El escaneo del parche falló</string>
     <string name="patch_scan_stopping">Deteniendo el escaneo…</string>
 
     <string name="patch_import_scan_mode_title">¿Escanear primero o instalar rápido?</string>

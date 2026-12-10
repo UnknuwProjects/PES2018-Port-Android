@@ -22,9 +22,6 @@
     <string name="patch_install_stopped_unexpectedly">The install service stopped early</string>
     <string name="patch_install_result_unconfirmed">The app could not confirm that the install finished. Check the PATCHES screen before playing.</string>
 
-    <string name="patch_scan_done">Patch scan finished. Tap to see what is inside.</string>
-    <string name="patch_scan_cancelled">Patch scan cancelled</string>
-    <string name="patch_scan_failed">Patch scan failed</string>
     <string name="patch_scan_stopping">Stopping the scan…</string>
 
     <string name="patch_import_scan_mode_title">Scan first, or install fast?</string>

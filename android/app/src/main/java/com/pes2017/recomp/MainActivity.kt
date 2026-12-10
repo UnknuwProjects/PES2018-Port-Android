@@ -1020,7 +1020,7 @@ class MainActivity : LocalizedActivity() {
                 .setTitle(getString(R.string.update_notification_title))
                 .setDescription(getString(R.string.update_notification_desc))
                 .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 // The public Download folder, where the player can see the
                 // file and delete it, not the app's hidden files folder.
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
@@ -1328,7 +1328,7 @@ class MainActivity : LocalizedActivity() {
                         )
                         return@runOnUiThread
                     }
-                    progress.progress = 100
+                    progress.visibility = android.view.View.GONE
                     reportZip = zip
                     reportNote = text
                     share.isEnabled = true

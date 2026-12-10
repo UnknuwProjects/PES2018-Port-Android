@@ -1080,7 +1080,7 @@ class PausePanel(
                 )
                 return@export
             }
-            reportProgress.progress = 100
+            reportProgress.visibility = View.GONE
             reportZip = zip
             reportZipNote = note
             reportShare.isEnabled = true

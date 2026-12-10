@@ -20,7 +20,6 @@ import androidx.core.content.ContextCompat
 import com.pes2017.recomp.patch.PatchPlan
 import com.pes2017.recomp.patch.PatchScanControl
 import com.pes2017.recomp.patch.PatchScanException
-import com.pes2017.recomp.patch.PatchScanFailure
 import com.pes2017.recomp.patch.PatchScanProgress
 import com.pes2017.recomp.patch.install.InstallSelection
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,9 +29,10 @@ import java.util.concurrent.Executors
  * Owns the patch scan so leaving the launcher does not leave it at the mercy
  * of the activity. The same [PatchScanProgress] value is published to the
  * screen and written to the notification, so their percentages cannot drift
- * apart. A finished scan stays in [lastSnapshot] for the notification tap;
- * the plan itself never leaves this process. The service stays in the
- * foreground holding that result until the screen consumes it (or a
+ * apart. The notification goes away the moment the scan finishes; the
+ * finished scan stays in [lastSnapshot], and the plan itself never leaves
+ * this process. The service stays in the foreground holding that result
+ * until the screen consumes it (or a
  * timeout): a device log showed the scan finishing, the summary showing,
  * and Android then killing the cached process for low memory, which threw
  * the finished plan away and sent the player back to the source picker.
@@ -77,13 +77,6 @@ class PatchScanService : Service() {
             cancelNotification()
             runCatching { stopSelf() }
         }
-    }
-
-    // The finished notification is only a brief "done" signal. It removes
-    // itself even while this service stays in the foreground holding the
-    // plan, so a completed scan never leaves a stale progress entry behind.
-    private val dismissFinished = Runnable {
-        if (!running) cancelNotification()
     }
 
     internal inner class LocalBinder : Binder() {
@@ -147,7 +140,6 @@ class PatchScanService : Service() {
             return START_NOT_STICKY
         }
         main.removeCallbacks(holdTimeout)
-        main.removeCallbacks(dismissFinished)
         holdingResult = false
         running = true
         runningNow = true
@@ -196,21 +188,15 @@ class PatchScanService : Service() {
         control = null
         publish(value)
         releaseWakeLock()
-        val text = when {
-            value.plan != null -> getString(R.string.patch_scan_done)
-            value.failure?.failure == PatchScanFailure.CANCELLED ->
-                getString(R.string.patch_scan_cancelled)
-            else -> getString(R.string.patch_scan_failed)
-        }
         if (value.plan != null || value.failure != null || value.error != null) {
             // Hold the result in the foreground: as a cached process this
             // plan was lost to a low-memory kill after a finished scan.
+            // The progress notification still goes away right now; holding
+            // the plan is no reason to leave a finished entry in the shade.
             holdingResult = true
-            startForegroundCompat(buildNotification(text, 100, busy = false, holding = true))
+            cancelNotification()
             main.removeCallbacks(holdTimeout)
             main.postDelayed(holdTimeout, HOLD_TIMEOUT_MS)
-            main.removeCallbacks(dismissFinished)
-            main.postDelayed(dismissFinished, FINISHED_NOTIFICATION_MS)
         } else {
             runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
             cancelNotification()
@@ -220,7 +206,6 @@ class PatchScanService : Service() {
 
     private fun consume() {
         main.removeCallbacks(holdTimeout)
-        main.removeCallbacks(dismissFinished)
         holdingResult = false
         snapshot = null
         lastSnapshot = null
@@ -232,7 +217,6 @@ class PatchScanService : Service() {
     override fun onDestroy() {
         control?.cancel()
         main.removeCallbacks(holdTimeout)
-        main.removeCallbacks(dismissFinished)
         holdingResult = false
         running = false
         runningNow = false
@@ -278,7 +262,6 @@ class PatchScanService : Service() {
         text: String,
         percent: Int,
         busy: Boolean,
-        holding: Boolean = false,
     ): Notification {
         val open = PendingIntent.getActivity(
             this,
@@ -298,8 +281,7 @@ class PatchScanService : Service() {
             .setOngoing(busy)
             .setAutoCancel(!busy)
             .setShowWhen(false)
-        if (!busy) builder.setTimeoutAfter(FINISHED_NOTIFICATION_MS)
-        if (busy || holding) {
+        if (busy) {
             val cancel = PendingIntent.getService(
                 this,
                 3,
@@ -353,7 +335,6 @@ class PatchScanService : Service() {
         // Separate from the install service so each service can remove its
         // own finished notification without touching the other's progress.
         internal const val NOTIFICATION_ID = 0x5041
-        private const val FINISHED_NOTIFICATION_MS = 10_000L
         private const val WAKE_LOCK = "pes17:patch-scan"
         const val ACTION_START = "patch_scan.start"
         const val ACTION_CANCEL = "patch_scan.cancel"

@@ -23,9 +23,6 @@
     <string name="patch_install_stopped_unexpectedly">Proses instalasi berhenti sebelum selesai</string>
     <string name="patch_install_result_unconfirmed">Aplikasi tidak bisa memastikan instalasi selesai. Periksa layar PATCH sebelum bermain.</string>
 
-    <string name="patch_scan_done">Pemeriksaan patch selesai. Ketuk untuk melihat isinya.</string>
-    <string name="patch_scan_cancelled">Pemeriksaan patch dibatalkan</string>
-    <string name="patch_scan_failed">Pemeriksaan patch gagal</string>
     <string name="patch_scan_stopping">Menghentikan pemeriksaan…</string>
 
     <string name="patch_import_scan_mode_title">Periksa dulu, atau instal cepat?</string>
