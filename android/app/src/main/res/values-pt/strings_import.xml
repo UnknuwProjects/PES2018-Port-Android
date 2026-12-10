@@ -32,6 +32,5 @@
     <string name="patch_import_scan_mode_body">A verificação completa lê primeiro o conteúdo do patch, para escolher categorias e arquivos. Demora mais em um patch grande.\n\nA instalação rápida pula a verificação de categorias e instala todo o patch e os dados de edição. A origem continua sendo validada e as verificações de espaço, backup e reversão rodam antes de substituir qualquer coisa. O save global do sistema não é instalado pelo caminho rápido.</string>
     <string name="patch_import_scan_full">VERIFICAÇÃO COMPLETA</string>
     <string name="patch_import_scan_fast">INSTALAR TUDO RÁPIDO</string>
-    <string name="patch_import_fast_copy_move_body">Instale %1$s rápido, com todo o conteúdo.\n\nCopiar mantém o arquivo de origem. Mover só o apaga após a instalação verificada; uma origem em várias partes é mantida. Se a validação ou o espaço falharem, nada é substituído e a origem permanece.</string>
 
 </resources>

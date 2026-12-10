@@ -32,6 +32,5 @@
     <string name="patch_import_scan_mode_body">Scan penuh membaca isi patch dulu, jadi kamu bisa memilih kategori dan file. Patch besar butuh waktu lebih lama.\n\nInstal cepat melewati scan kategori dan menginstal seluruh patch dan edit data. File tetap divalidasi, dan pemeriksaan ruang, cadangan, serta rollback tetap jalan sebelum apa pun diganti. Save sistem global tidak diinstal lewat jalur cepat.</string>
     <string name="patch_import_scan_full">SCAN PENUH</string>
     <string name="patch_import_scan_fast">INSTAL CEPAT SEMUA</string>
-    <string name="patch_import_fast_copy_move_body">Instal %1$s dengan cepat, semua isinya.\n\nSalin menyimpan file sumber. Pindah menghapusnya hanya setelah instal terverifikasi; sumber multi-bagian tetap disimpan. Kalau validasi atau pemeriksaan ruang gagal, tidak ada yang diganti dan file sumber tetap ada.</string>
 
 </resources>

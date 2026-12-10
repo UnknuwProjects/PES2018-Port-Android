@@ -146,6 +146,7 @@ class PatchImportActivity : LocalizedActivity() {
     private var sourceSpec: PatchSourceSpec? = null
     private var plan: PatchPlan? = null
     private var scanParts = 1
+    private var summaryFast = false
     private var scanBound = false
     private var scanBinder: PatchScanService.LocalBinder? = null
     private var scanListener: ((PatchScanService.Snapshot) -> Unit)? = null
@@ -666,68 +667,12 @@ class PatchImportActivity : LocalizedActivity() {
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(R.string.patch_import_scan_full) { _, _ -> startScan(spec) }
             .setPositiveButton(R.string.patch_import_scan_fast) { _, _ ->
-                askFastCopyOrMove(spec)
+                startScan(spec, fast = true)
             }
             .show()
     }
 
-    private fun askFastCopyOrMove(spec: PatchSourceSpec) {
-        if (PatchesRepository.gameRoot(this) == null) {
-            showResult(ResultKind.FAILED, getString(R.string.patches_header_no_game_body))
-            return
-        }
-        sourceSpec = spec
-        sourceText.text = getString(R.string.patch_import_source, spec.displayName)
-        val eligible = spec.kind != PatchSourceSpec.Kind.TREE
-        val builder = AlertDialog.Builder(this)
-            .setTitle(R.string.patch_import_copy_move_title)
-            .setMessage(
-                if (eligible) {
-                    getString(R.string.patch_import_fast_copy_move_body, spec.displayName)
-                } else {
-                    getString(R.string.patch_import_move_unavailable)
-                },
-            )
-            .setNegativeButton(R.string.cancel, null)
-        if (eligible) {
-            builder.setNeutralButton(R.string.patch_import_copy) { _, _ ->
-                beginFastInstall(spec, moveSource = false)
-            }
-            builder.setPositiveButton(R.string.patch_import_move) { _, _ ->
-                beginFastInstall(spec, moveSource = true)
-            }
-        } else {
-            builder.setPositiveButton(R.string.patch_import_copy) { _, _ ->
-                beginFastInstall(spec, moveSource = false)
-            }
-        }
-        builder.show()
-    }
-
-    private fun beginFastInstall(spec: PatchSourceSpec, moveSource: Boolean) {
-        if (PatchInstallService.runningNow || PatchesRepository.isInstalling(this)) {
-            showResult(ResultKind.FAILED, getString(R.string.patch_import_busy))
-            return
-        }
-        if (SaveBackup.gameRunning(this)) {
-            showResult(ResultKind.FAILED, getString(R.string.patches_game_running))
-            return
-        }
-        PatchScanService.clearResult(this)
-        startInstall(
-            spec,
-            InstallSelection(
-                patch = true,
-                editedData = true,
-                system = false,
-                cpkNames = null,
-                moveSource = moveSource,
-            ),
-            fastScan = true,
-        )
-    }
-
-    private fun startScan(spec: PatchSourceSpec) {
+    private fun startScan(spec: PatchSourceSpec, fast: Boolean = false) {
         if (PatchesRepository.gameRoot(this) == null) {
             showResult(ResultKind.FAILED, getString(R.string.patches_header_no_game_body))
             return
@@ -742,7 +687,7 @@ class PatchImportActivity : LocalizedActivity() {
         // No clearResult here: starting replaces any held result, and a
         // queued consume must not land on the new scan.
         try {
-            PatchScanService.start(this, spec)
+            PatchScanService.start(this, spec, fast)
         } catch (t: Throwable) {
             showResult(ResultKind.FAILED, t.message ?: t.toString())
             return
@@ -804,7 +749,7 @@ class PatchImportActivity : LocalizedActivity() {
             if (handledScanPlan === result) return
             handledScanPlan = result
             scanParts = snapshot.parts
-            showSummary(result)
+            showSummary(result, snapshot.fast)
             return
         }
         val failure = snapshot.failure
@@ -820,7 +765,7 @@ class PatchImportActivity : LocalizedActivity() {
                         showStep(Step.PICK)
                         return@askPassword
                     }
-                    startScan(spec.copy(password = password.ifEmpty { null }))
+                    startScan(spec.copy(password = password.ifEmpty { null }), snapshot.fast)
                 }
             } else {
                 showScanFailure(failure)
@@ -853,8 +798,9 @@ class PatchImportActivity : LocalizedActivity() {
         showResult(kind, e.message)
     }
 
-    private fun showSummary(scan: PatchPlan) {
+    private fun showSummary(scan: PatchPlan, fast: Boolean = false) {
         plan = scan
+        summaryFast = fast
         val sourceName = if (scanParts > 1) {
             getString(R.string.patch_import_multipart_source, scan.sourceLabel, scanParts)
         } else {
@@ -892,13 +838,13 @@ class PatchImportActivity : LocalizedActivity() {
         systemConfirmed = false
         installPatchSwitch.isEnabled = patchAvailable
         installEditSwitch.isEnabled = editAvailable
-        installSystemSwitch.isEnabled = systemAvailable
+        installSystemSwitch.isEnabled = systemAvailable && !fast
         installPatchSwitch.alpha = if (patchAvailable) 1f else 0.45f
         installEditSwitch.alpha = if (editAvailable) 1f else 0.45f
-        installSystemSwitch.alpha = if (systemAvailable) 1f else 0.45f
+        installSystemSwitch.alpha = if (systemAvailable && !fast) 1f else 0.45f
 
         moveChoice = null
-        buildContents(scan)
+        if (fast) hideContents() else buildContents(scan)
         installPatchSwitch.text = getString(
             R.string.patch_import_patch_toggle,
             scan.cpkCount,
@@ -926,6 +872,17 @@ class PatchImportActivity : LocalizedActivity() {
 
         updatePeak()
         showStep(Step.SUMMARY)
+    }
+
+    /** Fast install keeps the old summary: no category menu at all. */
+    private fun hideContents() {
+        contentsGroup.removeAllViews()
+        componentSwitches.clear()
+        componentCategories.clear()
+        componentVerdicts.clear()
+        keepStockButton.visibility = View.GONE
+        findViewById<View>(R.id.contents_heading).visibility = View.GONE
+        findViewById<View>(R.id.contents_hint).visibility = View.GONE
     }
 
     /**
@@ -1206,7 +1163,7 @@ class PatchImportActivity : LocalizedActivity() {
             askCopyOrMove(scan, spec, selection)
             return
         }
-        startInstall(spec, selection, fastScan = false)
+        startInstall(spec, selection, fastScan = summaryFast)
     }
 
     private fun startInstall(
@@ -1885,10 +1842,23 @@ class PatchImportActivity : LocalizedActivity() {
             is InstallResult.Failed -> {
                 val kind = when {
                     !result.restored -> ResultKind.FAILED
+                    result.failure == InstallFailure.LOW_SPACE -> ResultKind.FAILED
                     result.failure == InstallFailure.VERIFY -> ResultKind.CORRUPT
                     else -> ResultKind.FAILED
                 }
-                val detail = if (result.restored) {
+                val detail = if (result.failure == InstallFailure.LOW_SPACE) {
+                    // Never show the installer's raw English byte counts.
+                    plan?.let { scan ->
+                        val space = PatchesRepository.space(
+                            scan, currentSelection(), policy, this,
+                        )
+                        getString(
+                            R.string.patch_import_low_space,
+                            Formatter.formatFileSize(this, space.availableBytes),
+                            gigabytes(space.requiredBytes),
+                        )
+                    }
+                } else if (result.restored) {
                     result.message
                 } else {
                     restoreFailureText(result.message)

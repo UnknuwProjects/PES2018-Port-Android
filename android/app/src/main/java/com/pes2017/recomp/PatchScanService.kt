@@ -47,6 +47,7 @@ class PatchScanService : Service() {
         val failure: PatchScanException?,
         val error: String?,
         val running: Boolean,
+        val fast: Boolean = false,
     )
 
     private val binder = LocalBinder()
@@ -129,6 +130,7 @@ class PatchScanService : Service() {
             )
             return START_NOT_STICKY
         }
+        val fast = intent?.getBooleanExtra(EXTRA_FAST, false) == true
         val spec = intent?.let(PatchSourceSpec::from)
         if (spec == null) {
             startForegroundCompat(
@@ -146,15 +148,15 @@ class PatchScanService : Service() {
         control = scanControl
         lastNotificationPercent = -1
         lastNotificationText = ""
-        val start = Snapshot(spec, null, null, 1, null, null, true)
+        val start = Snapshot(spec, null, null, 1, null, null, true, fast)
         publish(start)
         startForegroundCompat(buildNotification(getString(R.string.patch_import_scanning), 0, true))
         acquireWakeLock()
-        executor.execute { work(spec, scanControl) }
+        executor.execute { work(spec, scanControl, fast) }
         return START_NOT_STICKY
     }
 
-    private fun work(spec: PatchSourceSpec, scanControl: PatchScanControl) {
+    private fun work(spec: PatchSourceSpec, scanControl: PatchScanControl, fast: Boolean) {
         var source: com.pes2017.recomp.patch.PatchSource? = null
         try {
             source = spec.open(this)
@@ -164,17 +166,18 @@ class PatchScanService : Service() {
                 spec.password,
                 PatchesRepository.backupBytes(InstallSelection(true, true, true), this),
                 onProgress = { progress ->
-                    val value = Snapshot(spec, progress, null, parts, null, null, true)
+                    val value = Snapshot(spec, progress, null, parts, null, null, true, fast)
                     publish(value)
                     updateNotification(progress)
                 },
                 control = scanControl,
+                nameContents = !fast,
             )
-            finish(Snapshot(spec, null, plan, parts, null, null, false))
+            finish(Snapshot(spec, null, plan, parts, null, null, false, fast))
         } catch (e: PatchScanException) {
-            finish(Snapshot(spec, null, null, 1, e, null, false))
+            finish(Snapshot(spec, null, null, 1, e, null, false, fast))
         } catch (t: Throwable) {
-            finish(Snapshot(spec, null, null, 1, null, t.message ?: t.toString(), false))
+            finish(Snapshot(spec, null, null, 1, null, t.message ?: t.toString(), false, fast))
         } finally {
             runCatching { source?.close() }
         }
@@ -339,6 +342,7 @@ class PatchScanService : Service() {
         const val ACTION_START = "patch_scan.start"
         const val ACTION_CANCEL = "patch_scan.cancel"
         const val ACTION_CONSUME = "patch_scan.consume"
+        private const val EXTRA_FAST = "patch_scan.fast"
         private const val HOLD_TIMEOUT_MS = 30L * 60 * 1000
 
         @Volatile
@@ -353,10 +357,10 @@ class PatchScanService : Service() {
         internal var lastSnapshot: Snapshot? = null
             private set
 
-        internal fun start(context: Context, spec: PatchSourceSpec) {
+        internal fun start(context: Context, spec: PatchSourceSpec, fast: Boolean = false) {
             val intent = spec.put(
                 Intent(context, PatchScanService::class.java).setAction(ACTION_START),
-            )
+            ).putExtra(EXTRA_FAST, fast)
             ContextCompat.startForegroundService(context, intent)
         }
 

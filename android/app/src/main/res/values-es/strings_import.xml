@@ -32,6 +32,5 @@
     <string name="patch_import_scan_mode_body">El escaneo completo lee primero el contenido del parche, para elegir categorías y archivos. Tarda más en un parche grande.\n\nLa instalación rápida omite el escaneo de categorías e instala todo el parche y los datos de edición. El origen se sigue validando y las comprobaciones de espacio, copia y reversión se ejecutan antes de reemplazar nada. El guardado global del sistema no se instala por la vía rápida.</string>
     <string name="patch_import_scan_full">ESCANEO COMPLETO</string>
     <string name="patch_import_scan_fast">INSTALAR TODO RÁPIDO</string>
-    <string name="patch_import_fast_copy_move_body">Instala %1$s rápido, con todo su contenido.\n\nCopiar conserva el archivo de origen. Mover lo borra solo tras verificar la instalación; un origen en varias partes se conserva. Si la validación o el espacio fallan, no se reemplaza nada y el origen permanece.</string>
 
 </resources>
