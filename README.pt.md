@@ -60,6 +60,54 @@ sua própria cópia; veja *O que você precisa*.
   CPU que errava em alguns celulares ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) e os rótulos de diálogo que
   apareciam invisíveis.
 
+## Estado (10 de dezembro de 2026)
+
+Os FPS de partida abaixo vêm de logs de aparelhos que nós realmente lemos,
+com os ajustes que esses logs registraram. Não é um ranking: os ajustes são
+diferentes, os celulares esquentam e uma partida longa não é uma curta.
+Celulares relatados sem log ainda não entram na lista — envie um pelo menu
+de reportar bug e o seu pode ser adicionado com números reais.
+
+| Celular (GPU) | Driver | Ajustes | Partida |
+| --- | --- | --- | --- |
+| Celular de teste (Adreno 830) | Turnip | Personalizada: interno 2x, cena 100%, MSAA ligado | 60–61 FPS |
+| Xiaomi 14T Pro (Mali-G720) | não registrado | Exhibition, ajustes não registrados | 60 FPS |
+| Xiaomi 22101316G (Mali-G68) | Do sistema | Personalizada: cena 63% + resolução dinâmica, limite 30 + geração de quadros, torcida desligada | mediana 27 FPS, quadros reais |
+| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Média | 25–30 FPS no limite 30 + geração de quadros |
+| Xiaomi 22101316G (Mali-G68) | Do sistema | Cena 50% fixa, sessão longa | 53–61 FPS |
+
+Com a geração de quadros ligada, a tela mostra quadros criados entre os
+reais; a tabela diz qual número é qual.
+
+### Predefinições de qualidade
+
+Uma predefinição ajusta todas as opções de desempenho e gráficos de uma vez.
+Mudar qualquer uma depois a transforma em Personalizada.
+
+| Predefinição | Escala da cena | Torcida | Meta |
+| --- | --- | --- | --- |
+| Mínimo | 50% | Desligada | 30 FPS + geração de quadros |
+| Baixa | 60% | Desligada | 30 FPS + geração de quadros |
+| Média | 75% (Mali 60%) | Reduzida | 60 FPS (Mali 30 + geração de quadros) |
+| Alta | 85% (Mali 70%) | Completa | 60 FPS |
+| Máximo | 100%, resolução interna até 4x | Completa | 60 FPS |
+
+### Problemas conhecidos
+
+- Em celulares largos a visão 3D alarga com o formato da tela, mas o HUD
+  16:9 ainda estica junto — o radar e as barras ficam mais largos que no
+  original.
+- O salvamento automático da Liga Master precisa ser ligado nos Detailed
+  Settings do jogo e vinculado antes com um salvamento manual; os replays
+  na Liga Master ainda não podem ser pulados.
+- Escudos de clubes licenciados não vêm incluídos. Instale um patch de
+  escudos ou de edição pelo menu Patch se quiser.
+- Com o MaliSX2 ativo, o MSAA fica desligado — esse driver não o suporta.
+- Alguns componentes de patch só recebem o nome da categoria depois de
+  instalados; antes aparecem honestamente como não reconhecidos.
+- Celulares antigos sem ARMv8.2 precisam do APK `-compat` da versão
+  publicada.
+
 ## O que você precisa
 
 - Um celular **Android arm64**, recomendado Android 10 ou mais recente, com

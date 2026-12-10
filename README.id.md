@@ -54,6 +54,52 @@ salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
   gagal di paket STFS besar ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), deteksi fitur CPU yang salah baca di
   sebagian HP ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), dan label dialog yang tampil tak terlihat.
 
+## Status (10 Desember 2026)
+
+FPS pertandingan di bawah ini dari log perangkat yang benar-benar sudah kami
+baca, dengan pengaturan yang tercatat di log itu. Ini bukan peringkat:
+pengaturannya beda-beda, HP memanas, dan pertandingan panjang tidak sama
+dengan yang pendek. HP yang dilaporkan tanpa log belum masuk daftar — kirim
+log lewat menu Lapor Bug dan HP-mu bisa ditambahkan dengan angka nyata.
+
+| HP (GPU) | Driver | Pengaturan | Pertandingan |
+| --- | --- | --- | --- |
+| HP tester (Adreno 830) | Turnip | Kustom: internal 2x, skala render 100%, MSAA aktif | 60–61 FPS |
+| Xiaomi 14T Pro (Mali-G720) | tidak tercatat | Exhibition, pengaturan tidak tercatat | 60 FPS |
+| Xiaomi 22101316G (Mali-G68) | Bawaan HP | Kustom: skala render 63% + resolusi dinamis, batas 30 + frame generation, penonton mati | median 27 FPS, frame asli |
+| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Sedang | 25–30 FPS di batas 30 + frame generation |
+| Xiaomi 22101316G (Mali-G68) | Bawaan HP | Skala render 50% tetap, main lama | 53–61 FPS |
+
+Kalau frame generation aktif, layar menampilkan frame buatan di antara frame
+asli; tabelnya menyebut angka yang mana.
+
+### Preset kualitas
+
+Satu preset mengatur semua pengaturan performa dan grafis sekaligus.
+Mengubah salah satunya sesudah itu membuatnya jadi Kustom.
+
+| Preset | Skala render | Penonton | Target |
+| --- | --- | --- | --- |
+| Rata Tanah | 50% | Mati | 30 FPS + frame generation |
+| Rendah | 60% | Mati | 30 FPS + frame generation |
+| Sedang | 75% (Mali 60%) | Dikurangi | 60 FPS (Mali 30 + frame generation) |
+| Tinggi | 85% (Mali 70%) | Penuh | 60 FPS |
+| Rata Kanan | 100%, resolusi internal sampai 4x | Penuh | 60 FPS |
+
+### Masalah yang diketahui
+
+- Di HP lebar tampilan 3D melebar mengikuti bentuk layar, tapi HUD 16:9
+  masih ikut meregang — radar dan bar-nya terlihat lebih lebar dari aslinya.
+- Auto-save Liga Master harus dinyalakan di Detailed Settings game dan
+  diikat dengan satu save manual dulu; replay di Liga Master belum bisa
+  di-skip.
+- Logo klub berlisensi tidak disertakan. Pasang patch logo atau edit dari
+  menu Patch kalau mau.
+- Saat MaliSX2 aktif, MSAA tetap mati — driver itu tidak mendukungnya.
+- Sebagian komponen patch baru dapat nama kategorinya sesudah terinstal;
+  sebelumnya jujur tertulis tidak dikenali.
+- HP lama tanpa ARMv8.2 perlu APK `-compat` dari rilis.
+
 ## Yang kamu butuhkan
 
 - HP **Android arm64**, disarankan Android 10 atau lebih baru, dengan Vulkan

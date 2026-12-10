@@ -59,6 +59,55 @@ propia copia; mira *Qué necesitas*.
   detección de funciones de la CPU que fallaba en algunos teléfonos ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) y
   etiquetas de diálogo que se renderizaban invisibles.
 
+## Estado (10 de diciembre de 2026)
+
+Los FPS de partido de abajo vienen de registros de dispositivos que sí hemos
+leído, con los ajustes que esos registros guardaron. No es una clasificación:
+los ajustes difieren, los teléfonos se calientan y un partido largo no es uno
+corto. Los teléfonos reportados sin registro aún no aparecen: envía uno desde
+el menú de reporte de errores y el tuyo podrá añadirse con números reales.
+
+| Teléfono (GPU) | Controlador | Ajustes | Partido |
+| --- | --- | --- | --- |
+| Teléfono de prueba (Adreno 830) | Turnip | Personalizado: interno 2x, escena 100%, MSAA activado | 60–61 FPS |
+| Xiaomi 14T Pro (Mali-G720) | no registrado | Exhibition, ajustes no registrados | 60 FPS |
+| Xiaomi 22101316G (Mali-G68) | Del sistema | Personalizado: escena 63% + resolución dinámica, límite 30 + generación de fotogramas, público desactivado | mediana 27 FPS, fotogramas reales |
+| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Medio | 25–30 FPS con límite 30 + generación de fotogramas |
+| Xiaomi 22101316G (Mali-G68) | Del sistema | Escena 50% fija, sesión larga | 53–61 FPS |
+
+Con la generación de fotogramas activada, la pantalla muestra fotogramas
+creados entre los reales; la tabla dice cuál es cuál.
+
+### Preajustes de calidad
+
+Un preajuste fija todos los ajustes de rendimiento y gráficos a la vez.
+Cambiar cualquiera después lo convierte en Personalizado.
+
+| Preajuste | Escala de escena | Público | Objetivo |
+| --- | --- | --- | --- |
+| Mínimo | 50% | Desactivado | 30 FPS + generación de fotogramas |
+| Bajo | 60% | Desactivado | 30 FPS + generación de fotogramas |
+| Medio | 75% (Mali 60%) | Reducido | 60 FPS (Mali 30 + generación de fotogramas) |
+| Alto | 85% (Mali 70%) | Completo | 60 FPS |
+| Máximo | 100%, resolución interna hasta 4x | Completo | 60 FPS |
+
+### Problemas conocidos
+
+- En teléfonos anchos la vista 3D se ensancha con la pantalla, pero el HUD
+  16:9 todavía se estira con ella: el radar y las barras se ven más anchos
+  que en el original.
+- El guardado automático de la Liga Master debe activarse en los Detailed
+  Settings del juego y vincularse primero con un guardado manual; las
+  repeticiones en la Liga Master aún no se pueden saltar.
+- Los escudos de clubes con licencia no vienen incluidos. Instala un parche
+  de escudos o de edición desde el menú Patch si los quieres.
+- Con MaliSX2 activo, el MSAA permanece desactivado: ese controlador no lo
+  soporta.
+- Algunos componentes de parche solo reciben su categoría después de
+  instalarse; antes se muestran honestamente como no reconocidos.
+- Los teléfonos antiguos sin ARMv8.2 necesitan el APK `-compat` de la
+  versión publicada.
+
 ## Qué necesitas
 
 - Un teléfono **Android arm64**, se recomienda Android 10 o más reciente,

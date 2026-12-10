@@ -53,6 +53,52 @@ the game; see *What you need*.
   failing on large STFS packages ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), CPU feature detection misreading
   some phones ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), and dialog labels that rendered invisibly.
 
+## Status (10 December 2026)
+
+Match frame rates below come from device logs we have actually read, with the
+settings those logs recorded. They are not a ranking: the settings differ,
+phones heat up, and a long match is not a short one. Phones reported without
+a log are not listed yet — send one through the bug report menu and your
+phone can be added with real numbers.
+
+| Phone (GPU) | Driver | Settings | Match |
+| --- | --- | --- | --- |
+| Tester phone (Adreno 830) | Turnip | Custom: 2x internal, scene 100%, MSAA on | 60–61 FPS |
+| Xiaomi 14T Pro (Mali-G720) | not recorded | Exhibition, settings not recorded | 60 FPS |
+| Xiaomi 22101316G (Mali-G68) | System | Custom: scene 63% + dynamic resolution, 30 limit + frame generation, crowd off | 27 FPS median, real frames |
+| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Medium | 25–30 FPS at a 30 limit + frame generation |
+| Xiaomi 22101316G (Mali-G68) | System | Scene 50% fixed, long run | 53–61 FPS |
+
+Where frame generation is on, the screen shows made frames between the real
+ones; the table says which number is which.
+
+### Quality presets
+
+A preset sets every performance and graphics setting at once. Changing any
+of them afterwards makes it Custom.
+
+| Preset | Scene scale | Crowd | Target |
+| --- | --- | --- | --- |
+| Potato | 50% | Off | 30 FPS + frame generation |
+| Low | 60% | Off | 30 FPS + frame generation |
+| Medium | 75% (Mali 60%) | Reduced | 60 FPS (Mali 30 + frame generation) |
+| High | 85% (Mali 70%) | Full | 60 FPS |
+| Maxed | 100%, internal resolution up to 4x | Full | 60 FPS |
+
+### Known problems
+
+- On wide phones the 3D view widens to the screen shape, but the 16:9 HUD
+  still stretches with it — the radar and bars look wider than the original.
+- Master League auto-save must be switched on in the game's Detailed
+  Settings and bound with one manual save first; replays in Master League
+  cannot be skipped yet.
+- Licensed club logos are not bundled. Install a logo or edit patch from
+  the Patch menu if you want them.
+- With MaliSX2 active, MSAA stays off — that driver does not support it.
+- Some patch components only get their category name after installing;
+  before that they honestly read as unrecognized.
+- Older phones without ARMv8.2 need the `-compat` APK from the release.
+
 ## What you need
 
 - An **arm64 Android** phone, Android 10 or newer recommended, with Vulkan
