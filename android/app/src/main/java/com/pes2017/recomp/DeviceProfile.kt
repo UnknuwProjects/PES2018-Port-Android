@@ -170,15 +170,15 @@ object DeviceProfile {
             Tier.HIGH -> bundle(85, crowd = CrowdMode.FULL, multisampling = true, fsr = false,
                 fsrSharpness = 0.2f, fpsLimit = 60, frameGeneration = false, lowMemory = false,
                 heatScale = true, loadScale = false, prewarmAllShaders = false,
-                gpuDynRes = true, dynResQuality = false, adaptiveSharpen = false)
+                gpuDynRes = true, dynResQuality = false, adaptiveSharpen = false, textureBudgetMB = 1024)
             Tier.MEDIUM -> bundle(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true,
                 fsrSharpness = 0.2f, fpsLimit = 60, frameGeneration = false, lowMemory = false,
                 heatScale = true, loadScale = false, prewarmAllShaders = false,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 768)
             Tier.LOW -> bundle(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
                 fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
                 heatScale = true, loadScale = true, prewarmAllShaders = true,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -198,7 +198,7 @@ object DeviceProfile {
 
     /**
      * One preset, with the settings every preset shares stated once:
-     * full-size surface, automatic texture budget, the performance
+     * full-size surface, a texture budget sized to the tier, the performance
      * hint and 60 Hz screen on, affinity and display pacing on, the
      * reduced-crowd master on, force 60 off, and every unproven
      * Testing experiment off. What differs per preset is a parameter,
@@ -220,6 +220,7 @@ object DeviceProfile {
         gpuDynRes: Boolean,
         dynResQuality: Boolean,
         adaptiveSharpen: Boolean,
+        textureBudgetMB: Int,
     ) = Preset(
         sceneScalePercent = sceneScalePercent,
         renderScale = renderScale,
@@ -237,7 +238,7 @@ object DeviceProfile {
         prewarmAllShaders = prewarmAllShaders,
         perfHint = true,
         prefer60Hz = true,
-        textureBudgetMB = 0,
+        textureBudgetMB = textureBudgetMB,
         testingCrowdReduced = true,
         gpuDynRes = gpuDynRes,
         cpuAffinity = true,
@@ -274,12 +275,12 @@ object DeviceProfile {
         PRESET_POTATO -> bundle(50, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
             fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
             heatScale = true, loadScale = true, prewarmAllShaders = true,
-            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
+            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384)
         else -> bundle(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL,
             multisampling = true, fsr = false, fsrSharpness = 0.2f, fpsLimit = 60,
             frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false,
             prewarmAllShaders = true, gpuDynRes = false, dynResQuality = false,
-            adaptiveSharpen = false)
+            adaptiveSharpen = false, textureBudgetMB = 1920)
     }
 
     fun applyExtreme(prefs: Prefs, name: String) = write(prefs, extremePreset(name), name)

@@ -176,7 +176,8 @@ class DeviceProfileTest {
             }
             // The shared bundle, stated once in DeviceProfile.
             assertEquals(1.0f, p.resolutionScale)
-            assertEquals(0, p.textureBudgetMB)
+            assertTrue(p.textureBudgetMB in 384..1920)
+            assertEquals(0, p.textureBudgetMB % 128)
             assertTrue(p.perfHint)
             assertTrue(p.prefer60Hz)
             assertTrue(p.testingCrowdReduced)
