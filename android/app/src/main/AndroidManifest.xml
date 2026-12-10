@@ -213,6 +213,13 @@
 
         <!-- The importer's long work: staging, verification and the swap. It
              lives in the launcher process so activity death cannot stop it. -->
+        <!-- The scan before it: same foreground contract, so leaving the
+             launcher keeps the scan and its percentage alive. -->
+        <service
+            android:name=".PatchScanService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".PatchInstallService"
             android:exported="false"

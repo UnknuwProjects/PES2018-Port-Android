@@ -22,4 +22,15 @@
     <string name="patch_install_stopped_unexpectedly">The install service stopped early</string>
     <string name="patch_install_result_unconfirmed">The app could not confirm that the install finished. Check the PATCHES screen before playing.</string>
 
+    <string name="patch_scan_done">Patch scan finished. Tap to see what is inside.</string>
+    <string name="patch_scan_cancelled">Patch scan cancelled</string>
+    <string name="patch_scan_failed">Patch scan failed</string>
+    <string name="patch_scan_stopping">Stopping the scan…</string>
+
+    <string name="patch_import_scan_mode_title">Scan first, or install fast?</string>
+    <string name="patch_import_scan_mode_body">Full scan reads the patch contents first, so you can choose categories and files. It takes longer on a big patch.\n\nFast install skips the category scan and installs the whole patch and edit data. The source is still validated and space, backup and rollback checks still run before anything is replaced. The global system save is not installed on the fast path.</string>
+    <string name="patch_import_scan_full">FULL SCAN</string>
+    <string name="patch_import_scan_fast">FAST INSTALL ALL</string>
+    <string name="patch_import_fast_copy_move_body">Install %1$s fast, with everything in it.\n\nCopy keeps the source file. Move deletes it only after the install is verified; a multi-part source is kept instead. If validation or space checks fail, nothing is replaced and the source stays.</string>
+
 </resources>

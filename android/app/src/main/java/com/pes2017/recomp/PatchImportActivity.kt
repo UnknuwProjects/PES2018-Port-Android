@@ -34,7 +34,6 @@ import com.pes2017.recomp.patch.PatchContentItem
 import com.pes2017.recomp.patch.PatchContentVerdict
 import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchPlan
-import com.pes2017.recomp.patch.PatchScanControl
 import com.pes2017.recomp.patch.PatchScanException
 import com.pes2017.recomp.patch.PatchScanFailure
 import com.pes2017.recomp.patch.PatchSourceKind
@@ -50,7 +49,6 @@ import com.pes2017.recomp.patch.install.RecoveryReport
 import java.io.File
 import java.util.Locale
 import java.util.Properties
-import kotlin.concurrent.thread
 
 /**
  * Importing a PATCH, in the order the approved flow asks for: source
@@ -58,9 +56,11 @@ import kotlin.concurrent.thread
  * archive is locked, a scan summary with PATCH / EDITED DATA / the global save
  * under ADVANCED, the peak space the install needs, progress, and a result.
  *
- * The scan is real. The install is owned by [PatchInstallService], so rotating
- * or leaving this screen does not cancel it; the activity reattaches to the
- * service and reads its snapshot.
+ * The scan is owned by [PatchScanService] and the install by
+ * [PatchInstallService], so rotating or leaving this screen cancels neither;
+ * the activity reattaches to whichever service is running and reads its
+ * snapshot. The notification is written from that same snapshot, so the
+ * percentage outside the launcher is the percentage on this screen.
  *
  * The service can be stopped by the system (MIUI "Stop FGS timeout", Android 15
  * dataSync timeout) or killed outright. The static snapshot is then stale, so
@@ -105,7 +105,6 @@ class PatchImportActivity : LocalizedActivity() {
     private lateinit var stepScanning: View
     private lateinit var scanProgress: ProgressBar
     private lateinit var scanFile: TextView
-    private var scanControl: PatchScanControl? = null
     private lateinit var stepSummary: View
     private lateinit var stepInstall: View
     private lateinit var stepResult: View
@@ -146,7 +145,11 @@ class PatchImportActivity : LocalizedActivity() {
     private var sourceSpec: PatchSourceSpec? = null
     private var plan: PatchPlan? = null
     private var scanParts = 1
-    private var scanToken = 0
+    private var scanBound = false
+    private var scanBinder: PatchScanService.LocalBinder? = null
+    private var scanListener: ((PatchScanService.Snapshot) -> Unit)? = null
+    private var handledScanPlan: PatchPlan? = null
+    private var handledScanFailure: PatchScanException? = null
     private var focusSlot: String? = null
     private var policy = PatchesRepository.BackupPolicy.NONE
     private var advancedOpen = false
@@ -210,7 +213,7 @@ class PatchImportActivity : LocalizedActivity() {
         val name = documentName(uri)
         askPassword(name, allowNoPassword = true) { password ->
             if (password == null) return@askPassword
-            startScan(
+            askScanMode(
                 PatchSourceSpec(
                     kind = PatchSourceSpec.Kind.ARCHIVE,
                     uri = uri,
@@ -227,7 +230,7 @@ class PatchImportActivity : LocalizedActivity() {
         if (uri == null) return@registerForActivityResult
         takePersistable(uri)
         val name = treeName(uri)
-        startScan(
+        askScanMode(
             PatchSourceSpec(
                 kind = PatchSourceSpec.Kind.TREE,
                 tree = uri,
@@ -291,6 +294,35 @@ class PatchImportActivity : LocalizedActivity() {
         }
     }
 
+    private val scanConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val local = binder as? PatchScanService.LocalBinder ?: return
+            scanListener?.let { previous ->
+                runCatching { scanBinder?.removeListener(previous) }
+            }
+            scanBinder = local
+            scanBound = true
+            val callback: (PatchScanService.Snapshot) -> Unit = { snapshot ->
+                runOnUiThread { applyScanSnapshot(snapshot) }
+            }
+            scanListener = callback
+            local.addListener(callback)
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            scanBinder = null
+            scanListener = null
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            unbindScanService()
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            unbindScanService()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_patch_import)
@@ -342,7 +374,7 @@ class PatchImportActivity : LocalizedActivity() {
         findViewById<Button>(R.id.pick_multipart).setOnClickListener { folderPick.launch(null) }
         findViewById<Button>(R.id.import_cancel_pick).setOnClickListener { finish() }
         findViewById<Button>(R.id.scan_cancel).setOnClickListener {
-            scanControl?.cancel()
+            PatchScanService.cancel(this)
         }
         findViewById<Button>(R.id.summary_cancel).setOnClickListener { finish() }
         findViewById<Button>(R.id.install_stop).setOnClickListener { confirmCancelInstall() }
@@ -419,6 +451,8 @@ class PatchImportActivity : LocalizedActivity() {
         }
 
         fromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
+        val fromScanNotification =
+            intent.getBooleanExtra(EXTRA_FROM_SCAN_NOTIFICATION, false)
         // A rotation during a cold start must keep the start window: without
         // it the recreated screen would call the run stopped before the
         // service has had its chance to report.
@@ -429,8 +463,16 @@ class PatchImportActivity : LocalizedActivity() {
         if (savedInstanceState == null && !PatchInstallService.runningNow && !fromNotification) {
             PatchInstallService.clearResult()
         }
+        if (savedInstanceState == null && !PatchScanService.runningNow && !fromScanNotification) {
+            PatchScanService.clearResult()
+        }
         val wasInstalling = savedInstanceState?.getBoolean(STATE_PENDING, false) ?: false
-        if (PatchInstallService.runningNow) {
+        if (PatchScanService.runningNow ||
+            (fromScanNotification && PatchScanService.lastSnapshot != null)
+        ) {
+            showStep(Step.SCANNING)
+            bindScanService()
+        } else if (PatchInstallService.runningNow) {
             installing = true
             showStep(Step.INSTALL)
             installText.text = getString(R.string.patch_install_phase_preparing)
@@ -447,6 +489,7 @@ class PatchImportActivity : LocalizedActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (PatchScanService.runningNow || currentStep == Step.SCANNING) bindScanService()
         reattachToService()
         if (currentStep == Step.INSTALL) {
             // The timer only describes a visible screen; start its clock from
@@ -490,6 +533,7 @@ class PatchImportActivity : LocalizedActivity() {
         // stopped; the next onStart resolves or reattaches.
         stopLiveness()
         unbindFromService()
+        unbindScanService()
         super.onStop()
     }
 
@@ -497,7 +541,12 @@ class PatchImportActivity : LocalizedActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         fromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
-        if (PatchInstallService.runningNow) {
+        if (intent.getBooleanExtra(EXTRA_FROM_SCAN_NOTIFICATION, false) &&
+            (PatchScanService.runningNow || PatchScanService.lastSnapshot != null)
+        ) {
+            if (currentStep != Step.SUMMARY) showStep(Step.SCANNING)
+            bindScanService()
+        } else if (PatchInstallService.runningNow) {
             installing = true
             showStep(Step.INSTALL)
             bindToService()
@@ -527,11 +576,11 @@ class PatchImportActivity : LocalizedActivity() {
     }
 
     override fun onDestroy() {
-        scanToken++
         resolveToken++
         recheck.removeCallbacksAndMessages(null)
         liveness.removeCallbacksAndMessages(null)
         unbindFromService()
+        unbindScanService()
         super.onDestroy()
     }
 
@@ -603,6 +652,80 @@ class PatchImportActivity : LocalizedActivity() {
         builder.show()
     }
 
+    /**
+     * Full scan names every category so contents can be picked. Fast skips
+     * that naming and installs everything, but the install still validates
+     * the source, checks space and keeps its backup/rollback path. The
+     * global system save is never part of the fast path.
+     */
+    private fun askScanMode(spec: PatchSourceSpec) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.patch_import_scan_mode_title)
+            .setMessage(R.string.patch_import_scan_mode_body)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.patch_import_scan_full) { _, _ -> startScan(spec) }
+            .setPositiveButton(R.string.patch_import_scan_fast) { _, _ ->
+                askFastCopyOrMove(spec)
+            }
+            .show()
+    }
+
+    private fun askFastCopyOrMove(spec: PatchSourceSpec) {
+        if (PatchesRepository.gameRoot(this) == null) {
+            showResult(ResultKind.FAILED, getString(R.string.patches_header_no_game_body))
+            return
+        }
+        sourceSpec = spec
+        sourceText.text = getString(R.string.patch_import_source, spec.displayName)
+        val eligible = spec.kind != PatchSourceSpec.Kind.TREE
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.patch_import_copy_move_title)
+            .setMessage(
+                if (eligible) {
+                    getString(R.string.patch_import_fast_copy_move_body, spec.displayName)
+                } else {
+                    getString(R.string.patch_import_move_unavailable)
+                },
+            )
+            .setNegativeButton(R.string.cancel, null)
+        if (eligible) {
+            builder.setNeutralButton(R.string.patch_import_copy) { _, _ ->
+                beginFastInstall(spec, moveSource = false)
+            }
+            builder.setPositiveButton(R.string.patch_import_move) { _, _ ->
+                beginFastInstall(spec, moveSource = true)
+            }
+        } else {
+            builder.setPositiveButton(R.string.patch_import_copy) { _, _ ->
+                beginFastInstall(spec, moveSource = false)
+            }
+        }
+        builder.show()
+    }
+
+    private fun beginFastInstall(spec: PatchSourceSpec, moveSource: Boolean) {
+        if (PatchInstallService.runningNow || PatchesRepository.isInstalling(this)) {
+            showResult(ResultKind.FAILED, getString(R.string.patch_import_busy))
+            return
+        }
+        if (SaveBackup.gameRunning(this)) {
+            showResult(ResultKind.FAILED, getString(R.string.patches_game_running))
+            return
+        }
+        PatchScanService.clearResult()
+        startInstall(
+            spec,
+            InstallSelection(
+                patch = true,
+                editedData = true,
+                system = false,
+                cpkNames = null,
+                moveSource = moveSource,
+            ),
+            fastScan = true,
+        )
+    }
+
     private fun startScan(spec: PatchSourceSpec) {
         if (PatchesRepository.gameRoot(this) == null) {
             showResult(ResultKind.FAILED, getString(R.string.patches_header_no_game_body))
@@ -613,75 +736,96 @@ class PatchImportActivity : LocalizedActivity() {
         showStep(Step.SCANNING)
         scanProgress.progress = 0
         scanFile.text = ""
-        val control = PatchScanControl()
-        scanControl = control
-        val token = ++scanToken
-        thread(name = "patch-scan", isDaemon = true) {
-            try {
-                val source = spec.open(this)
-                val result: PatchPlan
-                val parts: Int
-                try {
-                    parts = source.partCount
-                    result = PatchesRepository.scan(
-                        source,
-                        spec.password,
-                        PatchesRepository.backupBytes(InstallSelection(true, true, true), this),
-                        onProgress = { progress ->
-                            runOnUiThread {
-                                if (token != scanToken || isFinishing) {
-                                    return@runOnUiThread
-                                }
-                                scanProgress.progress =
-                                    progress.entryPercent
-                                scanFile.text = getString(
-                                    R.string.patch_import_scanning_file,
-                                    progress.entryName,
-                                    progress.entryPercent,
-                                    progress.entriesDone,
-                                    Formatter.formatShortFileSize(
-                                        this,
-                                        progress.bytesRead,
-                                    ),
-                                )
-                            }
-                        },
-                        control = control,
-                    )
-                } finally {
-                    runCatching { source.close() }
-                }
-                runOnUiThread {
-                    if (token != scanToken || isFinishing) return@runOnUiThread
-                    scanParts = parts
-                    showSummary(result)
-                }
-            } catch (e: PatchScanException) {
-                runOnUiThread {
-                    if (token != scanToken || isFinishing) return@runOnUiThread
-                    if (e.failure == PatchScanFailure.CANCELLED) {
-                        showStep(Step.PICK)
-                    } else if (e.failure == PatchScanFailure.PASSWORD) {
-                        askPassword(spec.displayName, allowNoPassword = false) { password ->
-                            if (password == null) {
-                                // Cancelling the password must not leave the
-                                // scanning spinner running with no scan.
-                                showStep(Step.PICK)
-                                return@askPassword
-                            }
-                            startScan(spec.copy(password = password.ifEmpty { null }))
-                        }
-                    } else {
-                        showScanFailure(e)
-                    }
-                }
-            } catch (t: Throwable) {
-                runOnUiThread {
-                    if (token != scanToken || isFinishing) return@runOnUiThread
-                    showResult(ResultKind.FAILED, t.message ?: t.toString())
-                }
-            }
+        handledScanPlan = null
+        handledScanFailure = null
+        PatchScanService.clearResult()
+        try {
+            PatchScanService.start(this, spec)
+        } catch (t: Throwable) {
+            showResult(ResultKind.FAILED, t.message ?: t.toString())
+            return
         }
+        bindScanService()
+    }
+
+    private fun bindScanService() {
+        if (scanBound) return
+        val ok = runCatching {
+            bindService(
+                Intent(this, PatchScanService::class.java),
+                scanConnection,
+                Context.BIND_AUTO_CREATE,
+            )
+        }.getOrDefault(false)
+        scanBound = ok
+    }
+
+    private fun unbindScanService() {
+        val callback = scanListener
+        val local = scanBinder
+        if (callback != null && local != null) {
+            runCatching { local.removeListener(callback) }
+        }
+        scanListener = null
+        scanBinder = null
+        if (scanBound) runCatching { unbindService(scanConnection) }
+        scanBound = false
+    }
+
+    /**
+     * The scan service publishes one snapshot to this screen and writes the
+     * notification from the same progress value, so leaving the launcher and
+     * coming back never shows two different percentages.
+     */
+    private fun applyScanSnapshot(snapshot: PatchScanService.Snapshot) {
+        if (isFinishing || isDestroyed) return
+        snapshot.spec?.let { sourceSpec = it }
+        val progress = snapshot.progress
+        if (snapshot.running && progress != null) {
+            showStep(Step.SCANNING)
+            scanProgress.progress = progress.entryPercent
+            scanFile.text = getString(
+                R.string.patch_import_scanning_file,
+                progress.entryName,
+                progress.entryPercent,
+                progress.entriesDone,
+                Formatter.formatShortFileSize(this, progress.bytesRead),
+            )
+            return
+        }
+        if (snapshot.running) {
+            showStep(Step.SCANNING)
+            return
+        }
+        val result = snapshot.plan
+        if (result != null) {
+            if (handledScanPlan === result) return
+            handledScanPlan = result
+            scanParts = snapshot.parts
+            showSummary(result)
+            return
+        }
+        val failure = snapshot.failure
+        if (failure != null) {
+            if (handledScanFailure === failure) return
+            handledScanFailure = failure
+            val spec = snapshot.spec ?: sourceSpec
+            if (failure.failure == PatchScanFailure.CANCELLED) {
+                showStep(Step.PICK)
+            } else if (failure.failure == PatchScanFailure.PASSWORD && spec != null) {
+                askPassword(spec.displayName, allowNoPassword = false) { password ->
+                    if (password == null) {
+                        showStep(Step.PICK)
+                        return@askPassword
+                    }
+                    startScan(spec.copy(password = password.ifEmpty { null }))
+                }
+            } else {
+                showScanFailure(failure)
+            }
+            return
+        }
+        snapshot.error?.let { showResult(ResultKind.FAILED, it) }
     }
 
     private fun showScanFailure(e: PatchScanException) {
@@ -1060,6 +1204,14 @@ class PatchImportActivity : LocalizedActivity() {
             askCopyOrMove(scan, spec, selection)
             return
         }
+        startInstall(spec, selection, fastScan = false)
+    }
+
+    private fun startInstall(
+        spec: PatchSourceSpec,
+        selection: InstallSelection,
+        fastScan: Boolean,
+    ) {
         try {
             PatchInstallService.clearResult()
             installRequestedAt = System.currentTimeMillis()
@@ -1069,7 +1221,7 @@ class PatchImportActivity : LocalizedActivity() {
             liveProcessed = -1L
             liveTotal = -1L
             lastProgressKey = null
-            PatchInstallService.start(this, spec, selection, policy)
+            PatchInstallService.start(this, spec, selection, policy, fastScan)
         } catch (t: Throwable) {
             showResult(ResultKind.FAILED, t.message ?: t.toString())
             return
@@ -2017,6 +2169,9 @@ class PatchImportActivity : LocalizedActivity() {
 
         /** Set by the install notification: open the result, never a blank picker. */
         const val EXTRA_FROM_NOTIFICATION = "patch_import.from_notification"
+
+        /** Set by the scan notification: open the scan, never the install result. */
+        const val EXTRA_FROM_SCAN_NOTIFICATION = "patch_import.from_scan_notification"
 
         private const val STATE_PENDING = "patch_import.pending_install"
         private const val STATE_STARTED_AT = "patch_import.started_at"

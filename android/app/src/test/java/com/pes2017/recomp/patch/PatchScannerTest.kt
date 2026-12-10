@@ -376,6 +376,22 @@ class PatchScannerTest {
         )
     }
 
+    @Test
+    fun fastScanValidatesWithoutNamingContents() {
+        val clock = FakeClock()
+        val source = FakeSource(clock, "test.cpk" to 100L * MIB)
+        val plan = source.use {
+            PatchScanner(
+                temp.newFolder("scratch-fast"),
+                nameContents = false,
+                nowMs = clock::now,
+            ).scan(it)
+        }
+        assertEquals(1, plan.cpkCount)
+        assertEquals(null, plan.cpks[0].verdict)
+        assertTrue(plan.warnings.none { it.contains("naming patch contents") })
+    }
+
     /** Advances 1 ms per MiB read: entry sizes double as read time. */
     private class FakeClock {
         private var ms = 1_000_000.0

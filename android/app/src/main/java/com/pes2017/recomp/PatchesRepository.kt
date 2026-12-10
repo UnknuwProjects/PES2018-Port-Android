@@ -454,12 +454,13 @@ object PatchesRepository {
         backupBytes: Long = 0L,
         onProgress: ((PatchScanProgress) -> Unit)? = null,
         control: PatchScanControl? = null,
+        nameContents: Boolean = true,
     ): PatchPlan {
         val context = appContext ?: throw IllegalStateException(
             "PatchesRepository.init(context) was not called",
         )
         val scratch = File(context.cacheDir, "patch-scan")
-        val plan = PatchScanner(scratch, onProgress, control)
+        val plan = PatchScanner(scratch, onProgress, control, nameContents = nameContents)
             .scan(source, backupBytes)
         // The contents verdicts, one line per component, so a scan that
         // leaves components unknown is diagnosable from the log alone:

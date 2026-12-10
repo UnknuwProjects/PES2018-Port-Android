@@ -23,4 +23,15 @@
     <string name="patch_install_stopped_unexpectedly">O serviço de instalação parou cedo</string>
     <string name="patch_install_result_unconfirmed">O app não pôde confirmar que a instalação terminou. Verifique a tela PATCHES antes de jogar.</string>
 
+    <string name="patch_scan_done">Verificação do patch concluída. Toque para ver o conteúdo.</string>
+    <string name="patch_scan_cancelled">Verificação do patch cancelada</string>
+    <string name="patch_scan_failed">A verificação do patch falhou</string>
+    <string name="patch_scan_stopping">Parando a verificação…</string>
+
+    <string name="patch_import_scan_mode_title">Verificar primeiro ou instalar rápido?</string>
+    <string name="patch_import_scan_mode_body">A verificação completa lê primeiro o conteúdo do patch, para escolher categorias e arquivos. Demora mais em um patch grande.\n\nA instalação rápida pula a verificação de categorias e instala todo o patch e os dados de edição. A origem continua sendo validada e as verificações de espaço, backup e reversão rodam antes de substituir qualquer coisa. O save global do sistema não é instalado pelo caminho rápido.</string>
+    <string name="patch_import_scan_full">VERIFICAÇÃO COMPLETA</string>
+    <string name="patch_import_scan_fast">INSTALAR TUDO RÁPIDO</string>
+    <string name="patch_import_fast_copy_move_body">Instale %1$s rápido, com todo o conteúdo.\n\nCopiar mantém o arquivo de origem. Mover só o apaga após a instalação verificada; uma origem em várias partes é mantida. Se a validação ou o espaço falharem, nada é substituído e a origem permanece.</string>
+
 </resources>

@@ -58,6 +58,11 @@ class PatchScanner(
     private val onProgress: ((PatchScanProgress) -> Unit)? = null,
     private val control: PatchScanControl? = null,
     private val deepBudgetMs: Long = DEEP_BUDGET_MS,
+    /**
+     * False for the fast install: validation still parses every package,
+     * save and list, but no entry is read through just to name its category.
+     */
+    private val nameContents: Boolean = true,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -145,6 +150,7 @@ class PatchScanner(
 
     private fun deepAllowed(entrySize: Long = 0L): Boolean {
         checkCancelled()
+        if (!nameContents) return false
         // Bounded entries are always named; see the budget note.
         if (entrySize in 1..MAX_TAIL_CAPTURE_ENTRY) return true
         if (deepBudgetMs <= 0L) {
