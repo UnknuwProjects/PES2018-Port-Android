@@ -223,7 +223,7 @@ class MainActivity : LocalizedActivity() {
         findViewById<Button>(R.id.own_music).setOnClickListener {
             select(it as Button)
             showDetail(getString(R.string.music_title), getString(R.string.music_hint))
-            showOwnMusic()
+            startActivity(Intent(this, MusicActivity::class.java))
         }
         quitButton.setOnClickListener {
             select(quitButton)
@@ -1251,20 +1251,6 @@ class MainActivity : LocalizedActivity() {
             .setPositiveButton(R.string.close) { _, _ -> Trail.forgetCrash(this) }
             .setNeutralButton(R.string.share) { _, _ -> share(crash) }
             .setNegativeButton(R.string.diagnostics_export) { _, _ -> exportReport(title, null) }
-            .show()
-    }
-
-    private fun dialogContext() = android.view.ContextThemeWrapper(this, R.style.Theme_PES17_Dialog)
-
-    private fun showOwnMusic() {
-        val scroll = ScrollView(dialogContext()).apply {
-            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.pes_panel_deep))
-            addView(MusicPlayerView(dialogContext()))
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.music_title)
-            .setView(scroll)
-            .setPositiveButton(R.string.close, null)
             .show()
     }
 
