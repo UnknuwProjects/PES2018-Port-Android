@@ -271,7 +271,10 @@ class PatchScannerTest {
                 SyntheticStfs.Spec("test.cpk", SyntheticStfs.cpkPayload(0x300)),
             ),
         ).readBytes()
-        val zip = zip("$titleRoot/TEST.cpk" to cpkCon)
+        val zip = zip(
+            "readme.txt" to "not a patch".toByteArray(),
+            "$titleRoot/TEST.cpk" to cpkCon,
+        )
         val ticks = ArrayList<PatchScanProgress>()
         TestZipSource(zip).use { source ->
             PatchScanner(
@@ -280,7 +283,10 @@ class PatchScannerTest {
             ).scan(source)
         }
         assertTrue(ticks.isNotEmpty())
-        assertEquals("TEST.cpk", ticks.first().entryName)
+        assertEquals("readme.txt", ticks.first().entryName)
+        // The skipped readme still counts as checked, so the next
+        // entry's tick and the notification agree on the count.
+        assertTrue(ticks.any { it.entryName == "TEST.cpk" && it.entriesDone == 1 })
         assertTrue(ticks.all { it.entryPercent in 0..100 })
 
         val control = PatchScanControl()

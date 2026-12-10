@@ -29,13 +29,12 @@ import java.util.concurrent.Executors
  * Owns the patch scan so leaving the launcher does not leave it at the mercy
  * of the activity. The same [PatchScanProgress] value is published to the
  * screen and written to the notification, so their percentages cannot drift
- * apart. The notification goes away the moment the scan finishes; the
- * finished scan stays in [lastSnapshot], and the plan itself never leaves
- * this process. The service stays in the foreground holding that result
- * until the screen consumes it (or a
- * timeout): a device log showed the scan finishing, the summary showing,
- * and Android then killing the cached process for low memory, which threw
- * the finished plan away and sent the player back to the source picker.
+ * apart. The notification goes away the moment the scan finishes: a
+ * foreground service notification cannot be cancelled while the service
+ * stays in the foreground, so finishing leaves the foreground (removing
+ * the notification) before the summary is published. The finished scan
+ * stays in [lastSnapshot] until the screen consumes it or a timeout, and
+ * the plan itself never leaves this process.
  */
 class PatchScanService : Service() {
 
@@ -73,8 +72,7 @@ class PatchScanService : Service() {
     private val holdTimeout = Runnable {
         if (!running && holdingResult) {
             holdingResult = false
-            runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
-            cancelNotification()
+            removeProgressNotification()
             runCatching { stopSelf() }
         }
     }
@@ -166,8 +164,9 @@ class PatchScanService : Service() {
                 PatchesRepository.backupBytes(InstallSelection(true, true, true), this),
                 onProgress = { progress ->
                     val value = Snapshot(spec, progress, null, parts, null, null, true, fast)
-                    publish(value)
-                    updateNotification(progress)
+                    // Screen first, notification in the same main-thread
+                    // step: neither can show a tick the other has not.
+                    publish(value) { updateNotification(progress) }
                 },
                 control = scanControl,
                 nameContents = !fast,
@@ -186,22 +185,26 @@ class PatchScanService : Service() {
         running = false
         runningNow = false
         control = null
-        publish(value)
         releaseWakeLock()
+        // Leave the foreground before publishing the result. Cancelling
+        // alone does not remove a foreground service notification, which
+        // left a stale 0% entry in the shade beside the ready summary.
+        removeProgressNotification()
         if (value.plan != null || value.failure != null || value.error != null) {
-            // Hold the result in the foreground: as a cached process this
-            // plan was lost to a low-memory kill after a finished scan.
-            // The progress notification still goes away right now; holding
-            // the plan is no reason to leave a finished entry in the shade.
             holdingResult = true
-            cancelNotification()
             main.removeCallbacks(holdTimeout)
             main.postDelayed(holdTimeout, HOLD_TIMEOUT_MS)
         } else {
-            runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
-            cancelNotification()
             runCatching { stopSelf() }
         }
+        publish(value)
+    }
+
+    private fun removeProgressNotification() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        cancelNotification()
+        lastNotificationPercent = -1
+        lastNotificationText = ""
     }
 
     private fun consume() {
@@ -209,8 +212,7 @@ class PatchScanService : Service() {
         holdingResult = false
         snapshot = null
         lastSnapshot = null
-        runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
-        cancelNotification()
+        removeProgressNotification()
         runCatching { stopSelf() }
     }
 
@@ -225,11 +227,12 @@ class PatchScanService : Service() {
         super.onDestroy()
     }
 
-    private fun publish(value: Snapshot) {
+    private fun publish(value: Snapshot, after: (() -> Unit)? = null) {
         snapshot = value
         lastSnapshot = value
         main.post {
             listeners.forEach { listener -> runCatching { listener(value) } }
+            runCatching { after?.invoke() }
         }
     }
 

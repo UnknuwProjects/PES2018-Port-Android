@@ -344,10 +344,11 @@ class PatchInstallService : Service() {
                             ),
                         )
                     source = spec.open(this)
-                    val scanning = InstallProgress(InstallPhase.SCANNING, 0, spec.displayName)
+                    val scanning = InstallProgress(InstallPhase.SCANNING, -1, spec.displayName)
                     onProgress(scanning)
-                    publish(Snapshot(scanning, null, true))
-                    updateNotification(scanning)
+                    publish(Snapshot(scanning, null, true)) {
+                        updateNotification(scanning)
+                    }
                     // Move is only honoured for one archive file. The fast
                     // path could not know the part count before opening the
                     // source, so it is settled here, before anything moves.
@@ -364,16 +365,24 @@ class PatchInstallService : Service() {
                                 // One value for the screen and the
                                 // notification: the percent outside the
                                 // launcher is the percent on it.
+                                // The scan percent is per entry and
+                                // resets on every file, while staging is
+                                // an overall 0-85: showing the entry
+                                // percent here made the bar jump back to
+                                // 0 after scanning. Indeterminate on both
+                                // screen and notification until staging
+                                // knows the whole work total.
                                 val value = InstallProgress(
                                     InstallPhase.SCANNING,
-                                    tick.entryPercent,
+                                    -1,
                                     tick.entryName,
                                     tick.bytesRead,
                                     0L,
                                 )
                                 onProgress(value)
-                                publish(Snapshot(value, null, true))
-                                updateNotification(value)
+                                publish(Snapshot(value, null, true)) {
+                                    updateNotification(value)
+                                }
                             },
                             control = control,
                             // Fast means no category naming, never less
@@ -437,8 +446,9 @@ class PatchInstallService : Service() {
                                 // writes must be the last word in the file, so
                                 // it comes after the running marker.
                                 if (value.phase == InstallPhase.CLEANING) markCommitted()
-                                publish(Snapshot(value, null, true))
-                                updateNotification(value)
+                                publish(Snapshot(value, null, true)) {
+                                    updateNotification(value)
+                                }
                             },
                         )
                     }
@@ -624,7 +634,7 @@ class PatchInstallService : Service() {
         cancelNotification()
     }
 
-    private fun publish(value: Snapshot) {
+    private fun publish(value: Snapshot, after: (() -> Unit)? = null) {
         value.progress?.let { lastPhase = it.phase }
         snapshot = value
         lastSnapshot = value
@@ -632,6 +642,9 @@ class PatchInstallService : Service() {
             listeners.forEach { listener ->
                 runCatching { listener(value) }
             }
+            // Same main-thread step as the screen update, so the
+            // notification never shows a tick the screen has not.
+            runCatching { after?.invoke() }
         }
     }
 
@@ -963,14 +976,15 @@ class PatchInstallService : Service() {
         if (!running) return
         val detail = progress.detail.trim()
         val file = detail.substringAfterLast('/').substringAfterLast('\\')
-        val text = if (file.isEmpty()) {
-            getString(
+        val text = when {
+            progress.percent < 0 && file.isEmpty() -> phaseLabel(progress.phase)
+            progress.percent < 0 -> "${phaseLabel(progress.phase)}\n$file"
+            file.isEmpty() -> getString(
                 R.string.patch_install_notification_progress_no_file,
                 phaseLabel(progress.phase),
                 progress.percent,
             )
-        } else {
-            getString(
+            else -> getString(
                 R.string.patch_install_notification_progress,
                 phaseLabel(progress.phase),
                 progress.percent,

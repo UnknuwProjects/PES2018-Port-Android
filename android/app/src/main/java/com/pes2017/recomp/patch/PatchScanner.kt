@@ -256,6 +256,7 @@ class PatchScanner(
                     val ext = entryName.substringAfterLast('.', "").lowercase(Locale.US)
                     if (ext in JUNK_EXTENSIONS) {
                         skipped.add(SkippedItem(entry.path, entry.size, "not patch content"))
+                        entriesDone++
                         continue
                     }
 
@@ -266,6 +267,7 @@ class PatchScanner(
                             throw sourceFailure(e)
                         }
                         skipped.add(SkippedItem(entry.path, entry.size, "unreadable: ${e.message}"))
+                        entriesDone++
                         continue
                     }
                     val stream: InputStream = CountingStream(rawStream, entry)
@@ -574,8 +576,11 @@ class PatchScanner(
                         }
                     } finally {
                         runCatching { stream.close() }
+                        // In the finally, not after it: the loose, skipped
+                        // and foreign-package paths continue from inside
+                        // the try and were never counted as checked.
+                        entriesDone++
                     }
-                    entriesDone++
                 }
             } finally {
                 session.close()

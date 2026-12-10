@@ -1381,13 +1381,20 @@ class PatchImportActivity : LocalizedActivity() {
         installing = true
         showStep(Step.INSTALL)
         val percent = progress.percent.coerceIn(0, 100)
-        installProgress.isIndeterminate = false
+        // A negative percent is the internal scan: per-entry percents
+        // reset on every file, so both this bar and the notification
+        // stay indeterminate until staging knows the whole total.
+        installProgress.isIndeterminate = progress.percent < 0
         installProgress.progress = percent * 10
-        installText.text = getString(
-            R.string.patch_import_progress,
-            phaseLabel(progress.phase),
-            percent,
-        )
+        installText.text = if (progress.percent < 0) {
+            phaseLabel(progress.phase)
+        } else {
+            getString(
+                R.string.patch_import_progress,
+                phaseLabel(progress.phase),
+                percent,
+            )
+        }
         val detail = progress.detail.trim()
         val file = detail.substringAfterLast('/').substringAfterLast('\\')
         installFile.text = file
