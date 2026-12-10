@@ -1,6 +1,7 @@
 package com.pes2017.recomp
 
 import android.content.Context
+import android.content.Intent
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -38,6 +39,9 @@ class MusicPlayerView(context: Context) : LinearLayout(context) {
             textSize = 14f
         }
         addView(status, matchWrap(top = 8))
+        addView(button(R.string.music_import) {
+            context.startActivity(Intent(context, MusicImportActivity::class.java))
+        }, matchWrap(top = 8))
 
         val transport = LinearLayout(context).apply { orientation = HORIZONTAL }
         transport.addView(button(R.string.music_previous) { OwnMusicPlayer.previous(context) }, weighted())
@@ -144,6 +148,24 @@ class MusicPlayerView(context: Context) : LinearLayout(context) {
     override fun onDetachedFromWindow() {
         OwnMusicPlayer.removeListener(listener)
         super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        // Back from the import screen: songs may have just landed in the
+        // folder, in this process or the launcher's.
+        if (hasWindowFocus) {
+            OwnMusicPlayer.refresh(context)
+            render()
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == View.VISIBLE && isAttachedToWindow) {
+            OwnMusicPlayer.refresh(context)
+            render()
+        }
     }
 
     private fun render() {
