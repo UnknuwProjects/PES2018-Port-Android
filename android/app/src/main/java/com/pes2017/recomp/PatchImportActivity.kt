@@ -809,6 +809,9 @@ class PatchImportActivity : LocalizedActivity() {
                 componentSwitches[item.name] = switch
                 componentCategories[item.name] = category
                 componentVerdicts[item.name] = item.verdict
+                PatchThumbnailBitmaps.strip(this, item.thumbnails)?.let {
+                    contentsGroup.addView(it)
+                }
                 contentsGroup.addView(switch)
                 switch
             }

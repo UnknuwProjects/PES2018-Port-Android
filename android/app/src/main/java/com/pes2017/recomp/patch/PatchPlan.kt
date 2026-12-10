@@ -54,6 +54,8 @@ data class PlannedCpk(
     val verdict: PatchContentVerdict? = null,
     /** Why the table could not be sampled, when it could not. */
     val diagnostic: PatchContentDiagnostic? = null,
+    /** Preview images lifted from inside the CPK during the scan. */
+    val thumbnails: List<CpkThumbnail> = emptyList(),
 )
 
 data class PlannedDpFileList(

@@ -1,6 +1,8 @@
 package com.pes2017.recomp
 
 import android.content.Context
+import com.pes2017.recomp.patch.CpkWriteEntry
+import com.pes2017.recomp.patch.CustomPatch
 import com.pes2017.recomp.patch.DpFileListParser
 import com.pes2017.recomp.patch.InstalledContentItem
 import com.pes2017.recomp.patch.InstalledPatchContents
@@ -49,6 +51,177 @@ object PatchesRepository {
         KEEP,
         FREE_OLD,
         NONE,
+    }
+
+    /**
+     * Builds the player's own patch component from loose files and
+     * installs it at the highest DpFileList priority. The installed
+     * pack and the disc are untouched; the previous list/component are
+     * backed up under patch-backups/custom-* first.
+     */
+    fun buildCustomPatch(
+        entries: List<CpkWriteEntry>,
+        context: Context? = appContext,
+    ): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        val built = try {
+            CustomPatch.install(root, dir, entries)
+        } catch (t: Throwable) {
+            return OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+        // Refresh the recorded identity so the folder is not called
+        // stale for a component the player just built on purpose.
+        val cpks = dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".cpk", true) }
+            ?: emptyList()
+        val meta = runCatching { PatchStateStore.read(root) }.getOrDefault(Properties())
+        val values = LinkedHashMap<String, String>()
+        if (meta.getProperty("patch.name") == null) {
+            values["patch.name"] = "Custom patch"
+            values["patch.source"] = "CUSTOM"
+            values["patch.sourceLabel"] = CustomPatch.NAME
+            values["patch.installedAt"] = System.currentTimeMillis().toString()
+        }
+        values["patch.cpks"] = cpks.size.toString()
+        values["patch.bytes"] = cpks.sumOf { it.length() }.toString()
+        values["patch.manifest"] = cpks
+            .map { "${it.name}:${it.length()}" }.sorted().joinToString("\n")
+        values["patch.dpBytes"] = built.dpBytes.size.toString()
+        values["patch.dpSha256"] = sha256(built.dpBytes)
+        val dpEntries = DpFileListParser.parse(built.dpBytes)
+        values["patch.contents"] = InstalledPatchContents.mergeRecord(
+            meta.getProperty("patch.contents"),
+            dpEntries,
+            cpks.map { it.name },
+        )
+        runCatching { PatchStateStore.update(root, values, emptySet()) }
+        EventLog.note(
+            ctx,
+            "patch.custom",
+            "files" to built.files.toString(),
+            "bytes" to built.bytes.toString(),
+            "cpkBytes" to built.cpkBytes.toString(),
+        )
+        PatchesDashboard.invalidate()
+        return OperationResult()
+    }
+
+    /** Exports the custom component to a shareable zip in Download. */
+    /** Folder holding the installed patch components, for previews. */
+    fun installedPatchDir(context: Context? = appContext): File? {
+        val ctx = context ?: return null
+        val root = gameRoot(ctx) ?: return null
+        return File(root, InstallSlot.PATCH.relativePath)
+    }
+
+    fun exportCustomPatch(context: Context? = appContext): Pair<OperationResult, File?> {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER) to null
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder") to null
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        val download = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS,
+        )
+        val target = File(download, "pes2018-custom-patch.zip")
+        return try {
+            OperationResult() to CustomPatch.export(dir, target)
+        } catch (t: Throwable) {
+            OperationResult(Failure.FAILED, t.message ?: t.toString()) to null
+        }
+    }
+
+    /** Imports a custom patch zip/CPK the player picked. */
+    fun importCustomPatch(
+        archive: File,
+        context: Context? = appContext,
+    ): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        return try {
+            val built = CustomPatch.importArchive(
+                root, dir, archive, File(ctx.cacheDir, "custom-patch-import"),
+            )
+            refreshCustomIdentity(root, dir, built.dpBytes)
+            PatchesDashboard.invalidate()
+            OperationResult()
+        } catch (t: Throwable) {
+            OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+    }
+
+    /** Restores the list/component from before the last custom build. */
+    fun undoCustomPatch(context: Context? = appContext): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        return try {
+            CustomPatch.undo(root, dir)
+            val dp = File(dir, "DpFileList.bin")
+            refreshCustomIdentity(
+                root, dir,
+                if (dp.isFile) dp.readBytes() else null,
+            )
+            PatchesDashboard.invalidate()
+            OperationResult()
+        } catch (t: Throwable) {
+            OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+    }
+
+    private fun refreshCustomIdentity(root: File, dir: File, dpBytes: ByteArray?) {
+        val cpks = dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".cpk", true) }
+            ?: emptyList()
+        val meta = runCatching { PatchStateStore.read(root) }.getOrDefault(Properties())
+        val values = LinkedHashMap<String, String>()
+        val remove = HashSet<String>()
+        if (meta.getProperty("patch.name") == null && cpks.isNotEmpty()) {
+            values["patch.name"] = "Custom patch"
+            values["patch.source"] = "CUSTOM"
+            values["patch.sourceLabel"] = CustomPatch.NAME
+            values["patch.installedAt"] = System.currentTimeMillis().toString()
+        }
+        values["patch.cpks"] = cpks.size.toString()
+        values["patch.bytes"] = cpks.sumOf { it.length() }.toString()
+        values["patch.manifest"] = cpks
+            .map { "${it.name}:${it.length()}" }.sorted().joinToString("\n")
+        if (dpBytes != null) {
+            values["patch.dpBytes"] = dpBytes.size.toString()
+            values["patch.dpSha256"] = sha256(dpBytes)
+            values["patch.contents"] = InstalledPatchContents.mergeRecord(
+                meta.getProperty("patch.contents"),
+                DpFileListParser.parse(dpBytes),
+                cpks.map { it.name },
+            )
+        } else {
+            remove += "patch.dpBytes"
+            remove += "patch.dpSha256"
+        }
+        runCatching { PatchStateStore.update(root, values, remove) }
     }
 
     /**

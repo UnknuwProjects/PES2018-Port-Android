@@ -26,6 +26,10 @@ import java.util.UUID
  */
 class PatchScanner(private val scratchDir: File) {
 
+    /** Thumbnails captured by the verdict sample currently running. */
+    private var lastThumbnails: List<CpkThumbnail> = emptyList()
+
+
     fun scan(source: PatchSource, backupBytes: Long = 0L): PatchPlan {
         val temps = ArrayList<File>()
         val cpks = LinkedHashMap<String, CpkCandidate>()
@@ -89,6 +93,9 @@ class PatchScanner(private val scratchDir: File) {
                                     loose = true,
                                     verdict = looseVerdict,
                                     diagnostic = looseDiagnostic,
+                                    thumbnails = entry.file?.let {
+                                        CpkThumbnails.fromFile(it)
+                                    } ?: CpkThumbnails.fromBytes(head),
                                 )
                                 addCpk(cpks, candidate, warnings)
                                 continue
@@ -767,8 +774,10 @@ class PatchScanner(private val scratchDir: File) {
         }
         // Even a component starting past the prefix can be sampled: the
         // bounded extension reads the entry on to its table.
+        lastThumbnails = emptyList()
         val (verdict, sampledVariant, diagnostic) =
             conVerdict(prefix, entry, inner, extendPrefix, spooledVerdict)
+        val thumbnails = lastThumbnails
         if (variant < 0) variant = sampledVariant
         return Classification.Cpk(
             CpkCandidate(
@@ -782,6 +791,7 @@ class PatchScanner(private val scratchDir: File) {
                 variant = variant,
                 verdict = verdict,
                 diagnostic = diagnostic,
+                thumbnails = thumbnails,
             ),
         )
     }
@@ -832,6 +842,7 @@ class PatchScanner(private val scratchDir: File) {
                     )
                 }
                 CpkToc.sample(sample)?.let {
+                    lastThumbnails = CpkThumbnails.fromBytes(sample)
                     return Triple(
                         PatchContents.classifyPaths(it),
                         variantOf(sample),
@@ -1706,6 +1717,7 @@ class PatchScanner(private val scratchDir: File) {
         val priority: Int? = null,
         val verdict: PatchContentVerdict? = null,
         val diagnostic: PatchContentDiagnostic? = null,
+        val thumbnails: List<CpkThumbnail> = emptyList(),
     ) {
         fun toPlanned(listed: Boolean, priority: Int?): PlannedCpk = PlannedCpk(
             innerName = innerName,
@@ -1721,6 +1733,7 @@ class PatchScanner(private val scratchDir: File) {
             loose = loose,
             verdict = verdict,
             diagnostic = diagnostic,
+            thumbnails = thumbnails,
         )
     }
 

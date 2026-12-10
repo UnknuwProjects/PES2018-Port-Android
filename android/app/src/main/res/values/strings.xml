@@ -555,6 +555,15 @@
     <string name="patches_patch_none">No data pack installed. INSTALL PATCH opens the import flow.</string>
     <string name="patches_patch_incomplete">INCOMPLETE · The data pack is missing files. REPLACE it, or remove it and use the game as it is.</string>
     <string name="patches_patch_hint">The data pack lives in the game folder. RESTORE puts the previous one back.</string>
+    <string name="patches_custom_build">BUILD MY OWN PATCH</string>
+    <string name="patches_custom_hint">Pick a folder holding loose files in their game folders, for example common/character0/model/character/ball/... with DDS/BIN files inside. They are packed into your own patch component at the highest priority, so they replace the disc and the installed pack without touching either. The previous list is backed up first, and the component can be turned off above.</string>
+    <string name="patches_custom_title">Build my own patch?</string>
+    <string name="patches_custom_body">%1$d files, %2$s. They will replace the same inner paths in the game. The previous patch list is backed up first.</string>
+    <string name="patches_custom_done">Custom patch built</string>
+    <string name="patches_custom_templates">TEMPLATES</string>
+    <string name="patches_custom_import">IMPORT</string>
+    <string name="patches_custom_export">EXPORT / SHARE</string>
+    <string name="patches_custom_undo">UNDO CUSTOM</string>
     <string name="patches_contents_hint">Turn a category or file off and the game stops loading it. The file stays installed, nothing is reinstalled, and turning it back on restores it. Takes effect the next time the game starts. Categories are read from the files inside each component, so even a numbered file is named by what it replaces; one that cannot be read is shown as not recognized.</string>
     <string name="patches_contents_apply">APPLY CONTENTS</string>
     <string name="patches_contents_all_on">ENABLE ALL</string>

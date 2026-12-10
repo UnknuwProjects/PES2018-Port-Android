@@ -549,6 +549,15 @@
     <string name="patches_patch_none">Tidak ada data pack terinstal. INSTAL PATCH membuka menu instal patch.</string>
     <string name="patches_patch_incomplete">TIDAK LENGKAP · File data pack tidak lengkap. GANTI, atau hapus dan pakai game apa adanya.</string>
     <string name="patches_patch_hint">Data pack tersimpan di folder game. PULIHKAN mengembalikan cadangan sebelumnya.</string>
+    <string name="patches_custom_build">BUAT PATCH SENDIRI</string>
+    <string name="patches_custom_hint">Pilih folder berisi file lepas di folder game-nya, misalnya common/character0/model/character/ball/... dengan file DDS/BIN di dalamnya. File itu dikemas jadi komponen patch sendiri prioritas tertinggi, jadi menggantikan isi disc dan patch terinstal tanpa mengubah keduanya. Daftar sebelumnya dicadangkan dulu, dan komponennya bisa dimatikan di atas.</string>
+    <string name="patches_custom_title">Buat patch sendiri?</string>
+    <string name="patches_custom_body">%1$d file, %2$s. File itu menggantikan path yang sama di game. Daftar patch sebelumnya dicadangkan dulu.</string>
+    <string name="patches_custom_done">Patch sendiri jadi</string>
+    <string name="patches_custom_templates">TEMPLATE</string>
+    <string name="patches_custom_import">IMPOR</string>
+    <string name="patches_custom_export">EKSPOR / BAGIKAN</string>
+    <string name="patches_custom_undo">URUNGKAN PATCH SENDIRI</string>
     <string name="patches_contents_hint">Nonaktifkan kategori atau file dan game berhenti memuatnya. File tetap terinstal, tidak perlu instal ulang, dan mengaktifkannya lagi memulihkannya. Berlaku saat game dibuka berikutnya. Kategori dibaca dari file di dalam tiap komponen, jadi file bernomor pun dikenali dari yang digantinya; yang tidak bisa dibaca ditampilkan sebagai tidak dikenali.</string>
     <string name="patches_contents_apply">TERAPKAN ISI PATCH</string>
     <string name="patches_contents_all_on">AKTIFKAN SEMUA</string>

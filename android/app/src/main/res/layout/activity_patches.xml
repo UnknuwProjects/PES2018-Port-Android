@@ -183,6 +183,68 @@
                         android:layout_height="wrap_content"
                         android:text="@string/patches_patch_hint" />
 
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/patches_custom_hint" />
+
+                    <Button
+                        android:id="@+id/patch_custom_build"
+                        style="@style/ActionButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/patches_custom_build" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/patch_custom_templates"
+                            style="@style/ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/patches_custom_templates" />
+
+                        <Button
+                            android:id="@+id/patch_custom_import"
+                            style="@style/ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/patches_custom_import" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/patch_custom_export"
+                            style="@style/ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/patches_custom_export" />
+
+                        <Button
+                            android:id="@+id/patch_custom_undo"
+                            style="@style/ActionButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/patches_custom_undo" />
+                    </LinearLayout>
+
                     <!-- Installed contents: the same category/file switches
                          as the install summary, for the patch already here.
                          Off only rebuilds the list; files stay installed. -->

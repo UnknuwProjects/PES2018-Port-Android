@@ -10,6 +10,12 @@ import androidx.appcompat.widget.SwitchCompat
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.documentfile.provider.DocumentFile
+import com.pes2017.recomp.patch.CpkWriteEntry
+import com.pes2017.recomp.patch.CpkWriter
+import com.pes2017.recomp.patch.CpkThumbnail
+import com.pes2017.recomp.patch.CpkThumbnails
+import com.pes2017.recomp.patch.CustomPatchTemplates
 import com.pes2017.recomp.patch.InstalledContentItem
 import com.pes2017.recomp.patch.PatchContentCategory
 import com.pes2017.recomp.patch.PatchContentVerdict
@@ -104,6 +110,161 @@ class PatchesActivity : LocalizedActivity() {
         refresh()
     }
 
+    /** Folder of loose DDS/BIN files for the player's own patch. */
+    private val customPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        if (SaveBackup.gameRunning(this)) {
+            message(getString(R.string.patches_game_running))
+            return@registerForActivityResult
+        }
+        thread(name = "custom-patch-scan", isDaemon = true) {
+            val entries = try {
+                val root = DocumentFile.fromTreeUri(this, uri)
+                    ?: throw IllegalStateException("folder cannot be read")
+                val found = ArrayList<CpkWriteEntry>()
+                fun walk(dir: DocumentFile, prefix: String) {
+                    for (child in dir.listFiles()) {
+                        val name = child.name ?: continue
+                        val path = if (prefix.isEmpty()) name else "$prefix/$name"
+                        when {
+                            child.isDirectory -> walk(child, path)
+                            child.isFile -> found.add(
+                                CpkWriteEntry(path, child.length()) {
+                                    contentResolver.openInputStream(child.uri)
+                                        ?: throw IllegalStateException(
+                                            "cannot open $path",
+                                        )
+                                },
+                            )
+                        }
+                    }
+                }
+                walk(root, "")
+                // A folder picked at common/ itself still works.
+                val rooted = if (
+                    found.isNotEmpty() &&
+                    found.none { it.path.startsWith("common/", true) }
+                ) {
+                    found.map { it.copy(path = "common/" + it.path) }
+                } else {
+                    found
+                }
+                CpkWriter.validate(rooted)
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        message(t.message ?: t.toString())
+                    }
+                }
+                return@thread
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val previewThumbs = entries
+                    .filter {
+                        it.size <= CpkThumbnails.MAX_IMAGE_BYTES &&
+                            (it.path.endsWith(".dds", true) ||
+                                it.path.endsWith(".png", true) ||
+                                it.path.endsWith(".jpg", true))
+                    }
+                    .take(CpkThumbnails.MAX_THUMBNAILS)
+                    .mapNotNull { entry ->
+                        runCatching {
+                            CpkThumbnail(
+                                entry.path,
+                                entry.open().use { it.readBytes() },
+                            )
+                        }.getOrNull()
+                    }
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.patches_custom_title)
+                    .apply {
+                        PatchThumbnailBitmaps.strip(
+                            this@PatchesActivity, previewThumbs,
+                        )?.let { setView(it) }
+                    }
+                    .setMessage(
+                        getString(
+                            R.string.patches_custom_body,
+                            entries.size,
+                            PatchFormat.formatBytes(entries.sumOf { it.size }),
+                        ) + "\n\n" + CustomPatchTemplates.preview(entries)
+                            .joinToString("\n") { (category, count, bytes) ->
+                                "$category · $count · " +
+                                    PatchFormat.formatBytes(bytes)
+                            } + "\n\n" +
+                            entries.take(8).joinToString("\n") { it.path } +
+                            if (entries.size > 8) "\n…" else "",
+                    )
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.patches_custom_build) { _, _ ->
+                        runOperation(
+                            message = getString(R.string.patches_working),
+                            action = {
+                                PatchesRepository.buildCustomPatch(entries, this)
+                            },
+                            onSuccess = {
+                                contentsSignature = null
+                                refresh()
+                                Toast.makeText(
+                                    this,
+                                    R.string.patches_custom_done,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        )
+                    }
+                    .show()
+            }
+        }
+    }
+
+    /** A custom patch zip/CPK exported by this screen. */
+    private val customImportPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        if (SaveBackup.gameRunning(this)) {
+            message(getString(R.string.patches_game_running))
+            return@registerForActivityResult
+        }
+        thread(name = "custom-patch-import", isDaemon = true) {
+            val staged = try {
+                val name = DocumentFile.fromSingleUri(this, uri)?.name
+                    ?: "custom-patch.zip"
+                val out = File(cacheDir, "custom-patch-import/$name")
+                out.parentFile?.mkdirs()
+                contentResolver.openInputStream(uri)?.use { input ->
+                    out.outputStream().use { input.copyTo(it) }
+                } ?: throw IllegalStateException("cannot open the picked file")
+                out
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        message(t.message ?: t.toString())
+                    }
+                }
+                return@thread
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                runOperation(
+                    message = getString(R.string.patches_working),
+                    action = { PatchesRepository.importCustomPatch(staged, this) },
+                    onSuccess = {
+                        contentsSignature = null
+                        refresh()
+                        Toast.makeText(
+                            this, R.string.patches_custom_done, Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_patches)
@@ -148,6 +309,79 @@ class PatchesActivity : LocalizedActivity() {
             setContentsChecked { false }
         }
         contentsApply.setOnClickListener { applyContents() }
+        findViewById<Button>(R.id.patch_custom_build).setOnClickListener {
+            if (SaveBackup.gameRunning(this)) {
+                message(getString(R.string.patches_game_running))
+            } else {
+                customPicker.launch(null)
+            }
+        }
+
+
+        findViewById<Button>(R.id.patch_custom_templates).setOnClickListener {
+            val text = CustomPatchTemplates.all.joinToString("\n\n") { template ->
+                template.id.uppercase() + "\n" + template.folder + "\n" +
+                    template.examples.joinToString("\n") + "\n" + template.note
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.patches_custom_templates)
+                .setMessage(text)
+                .setPositiveButton(R.string.close, null)
+                .show()
+        }
+        findViewById<Button>(R.id.patch_custom_import).setOnClickListener {
+            if (SaveBackup.gameRunning(this)) {
+                message(getString(R.string.patches_game_running))
+            } else {
+                customImportPicker.launch(arrayOf("*/*"))
+            }
+        }
+        findViewById<Button>(R.id.patch_custom_export).setOnClickListener {
+            thread(name = "custom-patch-export", isDaemon = true) {
+                val (result, file) = PatchesRepository.exportCustomPatch(this)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (!handle(result) || file == null) return@runOnUiThread
+                    Toast.makeText(
+                        this, file.path, Toast.LENGTH_LONG,
+                    ).show()
+                    // Stage in cache for the share sheet; the Download
+                    // copy stays where the player can find it.
+                    val staged = File(cacheDir, "diagnostics-share/" + file.name)
+                    runCatching {
+                        staged.parentFile?.mkdirs()
+                        file.copyTo(staged, overwrite = true)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this, packageName + ".diagnostics", staged,
+                        )
+                        startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/zip"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                },
+                                getString(R.string.patches_custom_export),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        findViewById<Button>(R.id.patch_custom_undo).setOnClickListener {
+            if (SaveBackup.gameRunning(this)) {
+                message(getString(R.string.patches_game_running))
+            } else {
+                runOperation(
+                    message = getString(R.string.patches_working),
+                    action = { PatchesRepository.undoCustomPatch(this) },
+                    onSuccess = {
+                        contentsSignature = null
+                        refresh()
+                    },
+                )
+            }
+        }
 
         editBadge = findViewById(R.id.edit_badge)
         editName = findViewById(R.id.edit_name)
@@ -383,6 +617,31 @@ class PatchesActivity : LocalizedActivity() {
                 contentSwitches[item.name] = switch
                 contentCategories[item.name] = category
                 contentVerdicts[item.name] = item.verdict
+                // Preview strip above the switch, loaded off-thread:
+                // a few stored images seeked out of the CPK itself.
+                val stripHost = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                }
+                contentsGroup.addView(stripHost)
+                val patchDir = PatchesRepository.installedPatchDir(this)
+                if (patchDir != null) {
+                    val signatureAtLoad = contentsSignature
+                    thread(name = "patch-thumbnails", isDaemon = true) {
+                        val thumbnails = CpkThumbnails.fromFile(
+                            java.io.File(patchDir, item.name),
+                        )
+                        if (thumbnails.isEmpty()) return@thread
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            if (contentsSignature != signatureAtLoad) {
+                                return@runOnUiThread
+                            }
+                            PatchThumbnailBitmaps.strip(this, thumbnails)?.let {
+                                stripHost.addView(it)
+                            }
+                        }
+                    }
+                }
                 contentsGroup.addView(switch)
                 switch
             }

@@ -549,6 +549,15 @@
     <string name="patches_patch_none">Nenhum pacote de dados instalado. INSTALAR PATCH abre o fluxo de importação.</string>
     <string name="patches_patch_incomplete">INCOMPLETO · Faltam arquivos no pacote de dados. SUBSTITUA-o, ou remova-o e use o jogo como está.</string>
     <string name="patches_patch_hint">O pacote de dados mora na pasta do jogo. RESTAURAR traz o anterior de volta.</string>
+    <string name="patches_custom_build">CRIAR MEU PRÓPRIO PATCH</string>
+    <string name="patches_custom_hint">Escolha uma pasta com arquivos soltos nas pastas do jogo, por exemplo common/character0/model/character/ball/... com arquivos DDS/BIN dentro. Eles são empacotados no seu próprio componente com a maior prioridade, substituindo o disco e o patch instalado sem tocar em nenhum. A lista anterior é salva antes e o componente pode ser desligado acima.</string>
+    <string name="patches_custom_title">Criar meu próprio patch?</string>
+    <string name="patches_custom_body">%1$d arquivos, %2$s. Eles substituirão os mesmos caminhos internos do jogo. A lista anterior é salva antes.</string>
+    <string name="patches_custom_done">Patch próprio criado</string>
+    <string name="patches_custom_templates">MODELOS</string>
+    <string name="patches_custom_import">IMPORTAR</string>
+    <string name="patches_custom_export">EXPORTAR / PARTILHAR</string>
+    <string name="patches_custom_undo">DESFAZER PRÓPRIO</string>
     <string name="patches_contents_hint">Desligue uma categoria ou arquivo e o jogo para de carregá-lo. O arquivo continua instalado, nada é reinstalado, e ativá-lo de novo o restaura. Vale na próxima vez que o jogo abrir. As categorias são lidas dos arquivos dentro de cada componente, então até um arquivo numerado é reconhecido pelo que ele substitui; o que não dá para ler aparece como não reconhecido.</string>
     <string name="patches_contents_apply">APLICAR CONTEÚDO</string>
     <string name="patches_contents_all_on">ATIVAR TUDO</string>

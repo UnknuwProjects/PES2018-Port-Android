@@ -7,6 +7,11 @@ import java.io.RandomAccessFile
 data class CpkInnerFile(
     val path: String,
     val size: Long,
+    /** Stored bytes in the CPK; smaller than [extractSize] when compressed. */
+    val storedSize: Long = size,
+    val extractSize: Long = size,
+    /** FileOffset column, relative to min(TocOffset, ContentOffset). */
+    val offset: Long = -1,
 )
 
 /** Where a CPK's tables sit, from its header packet. */
@@ -236,6 +241,9 @@ object CpkToc {
                 CpkInnerFile(
                     path = if (dir.isEmpty()) name else "$dir/$name",
                     size = maxOf(stored, extract, 0L),
+                    storedSize = stored,
+                    extractSize = extract,
+                    offset = number(row, "FileOffset") ?: -1L,
                 ),
             )
         }

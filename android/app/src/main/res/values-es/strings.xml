@@ -549,6 +549,15 @@
     <string name="patches_patch_none">No hay paquete de datos instalado. INSTALAR PARCHE abre el flujo de importación.</string>
     <string name="patches_patch_incomplete">INCOMPLETO · Al paquete de datos le faltan archivos. REEMPLÁZALO, o quítalo y usa el juego tal cual.</string>
     <string name="patches_patch_hint">El paquete de datos vive en la carpeta del juego. RESTAURAR devuelve el anterior.</string>
+    <string name="patches_custom_build">CREAR MI PROPIO PARCHE</string>
+    <string name="patches_custom_hint">Elige una carpeta con archivos sueltos en sus carpetas del juego, por ejemplo common/character0/model/character/ball/... con archivos DDS/BIN dentro. Se empaquetan en tu propio componente con la prioridad más alta, así reemplazan el disco y el parche instalado sin tocar ninguno. La lista anterior se respalda primero y el componente se puede apagar arriba.</string>
+    <string name="patches_custom_title">¿Crear mi propio parche?</string>
+    <string name="patches_custom_body">%1$d archivos, %2$s. Reemplazarán las mismas rutas internas del juego. La lista anterior se respalda primero.</string>
+    <string name="patches_custom_done">Parche propio creado</string>
+    <string name="patches_custom_templates">PLANTILLAS</string>
+    <string name="patches_custom_import">IMPORTAR</string>
+    <string name="patches_custom_export">EXPORTAR / COMPARTIR</string>
+    <string name="patches_custom_undo">DESHACER PROPIO</string>
     <string name="patches_contents_hint">Apaga una categoría o un archivo y el juego dejará de cargarlo. El archivo sigue instalado, no se reinstala nada, y volver a activarlo lo restaura. Se aplica la próxima vez que se inicie el juego. Las categorías se leen de los archivos dentro de cada componente, así que incluso un archivo numerado se reconoce por lo que reemplaza; el que no se puede leer se muestra como no reconocido.</string>
     <string name="patches_contents_apply">APLICAR CONTENIDO</string>
     <string name="patches_contents_all_on">ACTIVAR TODO</string>
