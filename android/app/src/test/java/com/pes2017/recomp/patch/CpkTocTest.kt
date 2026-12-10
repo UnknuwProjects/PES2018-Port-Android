@@ -429,6 +429,90 @@ class CpkTocTest {
         )
     }
 
+    /**
+     * The beta-910 shape: a small component whose contents list sits
+     * at its end, inside a chained CON in an archive. The old tail
+     * capture required consecutive blocks and a single inner file, so
+     * these stayed unknown; reading through the block chain names
+     * them, and a second inner file does not block it.
+     */
+    @Test
+    fun scannerNamesChainedTocAtEndComponentInArchive() {
+        val root = "content/0000000000000000/4A3007D3/00000002"
+        val menu = syntheticCpk(
+            "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+            tocAtEnd = true,
+        )
+        val blocks = (menu.size + 0xFFF) / 0x1000
+        // Fragmented allocation: the chain jumps around the package,
+        // so the component's tail is nowhere near the entry's tail.
+        val chain = (0 until blocks).shuffled(kotlin.random.Random(7))
+            .map { it + 1 }
+        val chained = SyntheticStfs.build(
+            temp.newFile("con-chained-tail"),
+            specs = listOf(
+                SyntheticStfs.Spec(
+                    "35-ELITTEE_SOOCCER.cpk", menu,
+                    consecutive = false,
+                    chain = chain,
+                ),
+                SyntheticStfs.Spec("readme.bin", ByteArray(128)),
+            ),
+        ).readBytes()
+        val zip = File(temp.root, "content.zip")
+        ZipOutputStream(FileOutputStream(zip)).use { out ->
+            fun entry(path: String, bytes: ByteArray) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(bytes)
+                out.closeEntry()
+            }
+            entry("$root/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", chained)
+            entry(
+                "DpFileList.bin",
+                SyntheticStfs.dpFileList("35-ELITTEE_SOOCCER.cpk"),
+            )
+        }
+        val plan = TestZipSource(zip, "content.zip").use { scanned ->
+            PatchScanner(temp.newFolder("scratch")).scan(scanned)
+        }
+        val items = PatchContents.items(plan).associateBy { it.name }
+        assertEquals(
+            PatchContentCategory.MENU,
+            items.getValue("35-ELITTEE_SOOCCER.cpk").category,
+        )
+        // Category diagnostics are log lines, not summary warnings.
+        assertTrue(plan.warnings.none { "category unknown" in it })
+    }
+
+    @Test
+    fun unalignedAndZeroRowLengthTablesParse() {
+        val cpk = syntheticCpk(
+            "common/character0/model/character/uniform/team/1/kit.bin" to 900_000L,
+        )
+        // The TOC packet at an unaligned offset in junk bytes.
+        val tocAt = 2048
+        val packet = cpk.copyOfRange(tocAt, cpk.size)
+        val junk = ByteArray(37) + packet
+        val found = CpkToc.searchPacket(junk, "TOC ")
+        assertEquals(
+            PatchContentCategory.KIT,
+            PatchContents.classifyPaths(found!!)?.category,
+        )
+        // A builder that leaves the @UTF row length zero: the column
+        // widths still say how wide a row is. Row length sits at
+        // packet header 16 + table header 26, under the mask.
+        val zeroed = packet.copyOf()
+        val table = mask(zeroed.copyOfRange(16, zeroed.size))
+        table[26] = 0
+        table[27] = 0
+        mask(table).copyInto(zeroed, 16)
+        val rows = CpkToc.parseTocPacket(zeroed)
+        assertEquals(
+            PatchContentCategory.KIT,
+            PatchContents.classifyPaths(rows!!)?.category,
+        )
+    }
+
     @Test
     fun stockDtCodesNameTheirReplacement() {
         assertEquals(

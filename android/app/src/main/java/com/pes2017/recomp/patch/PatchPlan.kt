@@ -144,6 +144,13 @@ data class PatchPlan(
     val sourcePartsBytes: Long,
     val backupBytes: Long,
     val peakBytes: Long,
+    /**
+     * English diagnostic lines for the log, never shown raw: why a
+     * component could not be named. The summary screen shows the same
+     * facts per component, in the player's language, from each
+     * component's structured diagnostic.
+     */
+    val diagnostics: List<String> = emptyList(),
 ) {
     val cpkCount: Int get() = cpks.size
     val cpkListedCount: Int get() = cpks.count { it.listed }

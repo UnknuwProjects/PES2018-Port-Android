@@ -736,7 +736,10 @@ class PatchImportActivity : LocalizedActivity() {
         paintAdvanced()
 
         summarySkipped.text = getString(R.string.patch_import_skipped, scan.skipped.size)
-        val warnings = scan.warnings.take(5)
+        val warnings = scan.warnings
+            .filterNot { ": category unknown" in it }
+            .take(5)
+            .map { warningText(it) }
         summaryWarning.visibility = if (warnings.isEmpty()) View.GONE else View.VISIBLE
         summaryWarning.text = warnings.joinToString("\n")
 
@@ -862,6 +865,47 @@ class PatchImportActivity : LocalizedActivity() {
             else -> return ""
         }
         return "\n$detail"
+    }
+
+    /**
+     * A scan warning in the player's language. The scanner's lines are
+     * English diagnostics; the shapes players actually meet are named
+     * here, and anything unrecognised (a path, a package note) is shown
+     * as written rather than hidden.
+     */
+    private fun warningText(warning: String): String = when {
+        warning.startsWith("no DpFileList.bin in the patch") ->
+            getString(R.string.patch_warning_no_dp)
+        warning.startsWith("DpFileList.bin references ") -> getString(
+            R.string.patch_warning_dp_ref,
+            warning.removePrefix("DpFileList.bin references ")
+                .substringBefore(", which is not in"),
+        )
+        warning.startsWith("CPK(s) not referenced by DpFileList.bin: ") ->
+            getString(
+                R.string.patch_warning_dp_unreferenced,
+                warning.removePrefix(
+                    "CPK(s) not referenced by DpFileList.bin: ",
+                ).substringBefore(" (still extracted"),
+            )
+        warning == "DpFileList.bin priorities are not strictly descending" ->
+            getString(R.string.patch_warning_dp_priorities)
+        ": title ID is zeroed" in warning -> getString(
+            R.string.patch_warning_title_zeroed,
+            warning.substringBefore(": title ID is zeroed"),
+        )
+        " appears twice with the same size; using " in warning -> getString(
+            R.string.patch_warning_duplicate,
+            warning.substringBefore(" appears twice"),
+            warning.substringAfter("using "),
+        )
+        " appears " in warning && " times with the same data.bin; using " in warning ->
+            getString(
+                R.string.patch_warning_duplicate,
+                warning.substringBefore(" appears "),
+                warning.substringAfter("using "),
+            )
+        else -> warning
     }
 
     /** A sampling failure in the player's language, never raw English. */

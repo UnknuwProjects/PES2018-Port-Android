@@ -654,6 +654,12 @@
     <string name="patch_contents_component_far">Komponen mulai %1$d MB di dalam paketnya, lewat batas sampel</string>
     <string name="patch_contents_package_table">Tabel paket tidak bisa dibaca</string>
     <string name="patch_contents_not_sampled">Isi belum disampel</string>
+    <string name="patch_warning_no_dp">Tidak ada DpFileList.bin di patch; komponen digabung dengan patch terinstal</string>
+    <string name="patch_warning_dp_ref">DpFileList.bin menyebut %1$s, yang tidak ada di patch ini (dianggap komponen bawaan atau bagian sebelumnya)</string>
+    <string name="patch_warning_dp_unreferenced">Komponen yang tidak disebut DpFileList.bin: %1$s (tetap diekstrak)</string>
+    <string name="patch_warning_dp_priorities">Prioritas DpFileList.bin tidak menurun berurutan</string>
+    <string name="patch_warning_title_zeroed">%1$s: title ID kosong; diklasifikasikan dari isinya</string>
+    <string name="patch_warning_duplicate">%1$s muncul lebih dari sekali; memakai %2$s</string>
     <string name="patch_import_copy_move_title">Salin atau pindah file patch?</string>
     <string name="patch_import_copy_move_body">Salin mempertahankan %1$s di tempatnya. Pindah menghapusnya (%2$s) sesudah instalasi terverifikasi dan selesai, mengosongkan ruang itu; kalau instalasi gagal atau dihentikan, file tetap ada. Pindah tidak menurunkan kebutuhan ruang sementara di atas, karena kedua salinan ada sampai instalasi berakhir.</string>
     <string name="patch_import_move_partial">Sebagian komponen tidak dipilih dan hanya ada di dalam file patch, jadi file dipertahankan. Salin menginstal komponen terpilih dan file tetap di tempatnya.</string>

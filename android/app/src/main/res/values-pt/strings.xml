@@ -654,6 +654,12 @@
     <string name="patch_contents_component_far">O componente começa a %1$d MB dentro do pacote, além do limite de amostragem</string>
     <string name="patch_contents_package_table">Não foi possível ler a tabela do pacote</string>
     <string name="patch_contents_not_sampled">Conteúdos não amostrados</string>
+    <string name="patch_warning_no_dp">Sem DpFileList.bin no patch; os componentes são combinados com o patch instalado</string>
+    <string name="patch_warning_dp_ref">O DpFileList.bin menciona %1$s, que não está neste patch (componente original ou de parte anterior presumido)</string>
+    <string name="patch_warning_dp_unreferenced">Componentes não mencionados pelo DpFileList.bin: %1$s (extraídos mesmo assim)</string>
+    <string name="patch_warning_dp_priorities">As prioridades do DpFileList.bin não descem em ordem</string>
+    <string name="patch_warning_title_zeroed">%1$s: title ID zerado; classificado pelo conteúdo</string>
+    <string name="patch_warning_duplicate">%1$s aparece mais de uma vez; usando %2$s</string>
     <string name="patch_import_copy_move_title">Copiar ou mover o arquivo do patch?</string>
     <string name="patch_import_copy_move_body">Copiar mantém %1$s onde está. Mover apaga o arquivo (%2$s) depois que a instalação estiver verificada e terminada, liberando esse espaço; se a instalação falhar ou for interrompida, o arquivo é mantido. Mover não reduz o espaço de pico acima, porque as duas cópias existem até a instalação terminar.</string>
     <string name="patch_import_move_partial">Alguns componentes estão desmarcados e só vivem dentro do arquivo do patch, então ele é mantido. Copiar instala os componentes marcados e deixa o arquivo onde está.</string>

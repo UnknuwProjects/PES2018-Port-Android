@@ -660,6 +660,12 @@
     <string name="patch_contents_component_far">Component starts %1$d MB into its package, past the sample bound</string>
     <string name="patch_contents_package_table">Package table could not be read</string>
     <string name="patch_contents_not_sampled">Contents not sampled</string>
+    <string name="patch_warning_no_dp">No DpFileList.bin in the patch; components merge with the installed patch</string>
+    <string name="patch_warning_dp_ref">DpFileList.bin references %1$s, which is not in this patch (stock or earlier-part component assumed)</string>
+    <string name="patch_warning_dp_unreferenced">Components not referenced by DpFileList.bin: %1$s (still extracted)</string>
+    <string name="patch_warning_dp_priorities">DpFileList.bin priorities are not strictly descending</string>
+    <string name="patch_warning_title_zeroed">%1$s: title ID is zeroed; classified by content</string>
+    <string name="patch_warning_duplicate">%1$s appears more than once; using %2$s</string>
     <string name="patch_import_copy_move_title">Copy or move the patch file?</string>
     <string name="patch_import_copy_move_body">Copy keeps %1$s where it is. Move deletes it (%2$s) after the install is verified and finished, freeing that space; if the install fails or is stopped, the file is kept. Move does not lower the peak space above, because both copies exist until the install ends.</string>
     <string name="patch_import_move_partial">Some components are unticked, and they live only inside the patch file, so it is kept. Copy installs the ticked components and leaves the file where it is.</string>
