@@ -1088,30 +1088,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_VOLUME_MASTER", prefs.volumeMaster.toString())
         NativeBridge.nativeSetOption("PES17_VOLUME_MUSIC", prefs.volumeMusic.toString())
         NativeBridge.nativeSetOption("PES17_VOLUME_EFFECTS", prefs.volumeEffects.toString())
-        pushOwnMusicDuck()
-    }
-
-    // A track started in the launcher plays in that process; its duck
-    // stamp is how this process knows to keep the title soundtrack out.
-    private var ownMusicDuckPushed: Boolean? = null
-
-    private fun pushOwnMusicDuck() {
-        if (!NativeBridge.isLoaded()) return
-        val active = OwnMusicPlayer.duckActive(this)
-        if (active == ownMusicDuckPushed) return
-        ownMusicDuckPushed = active
-        NativeBridge.nativeSetOption("PES17_OWN_MUSIC", if (active) "1" else "0")
-    }
-
-    private val ownMusicTick = object : Runnable {
-        override fun run() {
-            pushOwnMusicDuck()
-            // Half a second, not five: a track started or paused from
-            // the panel through the launcher's player should mute or
-            // restore the soundtrack when it happens, not seconds of
-            // collision or silence later.
-            handler.postDelayed(this, 500)
-        }
     }
 
     /** The stored grade into the presenter, in color_grade.h's units. */
@@ -1366,8 +1342,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         overlay.playStation = prefs.playStationButtons
         hudContainer.visibility = if (prefs.showStats) View.VISIBLE else View.GONE
         applyDeveloperTools()
-        handler.removeCallbacks(ownMusicTick)
-        handler.post(ownMusicTick)
         handler.post(statsTick)
     }
 
@@ -1381,7 +1355,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         setGameState(playing = false)
         overlay.releaseEverything()
         handler.removeCallbacks(statsTick)
-        handler.removeCallbacks(ownMusicTick)
         overlay.layout.save(this)
     }
 

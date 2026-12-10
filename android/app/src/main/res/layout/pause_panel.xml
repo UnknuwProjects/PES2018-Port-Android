@@ -93,10 +93,6 @@
                 style="@style/PanelTab"
                 android:text="@string/panel_tab_cheats" />
 
-            <Button
-                android:id="@+id/panel_tab_btn_music"
-                style="@style/PanelTab"
-                android:text="@string/panel_tab_music" />
 
             <Button
                 android:id="@+id/panel_tab_btn_report"
@@ -349,13 +345,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/frame_gen" />
-
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/panel_lock_fps"
-                        style="@style/PanelSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/lock_fps" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_widescreen"
@@ -750,6 +739,19 @@
                             android:layout_height="wrap_content"
                             android:max="30" />
                     </LinearLayout>
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_lock_fps"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/lock_fps" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/lock_fps_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_heat"
@@ -1245,24 +1247,6 @@
                 </LinearLayout>
             </ScrollView>
 
-            <!-- ================= Own music ================= -->
-            <ScrollView
-                android:id="@+id/panel_page_music"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:fillViewport="true"
-                android:paddingBottom="16dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:id="@+id/panel_music_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp" />
-            </ScrollView>
 
             <!-- ================= Report a bug ================= -->
             <ScrollView

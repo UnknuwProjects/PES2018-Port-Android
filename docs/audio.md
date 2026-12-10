@@ -34,15 +34,12 @@ and the decoder still run.
 Two other imports matter to the mixer:
 
 - `XAudioGetVoiceCategoryVolume` reports the game's own level (100)
-  for every category, except category 1 (music) drops to zero while
-  the player's own music is ducking the soundtrack
-  (`PES17_OWN_MUSIC`). Separate music/effects panel sliders were
+  for every category. Separate music/effects panel sliders were
   dropped: on device they did not change what the player hears. The
   first ask per category and every later ask with a changed gain are
   logged.
 - `XAudioGetVoiceCategoryVolumeChangeMask` reports every category
-  changed on its first call, and once more when own-music ducking
-  toggles. Device logs show the title never calls it.
+  changed on its first call. Device logs show the title never calls it.
 - The master slider (`PES17_VOLUME_MASTER`) scales the final mix in
   `SubmitFrame`, before the sink, so it covers music, effects,
   commentary and crowd together.
@@ -61,22 +58,7 @@ PES also asks XAM app `0xFA` whether Xbox system music owns playback. The
 locked outputs; `XMPGetStatus` (`0x00070009`) must write its status output. These
 are big-endian guest words, not values returned in the import's result register.
 With no system/custom-music player, the runtime reports controller 0, unlocked
-and idle (0), leaving the title free to play its own soundtrack. The port's
-own music player (the panel/launcher Music page) sets the live
-`PES17_OWN_MUSIC` switch while a track plays and ducking is on; status then
-reports playing (1) and category 1's gain is forced to 0, while effects
-and commentary keep playing. The gain alone was not enough: the engine
-update (`sub_83B19A20`) only re-applies a category gain to its voice
-list when the gain differs from its cached copy at engine+536, so a
-soundtrack voice joining after the gain already reached zero was never
-muted and the two musics collided. A hook therefore resets that cache
-to full before each update while ducking, making the zero always read
-as a change; pausing restores through the same walk, since the title's
-level against a cached zero is itself a change. Each duck toggle logs
-how many voices the walk reaches. The launcher and the game are separate processes, so the
-process owning the player publishes its state to a file and polls a
-command file; the pause panel renders that state and sends transport,
-volume and EQ controls as commands instead of driving a second player.
+and idle (0), leaving the title free to play its own soundtrack.
 
 Returning success without writing these outputs makes the result depend on
 stale guest stack data: the title can suppress menu/stadium music even while

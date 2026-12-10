@@ -220,11 +220,6 @@ class MainActivity : LocalizedActivity() {
             )
             showBugReport()
         }
-        findViewById<Button>(R.id.own_music).setOnClickListener {
-            select(it as Button)
-            showDetail(getString(R.string.music_title), getString(R.string.music_hint))
-            startActivity(Intent(this, MusicActivity::class.java))
-        }
         quitButton.setOnClickListener {
             select(quitButton)
             finishAndRemoveTask()

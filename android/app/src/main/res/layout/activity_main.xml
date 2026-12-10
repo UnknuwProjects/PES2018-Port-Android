@@ -118,10 +118,6 @@
                     style="@style/MenuEntry"
                     android:text="@string/panel_report_title" />
 
-                <Button
-                    android:id="@+id/own_music"
-                    style="@style/MenuEntry"
-                    android:text="@string/panel_tab_music" />
 
                 <Button
                     android:id="@+id/check_update"

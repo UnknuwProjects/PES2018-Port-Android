@@ -376,8 +376,7 @@ class Prefs(context: Context) {
 
     // No music or effects sliders: on device they did not change what
     // the player hears, so stored levels (a player may have left them
-    // at 0) must not reach the runtime. The music category itself
-    // stays for own-music ducking.
+    // at 0) must not reach the runtime.
     var volumeMusic: Int
         get() = 100
         set(value) = store.edit().putInt(KEY_VOLUME_MUSIC, value.coerceIn(0, 100)).apply()

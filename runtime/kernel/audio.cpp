@@ -50,11 +50,9 @@ PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume)
 {
     static env::LiveValue& music = env::Live("PES17_VOLUME_MUSIC");
     static env::LiveValue& effects = env::Live("PES17_VOLUME_EFFECTS");
-    static env::LiveValue& ownMusic = env::Live("PES17_OWN_MUSIC");
     const uint32_t category = ctx.r3.u32;
     const float gain = audiovolume::CategoryGain(
-        category, env::LiveReal(music, 100.0), env::LiveReal(effects, 100.0),
-        env::LiveFlag(ownMusic));
+        category, env::LiveReal(music, 100.0), env::LiveReal(effects, 100.0));
     // One line per category the title actually asks about, so a log
     // shows which categories this title uses.
     // Log the first ask per category and every later ask whose gain
@@ -83,13 +81,11 @@ PPC_FUNC(__imp__XAudioGetVoiceCategoryVolumeChangeMask)
 {
     static env::LiveValue& music = env::Live("PES17_VOLUME_MUSIC");
     static env::LiveValue& effects = env::Live("PES17_VOLUME_EFFECTS");
-    static env::LiveValue& ownMusic = env::Live("PES17_OWN_MUSIC");
     static audiovolume::ChangeTracker tracker;
     // One argument: the mask pointer is r3. Writing it to r4 left the
     // mixer's mask untouched, so it never refetched a moved slider.
     const uint32_t mask = tracker.Mask(env::LiveReal(music, 100.0),
-                                       env::LiveReal(effects, 100.0),
-                                       env::LiveFlag(ownMusic));
+                                       env::LiveReal(effects, 100.0));
     if (mask) LOGI("audio: category volume change mask %08x", mask);
     if (auto* out = GuestPtr<be32>(ctx.r3.u32)) *out = mask;
     ctx.r3.u64 = X_ERROR_SUCCESS;
