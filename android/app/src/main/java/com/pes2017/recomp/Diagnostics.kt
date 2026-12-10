@@ -107,6 +107,9 @@ object Diagnostics {
     private const val TELEMETRY_REPORT_BYTES = 128 * 1024
     private const val TELEMETRY_REPORT_ROWS = 200
 
+    /** A recorded cache is a few hundred KB; this cap only refuses junk. */
+    private const val SHADER_CACHE_BYTES = 16 * 1024 * 1024
+
     /** Two zips' worth of headroom before the first byte is written. */
     private const val MIN_FREE = 2L * 1024 * 1024
 
@@ -626,6 +629,53 @@ object Diagnostics {
         }
         writeText(zip, entries, "state/folders.txt", foldersText(context, root), now) { Scrub.text(context, it) }
         writeText(zip, entries, "state/threads.txt", threadsText(), now) { Scrub.text(context, it) }
+        copyShaderCache(context, zip, entries)
+    }
+
+    /**
+     * The player's recorded shader cache, whole: every report then carries
+     * the pipelines that phone actually needed, and the bundled seed grows
+     * from them (tools/update_shader_seed.sh unions this entry in). It is
+     * SPIR-V and pipeline recipes only -- nothing about the player -- so it
+     * is copied as bytes, not scrubbed as text. Capped well past any real
+     * cache; a bigger file is not one this runtime wrote.
+     */
+    private fun copyShaderCache(context: Context, zip: ZipOutputStream, entries: MutableList<Entry>) {
+        val zipPath = "cache/shader_cache.bin"
+        val file = firstFile(
+            runCatching { File(SharedStorage.cacheDir(context), "shader_cache.bin") }.getOrNull(),
+            context.getExternalFilesDir(null)?.let { File(it, "shader_cache.bin") },
+            File(context.filesDir, "shader_cache.bin"),
+        )
+        if (file == null || !file.isFile) {
+            entries += Entry(zipPath, 0, 0, Status.MISSING)
+            return
+        }
+        val mtime = runCatching { file.lastModified() }.getOrDefault(0L)
+        val length = runCatching { file.length() }.getOrDefault(0L)
+        if (length > SHADER_CACHE_BYTES) {
+            entries += Entry(zipPath, 0, mtime, Status.ERROR, "too large to be a shader cache")
+            return
+        }
+        try {
+            zip.putNextEntry(ZipEntry(zipPath).also { if (mtime > 0) it.time = mtime })
+            var written = 0L
+            file.inputStream().use { input ->
+                val buffer = ByteArray(LogTail.CHUNK)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n <= 0) break
+                    zip.write(buffer, 0, n)
+                    written += n
+                }
+            }
+            zip.closeEntry()
+            entries += Entry(zipPath, written, mtime, if (written > 0) Status.PRESENT else Status.EMPTY)
+        } catch (t: Throwable) {
+            if (runCatching { zip.closeEntry() }.isFailure) throw t
+            Log.w(TAG, "could not add $zipPath", t)
+            entries += Entry(zipPath, 0, mtime, Status.ERROR)
+        }
     }
 
     private fun copyTailEntry(
