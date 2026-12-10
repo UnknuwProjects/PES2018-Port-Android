@@ -226,6 +226,9 @@ class DeviceProfileTest {
         assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 60, false))
         assertEquals(30 to true, DeviceProfile.effectiveFrameRate(false, 30, true))
         assertEquals(45 to false, DeviceProfile.effectiveFrameRate(false, 45, false))
+        // 45/60 are real frames: frame generation must not swallow the choice back to 30.
+        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(false, 45, true))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(false, 60, true))
         assertEquals(60 to false, DeviceProfile.effectiveFrameRate(false, 60, false))
     }
 }

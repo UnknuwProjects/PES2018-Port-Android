@@ -137,12 +137,16 @@ object DeviceProfile {
      * the limit is 60 and frame generation is off, so the 60 is the
      * game's own frames, never made ones; the stored limit and frame
      * generation choice are untouched, so turning it off hands the
-     * preset's own pairing back exactly. Dynamic resolution, the
+     * preset's own pairing back exactly. Frame generation makes one
+     * frame between two real ones at 30, so it only pairs with a 30
+     * limit: a player who picks 45 or 60 asked for that many real
+     * frames, and the stored frame-generation choice must not quietly
+     * hand them 30 instead. Dynamic resolution, the
      * heat and load rules stay as the preset set them, so they still
      * help hold the 60 without cutting the picture below their floors.
      */
     fun effectiveFrameRate(force60Fps: Boolean, fpsLimit: Int, frameGeneration: Boolean): Pair<Int, Boolean> =
-        if (force60Fps) 60 to false else fpsLimit to frameGeneration
+        if (force60Fps) 60 to false else fpsLimit to (frameGeneration && fpsLimit <= 30)
 
     /** Whether a GL renderer string names a Mali GPU. */
     fun isMali(renderer: String): Boolean = renderer.lowercase().contains("mali")

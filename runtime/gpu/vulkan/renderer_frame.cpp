@@ -544,9 +544,9 @@ namespace vk::renderer::detail
             LOGW("renderer: the device cannot timestamp render passes, so the scene scale "
                  "cannot follow the GPU time (live switch noted)");
 
-        const int floor = quality
-            ? vk::dynscale::Controller::QualityFloor(ceiling16) : 6;
-        const double budget = 1000.0 / double(targetFps) * 0.78;
+        const int floor = vk::dynscale::Controller::FloorForTarget(
+            ceiling16, quality, int(targetFps));
+        const double budget = vk::dynscale::Controller::BudgetMsForFps(int(targetFps));
         const bool wasDynamic = g.dynamicScale;
         const bool nowDynamic = heat || loadOn || gpuOn;
 
@@ -567,7 +567,7 @@ namespace vk::renderer::detail
             // (or every rule going off, below) moves the standing scale.
             g.dynScale.SetFloor(floor);
             g.dynScale.SetCeiling(ceiling16);
-            g.dynScale.SetBudget(budget);
+            g.dynScale.Retarget(budget);
             // The demo's end restores the player's ceiling at once, not
             // through the rule's slow walk back up.
             if (explicitScene || demoEnded || replayMoved) g.dynScale.SetCurrent(ceiling16);

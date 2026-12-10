@@ -296,15 +296,14 @@ bool vk::renderer::Initialise()
                 // Quality-first raises the floor toward the player's scale
                 // (dynamic_scale.h); every rule sharing the bounds -- heat
                 // included -- then stays inside the narrower range.
-                g.gpuDynResFloor = g.dynResQuality
-                    ? uint32_t(vk::dynscale::Controller::QualityFloor(int(g.gpuDynResCeiling)))
-                    : 6;
+                g.gpuDynResFloor = uint32_t(vk::dynscale::Controller::FloorForTarget(
+                    int(g.gpuDynResCeiling), g.dynResQuality, int(target)));
             }
             vk::upscale::SetSceneScale(g.sceneScale);
             if (g.dynamicScale)
             {
-                const double period = 1000.0 / double(g.gpuDynResTargetFps);
-                g.dynScale.Configure(int(g.gpuDynResCeiling), int(g.gpuDynResFloor), period * 0.78);
+                g.dynScale.Configure(int(g.gpuDynResCeiling), int(g.gpuDynResFloor),
+                                    vk::dynscale::Controller::BudgetMsForFps(int(g.gpuDynResTargetFps)));
                 g.dynScale.SetRules(g.heatScale, g.loadScale);
                 g.dynScale.SetGpuMs(g.gpuDynRes);
                 g.dynScale.SetQualityFirst(g.dynResQuality);
@@ -332,8 +331,8 @@ bool vk::renderer::Initialise()
             if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
             g.gpuDynResTargetFps = target;
             g.gpuDynResCeiling = 16;
-            g.gpuDynResFloor = g.dynResQuality
-                ? uint32_t(vk::dynscale::Controller::QualityFloor(16)) : 8;
+            g.gpuDynResFloor = uint32_t(vk::dynscale::Controller::FloorForTarget(
+                16, g.dynResQuality, int(target)));
             vk::upscale::SetSceneScale(1.0f);
         }
     }
@@ -453,7 +452,7 @@ bool vk::renderer::Initialise()
              g.timingOn ? "per-pass GPU timestamps"
                         : g.gpuDynResWanted && g.scale == 1 ? "unavailable" : "not taken",
              g.gpuDynResFloor, g.gpuDynResCeiling, g.gpuDynResTargetFps,
-             1000.0 / double(g.gpuDynResTargetFps) * 0.78,
+             vk::dynscale::Controller::BudgetMsForFps(int(g.gpuDynResTargetFps)),
              g.gpuDynResWanted && g.scale > 1 ? " (inert above internal scale 1)" : "",
              g.gpuDynResWanted && g.scale == 1 && !g.gpuDynRes
                  ? " (off for this run: no GPU timing, scale left fixed)" : "");

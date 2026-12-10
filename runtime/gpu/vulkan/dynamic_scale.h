@@ -38,6 +38,7 @@
 // The scale is counted in sixteenths of 1280x720, as the renderer rounds it:
 // 16 is 1280x720, 12 is 960x540, 8 is 640x360.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace vk::dynscale
@@ -104,6 +105,23 @@ namespace vk::dynscale
             return std::max(6, std::clamp(ceiling, 4, 16) - 3);
         }
 
+        // The passes' share of one frame at the rate the player picked
+        // in Performance (30/45/60): the rest of the period is CPU,
+        // submission and presentation, which the scale cannot shrink.
+        static constexpr double BudgetMsForFps(int fps)
+        {
+            return 1000.0 / double(std::clamp(fps, 15, 240)) * 0.78;
+        }
+
+        // The floor under a chosen target rate. Quality-first's raised
+        // floor is a 30 fps bargain; at 45 or 60 it would hold the
+        // picture above the scale that can lock the rate the player
+        // asked for, so the full range down to 6/16 is given back.
+        static constexpr int FloorForTarget(int ceiling, bool qualityFirst, int fps)
+        {
+            return qualityFirst && fps <= 30 ? QualityFloor(ceiling) : 6;
+        }
+
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,
         // `budgetMs` the passes' share of a frame (a frame period, less what is not
         // GPU pass time).
@@ -142,6 +160,17 @@ namespace vk::dynscale
             current_ = std::clamp(current_, floor_, ceiling_);
         }
         void SetBudget(double budgetMs) { budget_ = std::max(budgetMs, 1.0); }
+        // The player moved the FPS limit: the old target's cooldown,
+        // counters and learned floor say nothing about the new one, so
+        // steering restarts at once instead of after the old pause.
+        void Retarget(double budgetMs)
+        {
+            if (std::abs(budgetMs - budget_) < 0.01) return;
+            budget_ = std::max(budgetMs, 1.0);
+            over_ = 0; calmFrames_ = 0; cooldownFrames_ = 0; cooldown_ = 0;
+            calm_ = 0; learned_ = ceiling_;
+            ResetWindow();
+        }
         void SetCurrent(int current) { current_ = std::clamp(current, floor_, ceiling_); }
 
         // The two rules are separate choices: `heat` takes the picture down as the phone's thermal
@@ -346,7 +375,13 @@ namespace vk::dynscale
                 over_ = 0;
                 int target = current_;
                 while (target > floor_ && Cost(ema_, target, current_) > budget_ * 0.92) target--;
-                target = std::clamp(target, std::max(floor_, current_ - kDownStep), current_ - 1);
+                // Far over the budget -- a 45/60 target on a match that
+                // costs twice its period -- one sixteenth at a time
+                // never locks; go straight to the step that fits, as
+                // the window rule's sudden rule does. Near the budget
+                // the gentle single step stands.
+                const int most = ema_ > budget_ * 1.9 ? current_ - floor_ : kDownStep;
+                target = std::clamp(target, std::max(floor_, current_ - most), current_ - 1);
                 Move(target);
                 gpuDroveDown_ = true;
                 return true;
