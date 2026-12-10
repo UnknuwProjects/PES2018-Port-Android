@@ -287,7 +287,7 @@ object DeviceProfile {
             multisampling = true, fsr = false, fsrSharpness = 0.2f, fpsLimit = 60,
             frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false,
             prewarmAllShaders = true, gpuDynRes = false, dynResQuality = false,
-            adaptiveSharpen = false, textureBudgetMB = 1920)
+            adaptiveSharpen = false, textureBudgetMB = 1920, lockFps = true)
     }
 
     fun applyExtreme(prefs: Prefs, name: String) = write(prefs, extremePreset(name), name)
