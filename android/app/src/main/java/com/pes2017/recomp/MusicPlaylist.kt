@@ -6,7 +6,10 @@ import kotlin.random.Random
 /** Playlist order and equalizer curves, kept free of Android for host tests. */
 object MusicPlaylist {
     enum class Repeat { OFF, ALL, ONE }
-    enum class EqPreset { FLAT, BASS, TREBLE, VOCAL, CUSTOM }
+    enum class EqPreset {
+        FLAT, BASS, TREBLE, VOCAL, POP, ROCK, JAZZ, CLASSICAL,
+        DANCE, HIPHOP, ACOUSTIC, ELECTRONIC, RNB, METAL, PIANO, CUSTOM,
+    }
 
     val extensions = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
     val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
@@ -58,6 +61,17 @@ object MusicPlaylist {
         EqPreset.BASS -> listOf(700, 500, 200, 0, -100)
         EqPreset.TREBLE -> listOf(-100, 0, 200, 500, 700)
         EqPreset.VOCAL -> listOf(-200, 100, 500, 400, 100)
+        EqPreset.POP -> listOf(300, 200, -100, 300, 400)
+        EqPreset.ROCK -> listOf(500, 300, -100, 300, 600)
+        EqPreset.JAZZ -> listOf(400, 200, 100, 300, 400)
+        EqPreset.CLASSICAL -> listOf(400, 300, 0, 300, 500)
+        EqPreset.DANCE -> listOf(700, 400, 0, 300, 500)
+        EqPreset.HIPHOP -> listOf(800, 500, 0, 200, 300)
+        EqPreset.ACOUSTIC -> listOf(300, 400, 300, 300, 200)
+        EqPreset.ELECTRONIC -> listOf(700, 300, -200, 400, 700)
+        EqPreset.RNB -> listOf(600, 400, 100, 300, 400)
+        EqPreset.METAL -> listOf(600, 200, -300, 400, 700)
+        EqPreset.PIANO -> listOf(200, 300, 400, 300, 200)
         EqPreset.CUSTOM -> List(5) { custom.getOrElse(it) { 0 }.coerceIn(-1200, 1200) }
     }
 }

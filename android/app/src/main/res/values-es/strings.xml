@@ -61,6 +61,17 @@
     <string name="music_eq_bass">Graves</string>
     <string name="music_eq_treble">Agudos</string>
     <string name="music_eq_vocal">Voz</string>
+    <string name="music_eq_pop">Pop</string>
+    <string name="music_eq_rock">Rock</string>
+    <string name="music_eq_jazz">Jazz</string>
+    <string name="music_eq_classical">Clásica</string>
+    <string name="music_eq_dance">Baile</string>
+    <string name="music_eq_hiphop">Hip-hop</string>
+    <string name="music_eq_acoustic">Acústica</string>
+    <string name="music_eq_electronic">Electrónica</string>
+    <string name="music_eq_rnb">R&amp;B</string>
+    <string name="music_eq_metal">Metal</string>
+    <string name="music_eq_piano">Piano</string>
     <string name="music_eq_custom">Personal</string>
     <string name="music_eq_band">%1$s  %2$s dB</string>
     <string name="music_eq_hint">Mueve una banda para crear una curva personal. Se guarda.</string>

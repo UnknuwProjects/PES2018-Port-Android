@@ -42,5 +42,20 @@ class MusicPlaylistTest {
             MusicPlaylist.eqBands(MusicPlaylist.EqPreset.VOCAL, emptyList())[0])
         assertEquals(listOf(1200, -1200, 0, 0, 0),
             MusicPlaylist.eqBands(MusicPlaylist.EqPreset.CUSTOM, listOf(9999, -9999)))
+        // Every named preset is a full, in-range, distinct curve.
+        val named = MusicPlaylist.EqPreset.entries
+            .filter { it != MusicPlaylist.EqPreset.CUSTOM }
+        assertEquals(15, named.size)
+        val curves = named.map { MusicPlaylist.eqBands(it, emptyList()) }
+        curves.forEach { curve ->
+            assertEquals(5, curve.size)
+            assertTrue(curve.all { it in -1200..1200 })
+        }
+        assertEquals(curves.size, curves.toSet().size)
+        assertTrue(MusicPlaylist.eqBands(MusicPlaylist.EqPreset.HIPHOP, emptyList())[0] >
+            MusicPlaylist.eqBands(MusicPlaylist.EqPreset.POP, emptyList())[0])
+        assertTrue(MusicPlaylist.eqBands(MusicPlaylist.EqPreset.METAL, emptyList())[2] < 0)
+        assertTrue(MusicPlaylist.eqBands(MusicPlaylist.EqPreset.ACOUSTIC, emptyList())
+            .all { it > 0 })
     }
 }
