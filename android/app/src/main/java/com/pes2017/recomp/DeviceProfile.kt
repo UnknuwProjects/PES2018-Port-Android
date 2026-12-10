@@ -75,10 +75,14 @@ object DeviceProfile {
      * language, controls, ball size, HUD level and the display-shape
      * choices (screen-shape camera, fill screen) are not performance
      * or graphics quality, so no preset touches them. The unproven
-     * Testing switches (bindless, lean barriers, frame generation
-     * lite, undistorted HUD, guest CPU sampler) are set off by every
+     * Testing switches (lean barriers, frame generation lite,
+     * undistorted HUD, guest CPU sampler) are set off by every
      * preset: tapping a preset is asking for a known bundle, and an
-     * experiment is turned back on by hand afterwards.
+     * experiment is turned back on by hand afterwards. Bindless and
+     * upload trim are the exceptions, on in every preset but Maxed:
+     * both only remove per-draw allocation work, bindless falls back
+     * to pooled descriptor sets where the driver offers no indexing,
+     * and neither changes a pixel.
      */
     data class Preset(
         val sceneScalePercent: Int,
@@ -170,15 +174,15 @@ object DeviceProfile {
             Tier.HIGH -> bundle(85, crowd = CrowdMode.FULL, multisampling = true, fsr = false,
                 fsrSharpness = 0.2f, fpsLimit = 60, frameGeneration = false, lowMemory = false,
                 heatScale = true, loadScale = false, prewarmAllShaders = false,
-                gpuDynRes = true, dynResQuality = false, adaptiveSharpen = false, textureBudgetMB = 1024)
+                gpuDynRes = true, dynResQuality = false, adaptiveSharpen = false, textureBudgetMB = 1024, bindless = true, uploadTrim = true, lockFps = true)
             Tier.MEDIUM -> bundle(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true,
                 fsrSharpness = 0.2f, fpsLimit = 60, frameGeneration = false, lowMemory = false,
                 heatScale = true, loadScale = false, prewarmAllShaders = false,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 768)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 768, bindless = true, uploadTrim = true, lockFps = true)
             Tier.LOW -> bundle(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
                 fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
                 heatScale = true, loadScale = true, prewarmAllShaders = true,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512, bindless = true, uploadTrim = true, lockFps = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -190,7 +194,7 @@ object DeviceProfile {
         // Snapdragon — and every shader compiled at boot. Low already
         // carries all of that on every GPU, so Mali changes nothing there.
         return when (tier) {
-            Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
+            Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true, lockFps = true)
             Tier.HIGH -> base.copy(multisampling = false, sceneScalePercent = 70, loadScale = true, prewarmAllShaders = true)
             Tier.LOW -> base
         }
@@ -200,7 +204,7 @@ object DeviceProfile {
      * One preset, with the settings every preset shares stated once:
      * full-size surface, a texture budget sized to the tier, the performance
      * hint and 60 Hz screen on, affinity and display pacing on, the
-     * reduced-crowd master on, lock FPS off, and every unproven
+     * reduced-crowd master on, and every unproven
      * Testing experiment off. What differs per preset is a parameter,
      * so no preset can quietly leave a setting undecided.
      */
@@ -221,6 +225,9 @@ object DeviceProfile {
         dynResQuality: Boolean,
         adaptiveSharpen: Boolean,
         textureBudgetMB: Int,
+        bindless: Boolean = false,
+        uploadTrim: Boolean = false,
+        lockFps: Boolean = false,
     ) = Preset(
         sceneScalePercent = sceneScalePercent,
         renderScale = renderScale,
@@ -231,7 +238,7 @@ object DeviceProfile {
         fsrSharpness = fsrSharpness,
         fpsLimit = fpsLimit,
         frameGeneration = frameGeneration,
-        lockFps = false,
+        lockFps = lockFps,
         lowMemory = lowMemory,
         heatScale = heatScale,
         loadScale = loadScale,
@@ -243,7 +250,7 @@ object DeviceProfile {
         gpuDynRes = gpuDynRes,
         cpuAffinity = true,
         displayPacing = true,
-        bindless = false,
+        bindless = bindless,
         hudFit = false,
         guestCpu = false,
         leanBarriers = false,
@@ -253,7 +260,7 @@ object DeviceProfile {
         deepQueue = false,
         ambientCull = false,
         constTrim = false,
-        uploadTrim = false,
+        uploadTrim = uploadTrim,
     )
 
     fun apply(prefs: Prefs, tier: Tier, mali: Boolean = false) {
@@ -275,7 +282,7 @@ object DeviceProfile {
         PRESET_POTATO -> bundle(50, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
             fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
             heatScale = true, loadScale = true, prewarmAllShaders = true,
-            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384)
+            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384, bindless = true, uploadTrim = true, lockFps = true)
         else -> bundle(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL,
             multisampling = true, fsr = false, fsrSharpness = 0.2f, fpsLimit = 60,
             frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false,

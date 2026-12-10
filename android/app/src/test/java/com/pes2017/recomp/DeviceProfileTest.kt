@@ -183,9 +183,14 @@ class DeviceProfileTest {
             assertTrue(p.testingCrowdReduced)
             assertTrue(p.cpuAffinity)
             assertTrue(p.displayPacing)
-            assertFalse(p.lockFps)
+            // Every preset but Maxed locks its own limit (30 on the
+            // weakest and Mali Medium, 60 above) and takes the two
+            // allocation-only switches; Maxed adapts nothing.
+            val maxed = p === all.last()
+            assertEquals(!maxed, p.lockFps)
+            assertEquals(!maxed, p.bindless)
+            assertEquals(!maxed, p.uploadTrim)
             // Unproven experiments are off in every preset.
-            assertFalse(p.bindless)
             assertFalse(p.hudFit)
             assertFalse(p.guestCpu)
             assertFalse(p.leanBarriers)
@@ -193,7 +198,6 @@ class DeviceProfileTest {
             assertFalse(p.deepQueue)
             assertFalse(p.ambientCull)
             assertFalse(p.constTrim)
-            assertFalse(p.uploadTrim)
         }
     }
 

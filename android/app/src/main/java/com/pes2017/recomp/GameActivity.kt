@@ -805,6 +805,13 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption(
             "PES17_TESTING_UPLOAD_TRIM", if (prefs.testingUploadTrim) "1" else "0",
         )
+        // Anisotropic filtering follows the scene scale: at a 50-60% scene the
+        // pitch is already softened by the scale, and 4x fetches there are
+        // GPU time the weakest phones need elsewhere; 2x keeps the far
+        // pitch readable with FSR sharpening over it.
+        NativeBridge.nativeSetOption(
+            "PES17_MAX_ANISO", if (prefs.sceneScalePercent <= 60) "2" else "4",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         pushColorGrade()

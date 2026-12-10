@@ -78,6 +78,13 @@ namespace vk::dynscale
         static constexpr int kBadLimit = 90;         // nonsense timings in a row before it gives up
         // Quality-first (above): longer to step down, sooner back up.
         static constexpr int kQualityOverFrames = 75;
+        // Lock FPS is a promise about a rate, so it answers sooner:
+        // a shorter overrun, a faster average and a shorter pause
+        // after each step than the gentle rule, or a 45 target is
+        // reached a minute into the match instead of at kickoff.
+        static constexpr int kLockOverFrames = 20;
+        static constexpr int kLockCooldown = 60;
+        static constexpr double kLockEmaAlpha = 0.15;
         static constexpr int kQualityUpFrames = 120;
         static constexpr int kQualityProbeFrames = 450;
 
@@ -350,7 +357,7 @@ namespace vk::dynscale
                 return changed;
             }
             bad_ = 0;
-            ema_ = ema_ < 0.0 ? ms : ema_ + kEmaAlpha * (ms - ema_);
+            ema_ = ema_ < 0.0 ? ms : ema_ + (lock_ ? kLockEmaAlpha : kEmaAlpha) * (ms - ema_);
 
             // What this scale has taught the session: a scale the GPU rule stepped
             // down to and then fitted at for a while is the learned floor, and a
@@ -377,7 +384,7 @@ namespace vk::dynscale
                 // average's tail stays over the budget for a while on frames
                 // that already fit, and that tail is not an overrun.
                 if (ms <= budget_) { over_ = 0; return changed; }
-                if (++over_ < (qualityFirst_ ? kQualityOverFrames : kOverFrames) || current_ <= floor_) return changed;
+                if (++over_ < (lock_ ? kLockOverFrames : qualityFirst_ ? kQualityOverFrames : kOverFrames) || current_ <= floor_) return changed;
                 over_ = 0;
                 int target = current_;
                 while (target > floor_ && Cost(ema_, target, current_) > budget_ * 0.92) target--;
@@ -426,7 +433,7 @@ namespace vk::dynscale
         {
             current_ = std::clamp(to, floor_, ceiling_);
             cooldown_ = kCooldownWindows;
-            cooldownFrames_ = kDownCooldown;
+            cooldownFrames_ = lock_ ? kLockCooldown : kDownCooldown;
             calm_ = 0;
             over_ = 0; calmFrames_ = 0; fitFrames_ = 0;
             ResetWindow();

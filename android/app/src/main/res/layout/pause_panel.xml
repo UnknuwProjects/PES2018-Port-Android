@@ -748,7 +748,7 @@
                             android:id="@+id/panel_fps"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:max="6" />
+                            android:max="30" />
                     </LinearLayout>
 
                     <androidx.appcompat.widget.SwitchCompat

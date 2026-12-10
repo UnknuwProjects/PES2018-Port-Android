@@ -424,7 +424,7 @@ namespace
             frames++;
         }
         Check(c.Current() == 8, "target: 45 fps reaches the fitting scale");
-        Check(frames <= Controller::kQualityOverFrames + 5,
+        Check(frames <= Controller::kLockOverFrames + 5,
               "target: and reaches it in one decision, not a walk");
     }
 

@@ -396,7 +396,7 @@ class PausePanel(
             replayLabel.text = replayLabelText(); refreshFooter()
         }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
-        bindBar(fpsBar) { values.fps = 30 + it * 5; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
+        bindBar(fpsBar) { values.fps = 30 + it; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
         bindBar(textureBar) {
             values.textureBudgetMB = if (it == 0) 0 else it * 128
             textureLabel.text = textureText(it); touched()
@@ -658,7 +658,7 @@ class PausePanel(
         replayLabel.text = replayLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
         sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness)
-        fpsBar.progress = (values.fps - 30) / 5
+        fpsBar.progress = (values.fps - 30).coerceIn(0, 30)
         fpsLabel.text = activity.getString(R.string.qg_fps, values.fps)
         textureBar.progress = if (values.textureBudgetMB <= 0) 0 else (values.textureBudgetMB / 128).coerceIn(1, 15)
         textureLabel.text = textureText(textureBar.progress)

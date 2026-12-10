@@ -428,7 +428,7 @@ class Prefs(context: Context) {
 
     /**
      * Frames a second the match is limited to (PES17_FPS_LIMIT), for heat and battery: 30 to 60
-     * in steps of 5, where 60 is the console's own pacing and no limit. Before this was a
+     * in steps of 1, where 60 is the console's own pacing and no limit. Before this was a
      * setting of its own, the old 30 FPS switch (cap30) stood for 30.
      */
     var fpsLimit: Int
