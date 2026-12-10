@@ -103,6 +103,9 @@ namespace vk::renderer::detail
         // or the pooled sets'. Fixed for a run, but in the key so a pipeline
         // is never handed to a draw of the other form.
         uint32_t bindless = vk::pipeline::FullBindless() ? 1 : 0;
+        // Primitive restart (primitive_restart.h), in the key in every
+        // mode: it is pipeline state no dynamic state here can set.
+        uint32_t primitiveRestart = 0;
         uint32_t reserved = 0;     // the key is hashed by its bytes: no padding
         auto operator<=>(const PipelineKey&) const = default;
     };
@@ -985,8 +988,11 @@ namespace vk::renderer::detail
                                    const shader::Translation& pixelProgram,
                                    uint32_t lowestVertex, uint32_t highestVertex,
                                    uint32_t rectangles, float modelScale = 1.0f);
+    // `resetIndex`/`restart` are the guest's primitive-restart state
+    // (primitive_restart.h); `restarts` counts the cuts rewritten.
     uint32_t WriteIndices(uint32_t address, uint32_t count, bool wide,
-                          uint32_t& lowest, uint32_t& highest);
+                          uint32_t& lowest, uint32_t& highest,
+                          uint32_t resetIndex, bool restart, uint32_t& restarts);
 
     // ---- renderer_pipelines.cpp ----
     const Shader* ShaderFor(shader::Type type, uint64_t hash, const uint32_t* code, size_t words);

@@ -205,6 +205,16 @@ add_executable(ambient-cull-test
 target_include_directories(ambient-cull-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME ambient-cull COMMAND ambient-cull-test)
 
+# ---- primitive restart -------------------------------------------------------
+# The guest's strip cut (runtime/gpu/vulkan/primitive_restart.h): the
+# enable bit and topologies, the reset value rewritten to Vulkan's,
+# and a strip assembly simulation of the black stretched triangles a
+# restart fetched as a vertex draws. Header-only arithmetic.
+add_executable(primitive-restart-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/primitive_restart_test.cpp")
+target_include_directories(primitive-restart-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME primitive-restart COMMAND primitive-restart-test)
+
 # ---- the disc table ----------------------------------------------------------
 # The root of the disc as one table from an image or an extracted folder
 # (runtime/kernel/disc_table.cpp), and the installer's source over it

@@ -41,6 +41,10 @@ namespace gpu
         PA_SC_WINDOW_SCISSOR_TL = 0x2081,
         PA_SC_WINDOW_SCISSOR_BR = 0x2082,
         RB_COLOR_MASK           = 0x2104,
+        VGT_INDX_OFFSET         = 0x2102,   // added to every vertex index
+        // The index that cuts a strip when PA_SU_SC_MODE_CNTL bit 21
+        // (MULTI_PRIM_IB_ENA) is set; 24 bits, not necessarily all-ones.
+        VGT_MULTI_PRIM_IB_RESET_INDX = 0x2103,
         PA_CL_VPORT_XSCALE      = 0x210F,   // then YSCALE, ZSCALE and the offsets
         SQ_PROGRAM_CNTL         = 0x2180,
         // The display's colour lookup table, applied by the scanout hardware.
@@ -294,6 +298,8 @@ namespace gpu
         // Points and lines take the front registers, but under this bit.
         bool     PolyOffsetPara() const  { return ((value >> 13) & 1) != 0; }
         bool     MsaaEnable() const  { return ((value >> 15) & 1) != 0; }
+        // MULTI_PRIM_IB_ENA: VGT_MULTI_PRIM_IB_RESET_INDX cuts strips.
+        bool     PrimitiveRestart() const { return ((value >> 21) & 1) != 0; }
     };
 
     // Which viewport scale and offset terms the hardware applies. A title that

@@ -1,6 +1,7 @@
 // Translated shaders, the pipelines built from them, and the shader cache that
 // rebuilds a previous run's pipelines before the title asks for them.
 #include "renderer_state.h"
+#include "primitive_restart.h"
 #include "../internal.h"
 #include "../../diagnostics.h"
 #include "../../log.h"
@@ -307,6 +308,14 @@ namespace vk::renderer::detail
         // Xenos has no fixed-function vertex input at all: the shader fetches its
         // own attributes out of set 2.
         assembly.topology = VkPrimitiveTopology(key.topology);
+        // The guest's strip cut (primitive_restart.h). Without it the
+        // restart index is fetched as a vertex past the copied window
+        // and the strip joins to a garbage point -- long black
+        // triangles across the match. Vulkan forbids the enable on
+        // list topologies, so it is gated here as well as in the key.
+        assembly.primitiveRestartEnable =
+            (key.primitiveRestart && restart::TopologyCanRestart(key.topology))
+                ? VK_TRUE : VK_FALSE;
         static constexpr VkViewport kDummyViewport{ 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
         static constexpr VkRect2D kDummyScissor{ {0, 0}, {1, 1} };
         viewport.viewportCount = 1;
@@ -976,6 +985,8 @@ namespace vk::renderer::detail
                 key.blendControl = item.recorded.blendControl;
                 key.colourMask = item.recorded.colourMask;
                 key.samples = item.recorded.samples;
+                key.primitiveRestart = restart::EnabledForTopology(
+                    item.recorded.modeCntl, key.topology) ? 1 : 0;
                 if (vk::pipeline::StaticStates())
                 {
                     key.depthControl = item.recorded.depthControl;
@@ -1118,6 +1129,8 @@ namespace vk::renderer::detail
         key.blendControl = rec.blendControl;
         key.colourMask = rec.colourMask;
         key.samples = rec.samples;
+        key.primitiveRestart =
+            restart::EnabledForTopology(rec.modeCntl, key.topology) ? 1 : 0;
         if (vk::pipeline::StaticStates())
         {
             key.depthControl = rec.depthControl;
@@ -1716,6 +1729,8 @@ namespace vk::renderer::detail
             key.blendControl = want.blendControl;
             key.colourMask = want.colourMask;
             key.samples = want.samples;
+            key.primitiveRestart = restart::EnabledForTopology(
+                want.modeCntl, key.topology) ? 1 : 0;
             if (vk::pipeline::StaticStates())
             {
                 key.depthControl = want.depthControl;

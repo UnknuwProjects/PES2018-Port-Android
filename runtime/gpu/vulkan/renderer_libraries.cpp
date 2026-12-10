@@ -116,18 +116,22 @@ namespace
                            &state.rendering);
     }
 
-    VkPipeline InputLibrary(uint32_t topology)
+    VkPipeline InputLibrary(uint32_t topology, uint32_t primitiveRestart)
     {
-        auto found = g.inputLibraries.find(topology);
+        // Restart is input-assembly state (primitive_restart.h), so it
+        // is part of this library's identity beside the topology.
+        const uint32_t cacheKey = topology | (primitiveRestart << 8);
+        auto found = g.inputLibraries.find(cacheKey);
         if (found != g.inputLibraries.end()) return found->second;
         PipelineKey key;
         key.topology = topology;
+        key.primitiveRestart = primitiveRestart;
         const PipelineState state(key);
         VkGraphicsPipelineCreateInfo info{};
         info.pVertexInputState = &state.input;
         info.pInputAssemblyState = &state.assembly;
         info.pDynamicState = &state.dynamic;
-        return g.inputLibraries[topology] =
+        return g.inputLibraries[cacheKey] =
                    MakeLibrary(VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT,
                                nullptr, info);
     }
@@ -369,7 +373,7 @@ namespace vk::renderer::detail
                             VkResult* result)
     {
         if (result) *result = VK_SUCCESS;
-        const VkPipeline input = InputLibrary(key.topology);
+        const VkPipeline input = InputLibrary(key.topology, key.primitiveRestart);
         const VkPipeline output = OutputLibrary(key);
         if (!input || !output) return VK_NULL_HANDLE;
         const VkPipeline libraries[4] = { input, vertex.library, pixel.library, output };
