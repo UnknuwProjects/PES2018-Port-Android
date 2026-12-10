@@ -583,7 +583,7 @@ class PatchesActivity : LocalizedActivity() {
             val categorySwitch = SwitchCompat(this).apply {
                 text = getString(
                     R.string.patch_import_category_toggle,
-                    PatchCategoryText.label(this, category),
+                    PatchCategoryText.label(this@PatchesActivity, category),
                     group.size,
                     PatchFormat.formatBytes(group.sumOf { it.size }),
                 )
@@ -602,7 +602,7 @@ class PatchesActivity : LocalizedActivity() {
                         R.string.patch_import_component_toggle,
                         item.name,
                         PatchFormat.formatBytes(item.size),
-                    ) + PatchCategoryText.composition(this, item.category, item.verdict)
+                    ) + PatchCategoryText.composition(this@PatchesActivity, item.category, item.verdict)
                     isChecked = item.enabled
                     minHeight = (48 * resources.displayMetrics.density).toInt()
                     setPadding((28 * resources.displayMetrics.density).toInt(), 0, 0, 0)

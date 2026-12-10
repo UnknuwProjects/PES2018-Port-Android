@@ -806,7 +806,7 @@ class PatchImportActivity : LocalizedActivity() {
             val categorySwitch = SwitchCompat(this).apply {
                 text = getString(
                     R.string.patch_import_category_toggle,
-                    PatchCategoryText.label(this, category),
+                    PatchCategoryText.label(this@PatchImportActivity, category),
                     items.size,
                     gigabytes(items.sumOf { it.size }),
                 )
