@@ -1035,19 +1035,6 @@
                         android:layout_height="wrap_content"
                         android:text="@string/settings_install_hint" />
 
-                    <Button
-                        android:id="@+id/extract_iso"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="@string/extract_iso" />
-
-                    <TextView
-                        android:id="@+id/extract_iso_hint"
-                        style="@style/SettingHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/extract_iso_hint" />
 
                     <Button
                         android:id="@+id/change_folder"

@@ -10,7 +10,10 @@ import android.os.StatFs
 import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +53,12 @@ class InstallActivity : LocalizedActivity() {
     private lateinit var pick: Button
     private lateinit var pickFolder: Button
     private lateinit var cancel: Button
+    private lateinit var destinationLabel: TextView
+    private lateinit var destinationGroup: RadioGroup
+    private lateinit var destinationBeside: RadioButton
+    private lateinit var destinationApp: RadioButton
+    private lateinit var destinationHint: TextView
+    private lateinit var deleteIso: CheckBox
 
     private val handler = Handler(Looper.getMainLooper())
     private var source: String = ""
@@ -123,6 +132,13 @@ class InstallActivity : LocalizedActivity() {
         pick = findViewById(R.id.pick)
         pickFolder = findViewById(R.id.pick_folder)
         cancel = findViewById(R.id.cancel)
+        destinationLabel = findViewById(R.id.destination_label)
+        destinationGroup = findViewById(R.id.destination_group)
+        destinationBeside = findViewById(R.id.destination_beside)
+        destinationApp = findViewById(R.id.destination_app)
+        destinationHint = findViewById(R.id.destination_hint)
+        deleteIso = findViewById(R.id.delete_iso)
+        destinationGroup.setOnCheckedChangeListener { _, _ -> refreshDestinationHint() }
 
         sourceText.text = getString(R.string.no_source)
 
@@ -179,13 +195,53 @@ class InstallActivity : LocalizedActivity() {
         const val EXTRA_INITIAL_PATH = "initial_path"
         const val EXTRA_AUTO_START = "auto_start"
         const val EXTRA_REQUIRED = "required"
-        const val EXTRA_EXTRACT_ISO = "extract_iso"
     }
 
     private fun useSource(path: String) {
         source = path
         sourceText.text = getString(R.string.chosen, path)
         begin.isEnabled = NativeBridge.isLoaded()
+        refreshDestination(resetChoice = true)
+    }
+
+    /** Beside the ISO is offered only for a real image the app can write next to. */
+    private fun besideTarget(): File? {
+        val file = File(source)
+        if (!IsoExtract.isIso(file) || inImport(file)) return null
+        val parent = file.absoluteFile.parentFile ?: return null
+        return if (parent.isDirectory && parent.canWrite()) IsoExtract.targetFor(file) else null
+    }
+
+    private fun appTarget(): File =
+        File(getExternalFilesDir(null) ?: filesDir, "game")
+
+    private fun selectedTarget(): File =
+        if (destinationBeside.isChecked) besideTarget() ?: appTarget() else appTarget()
+
+    private fun refreshDestination(resetChoice: Boolean = false) {
+        val beside = besideTarget()
+        destinationLabel.visibility = View.VISIBLE
+        destinationGroup.visibility = View.VISIBLE
+        destinationHint.visibility = View.VISIBLE
+        destinationBeside.isEnabled = beside != null
+        // Beside the ISO is the recommended default: saves, DLC, patches
+        // and logs already live in that folder and stay where they are.
+        if (beside == null) destinationApp.isChecked = true
+        else if (resetChoice) destinationBeside.isChecked = true
+        val iso = IsoExtract.isIso(File(source)) && !inImport(File(source))
+        deleteIso.visibility = if (iso) View.VISIBLE else View.GONE
+        if (!iso) deleteIso.isChecked = false
+        refreshDestinationHint()
+    }
+
+    private fun refreshDestinationHint() {
+        if (!::destinationHint.isInitialized || source.isEmpty()) return
+        val beside = besideTarget()
+        destinationHint.text = if (destinationBeside.isChecked && beside != null) {
+            getString(R.string.install_destination_beside_hint, beside.absolutePath)
+        } else {
+            getString(R.string.install_destination_app_hint, appTarget().absolutePath)
+        }
     }
 
     private fun importDir(): File = File(getExternalFilesDir(null) ?: filesDir, "import")
@@ -194,41 +250,7 @@ class InstallActivity : LocalizedActivity() {
         file.canonicalPath.startsWith(importDir().canonicalPath + File.separator)
     } catch (_: Throwable) { false }
 
-    private fun gameDirectory(): File {
-        // A disc image extracts beside itself: the folder above the extract
-        // is the folder above the image, so saves, DLC, patches and logs
-        // that already live there stay exactly where they are. An image
-        // copied into import/ is the exception -- that folder is cleaned
-        // up after an install, so nothing may land inside it.
-        val sourceFile = File(source)
-        val image = when {
-            IsoExtract.isIso(sourceFile) -> sourceFile
-            prefs.gameDirectory.isNotEmpty() && IsoExtract.isIso(File(prefs.gameDirectory)) ->
-                File(prefs.gameDirectory)
-            else -> null
-        }
-        if (image != null && !inImport(image)) {
-            val parent = image.absoluteFile.parentFile
-            if (parent != null && parent.isDirectory && parent.canWrite()) {
-                return IsoExtract.targetFor(image)
-            }
-        }
-        // Where the player already keeps the game, when there is one and it
-        // can be written: the install then lands there -- beside the saves
-        // and logs that gather around it -- instead of a second copy under
-        // the app's folder.
-        val chosen = prefs.gameDirectory
-        if (chosen.isNotEmpty()) {
-            val dir = File(chosen)
-            val ready = dir.isDirectory || try { dir.mkdirs() } catch (_: Throwable) { false }
-            if (ready && dir.canWrite()) return dir
-        }
-        // The app's own external folder: no permission needed to write it,
-        // it survives an update, and it goes when the app is uninstalled --
-        // which is what a player expects of seven gigabytes.
-        val base = getExternalFilesDir(null) ?: filesDir
-        return File(base, "game")
-    }
+    private fun gameDirectory(): File = appTarget()
 
     // ---- bringing a document in ------------------------------------------------
 
@@ -483,46 +505,11 @@ class InstallActivity : LocalizedActivity() {
     private fun start() {
         if (!NativeBridge.isLoaded() || running) return
         val sourceFile = File(source)
-        if (IsoExtract.isIso(sourceFile) && !inImport(sourceFile)) {
-            confirmExtract(sourceFile)
-            return
-        }
-        deleteIsoAfter = false
-        checkSpaceAndStart(gameDirectory())
-    }
-
-    /**
-     * Extracting is the player's call, and so is the image's fate: the
-     * dialog says plainly that deleting frees the space, that it happens
-     * only after the extract is verified, and that any failure keeps the
-     * image. Keeping it is offered just as plainly.
-     */
-    private fun confirmExtract(iso: File) {
-        val target = gameDirectory()
-        val parent = target.absoluteFile.parentFile
-        val free = try {
-            StatFs((parent ?: target).absolutePath).availableBytes
-        } catch (_: Throwable) { 0L }
-        val fmt = { bytes: Long -> android.text.format.Formatter.formatFileSize(this, bytes) }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.extract_iso)
-            .setMessage(
-                getString(
-                    R.string.extract_iso_explained,
-                    iso.name, fmt(iso.length()), target.absolutePath,
-                    fmt(free), fmt(IsoExtract.spaceBack(iso.length())),
-                )
-            )
-            .setNegativeButton(R.string.cancel, null)
-            .setNeutralButton(R.string.extract_keep_iso) { _, _ ->
-                deleteIsoAfter = false
-                checkSpaceAndStart(target)
-            }
-            .setPositiveButton(R.string.extract_delete_iso) { _, _ ->
-                deleteIsoAfter = true
-                checkSpaceAndStart(target)
-            }
-            .show()
+        // The image goes only on the player's tick, and only after the
+        // installed game is verified; any failure keeps it.
+        deleteIsoAfter = deleteIso.isChecked &&
+            IsoExtract.isIso(sourceFile) && !inImport(sourceFile)
+        checkSpaceAndStart(selectedTarget())
     }
 
     private fun checkSpaceAndStart(target: File) {
@@ -571,6 +558,10 @@ class InstallActivity : LocalizedActivity() {
         // Out of the way while it works, so the progress and cancel fit without scrolling.
         val choosing = if (busy) View.GONE else View.VISIBLE
         for (button in listOf(pick, pickFolder, choose, begin)) button.visibility = choosing
+        for (view in listOf(destinationLabel, destinationGroup, destinationHint, deleteIso)) {
+            if (busy) view.visibility = View.GONE
+        }
+        if (!busy && source.isNotEmpty()) refreshDestination()
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         cancel.visibility = if (busy) View.VISIBLE else View.GONE
         cancel.isEnabled = busy
@@ -622,7 +613,7 @@ class InstallActivity : LocalizedActivity() {
                 if (!verified) {
                     progressText.text = getString(R.string.extract_verify_failed)
                     AlertDialog.Builder(this@InstallActivity)
-                        .setTitle(R.string.extract_iso)
+                        .setTitle(R.string.install_game)
                         .setMessage(R.string.extract_verify_failed)
                         .setPositiveButton(R.string.close, null)
                         .show()

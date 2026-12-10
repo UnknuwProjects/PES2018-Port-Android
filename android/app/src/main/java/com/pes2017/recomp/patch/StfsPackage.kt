@@ -142,6 +142,59 @@ class StfsPackage private constructor(
         return out
     }
 
+    /**
+     * Reads [length] bytes of [entry] starting at [offset], following
+     * its block chain however fragmented it is. This is how a contents
+     * list written at the end of a chained component is reached: the
+     * chain, not physical adjacency, says where its blocks sit.
+     */
+    fun readRange(
+        entry: StfsEntry,
+        offset: Long,
+        length: Int,
+        verify: Boolean = true,
+    ): ByteArray {
+        if (closed) throw StfsException("package is closed", StfsErrorKind.MALFORMED)
+        if (entry.directory) {
+            throw StfsException("${entry.name} is a directory", StfsErrorKind.MALFORMED)
+        }
+        if (offset < 0 || length < 0 || offset + length > entry.size) {
+            throw StfsException(
+                "${entry.name}: range $offset+$length past ${entry.size} bytes",
+                StfsErrorKind.TRUNCATED,
+            )
+        }
+        val out = ByteArray(length)
+        if (length == 0) return out
+        var block = entry.start
+        var index = 0
+        val firstBlock = (offset / STFS_BLOCK_SIZE).toInt()
+        while (index < firstBlock) {
+            block = if (entry.consecutive) block + 1 else nextBlock(entry, block)
+            index++
+        }
+        var written = 0
+        var within = (offset % STFS_BLOCK_SIZE).toInt()
+        while (written < length) {
+            if (index >= entry.blocks) {
+                throw StfsException(
+                    "${entry.name}: block chain ended early in range read",
+                    StfsErrorKind.TRUNCATED,
+                )
+            }
+            val data = readBlock(block, verify)
+            val take = minOf(STFS_BLOCK_SIZE - within, length - written)
+            data.copyInto(out, written, within, within + take)
+            written += take
+            within = 0
+            index++
+            if (written < length) {
+                block = if (entry.consecutive) block + 1 else nextBlock(entry, block)
+            }
+        }
+        return out
+    }
+
     private fun readBlock(block: Int, verify: Boolean): ByteArray {
         if (block < 0 || block > STFS_MAX_BLOCK) {
             throw StfsException(

@@ -12,7 +12,7 @@
     <string name="settings_row_title">%1$s — %2$s</string>
 
     <string name="settings_change_folder">Ganti folder game</string>
-    <string name="settings_install_hint">Menyalin file game dari file ISO milikmu atau folder hasil ekstrak ke dalam aplikasi. Dibutuhkan sekitar 7 GB ruang tersedia.</string>
+    <string name="settings_install_hint">Menginstal atau mengekstrak file ISO atau folder hasil ekstrak milikmu di satu tempat: di samping ISO (disarankan) atau di penyimpanan aplikasi, dan apakah ISO dihapus sesudahnya. Dibutuhkan sekitar 7 GB ruang tersedia.</string>
 
     <string name="patch_summary_none">Tidak ada — instal dari PATCH</string>
     <string name="patch_summary_hand">Ditemukan di folder game</string>

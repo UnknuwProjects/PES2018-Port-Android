@@ -41,6 +41,49 @@
             android:textColor="@color/pes_text"
             android:textSize="13sp" />
 
+        <TextView
+            android:id="@+id/destination_label"
+            style="@style/SettingHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/install_destination"
+            android:visibility="gone" />
+
+        <RadioGroup
+            android:id="@+id/destination_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone">
+
+            <RadioButton
+                android:id="@+id/destination_beside"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/install_beside_iso" />
+
+            <RadioButton
+                android:id="@+id/destination_app"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/install_app_storage" />
+        </RadioGroup>
+
+        <TextView
+            android:id="@+id/destination_hint"
+            style="@style/SettingHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <CheckBox
+            android:id="@+id/delete_iso"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/install_delete_iso"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/pick"
             android:layout_width="match_parent"

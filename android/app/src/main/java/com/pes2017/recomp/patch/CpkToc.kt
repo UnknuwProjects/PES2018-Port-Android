@@ -74,21 +74,14 @@ object CpkToc {
             parseTocPacket(head.copyOfRange(tocOffset.toInt(), (tocOffset + tocSize).toInt()))
                 ?.let { return it }
         }
-        // Some builders zero TocOffset or point it at the content; the
-        // TOC packet then sits right after the header packet. Find it
-        // by its magic instead of trusting the offset blindly.
-        val packet = findTocPacket(head)
-        if (packet != null && tocSize in 1..MAX_TOC_BYTES) {
-            val end = minOf(head.size.toLong(), packet + tocSize + PACKET_HEADER)
-            if (end - packet >= 0x20) {
-                parseTocPacket(head.copyOfRange(packet.toInt(), end.toInt()))
-                    ?.let { return it }
-            }
-        }
+        // Some builders zero TocOffset, point it at the content, or
+        // write the packet at an unaligned offset. Find the packet by
+        // its magic instead of trusting the offset blindly.
+        searchPacket(head, "TOC ")?.let { return it }
         // The TOC is written after the content, but the extended table
         // is not always with it: when ETOC sits in the sampled head its
         // directory rows name the same inner paths, one row per file.
-        return etocSample(head, info)
+        return etocSample(head, info) ?: searchPacket(head, "ETOC")
     }
 
     /** Directory rows of an ETOC packet inside [head], if it is there. */
@@ -109,32 +102,53 @@ object CpkToc {
     fun parseEtoc(packet: ByteArray): List<CpkInnerFile>? {
         if (packet.size < 0x20) return null
         if (String(packet, 0, 4, Charsets.ISO_8859_1) != "ETOC") return null
-        var rows: List<Map<String, Any>>? = null
-        for (base in UTF_BASES) {
-            rows = utfRows(packet, base)
-            if (rows != null) break
-        }
-        if (rows == null) return null
+        val rows = packetRows(packet) ?: return null
         // ETOC carries no file sizes, so each row votes by count: a
         // directory repeated per file weighs as its file count.
         val files = rows.mapNotNull { row ->
-            val dir = (row["LocalDir"] as? String)?.trim('/') ?: return@mapNotNull null
+            val dir = (text(row, "LocalDir") ?: text(row, "DirName"))
+                ?.trim('/') ?: return@mapNotNull null
             if (dir.isEmpty()) null else CpkInnerFile("$dir/", 1L)
         }
         return files.ifEmpty { null }
     }
 
-    /** Offset of a `TOC ` packet in the sampled head, if one is there. */
-    private fun findTocPacket(head: ByteArray): Long? {
-        var at = 0x200
-        while (at + 4 <= head.size && at <= 0x10000) {
-            if (String(head, at, 4, Charsets.ISO_8859_1) == "TOC ") return at.toLong()
-            at += 0x200
+    /**
+     * Finds a `TOC `/`ETOC` packet anywhere in [bytes] and parses the
+     * first candidate whose rows look like inner files. Builders place
+     * these packets at unaligned offsets, after the content, and with
+     * header fields that do not point at them; the magic plus a table
+     * that parses is stronger evidence than the offset. A candidate
+     * whose rows carry control characters or no file name is payload
+     * that happens to contain the magic, and is passed over.
+     */
+    fun searchPacket(bytes: ByteArray, magic: String): List<CpkInnerFile>? {
+        if (bytes.size < 0x20) return null
+        val needle = magic.toByteArray(Charsets.ISO_8859_1)
+        var at = 0
+        while (at + 4 <= bytes.size) {
+            if (bytes[at] == needle[0] && bytes[at + 1] == needle[1] &&
+                bytes[at + 2] == needle[2] && bytes[at + 3] == needle[3]
+            ) {
+                val end = minOf(bytes.size.toLong(), at + MAX_TOC_BYTES + 0x20)
+                val packet = bytes.copyOfRange(at, end.toInt())
+                val files = if (magic == "ETOC") {
+                    parseEtoc(packet)
+                } else {
+                    parseTocPacket(packet)
+                }
+                if (files != null && files.all { file ->
+                        file.path.isNotEmpty() &&
+                            file.path.none { it.code < 0x20 }
+                    }
+                ) {
+                    return files
+                }
+            }
+            at++
         }
         return null
     }
-
-    private const val PACKET_HEADER = 0x10L
 
     /**
      * The inner files of an installed CPK, by seeking straight to its TOC.
@@ -158,7 +172,7 @@ object CpkToc {
                     ?.let { parseTocPacket(it) }?.let { return it }
                 seekPacket(info.etocOffset, info.etocSize)
                     ?.let { parseEtoc(it) }?.let { return it }
-                null
+                searchPacket(head, "TOC ") ?: searchPacket(head, "ETOC")
             }
         } catch (_: Exception) {
             null
@@ -185,16 +199,16 @@ object CpkToc {
         // placements and take the first that names a TOC.
         for (base in UTF_BASES) {
             val row = utfRows(head, base)?.firstOrNull() ?: continue
-            val tocOffset = row["TocOffset"] as? Long ?: continue
-            val tocSize = row["TocSize"] as? Long ?: continue
+            val tocOffset = number(row, "TocOffset") ?: continue
+            val tocSize = number(row, "TocSize") ?: continue
             if (tocOffset < 0 || tocSize <= 0) continue
             return CpkHeaderInfo(
                 tocOffset = tocOffset,
                 tocSize = tocSize,
-                etocOffset = row["EtocOffset"] as? Long ?: 0L,
-                etocSize = row["EtocSize"] as? Long ?: 0L,
-                files = row["Files"] as? Long ?: 0L,
-                contentOffset = row["ContentOffset"] as? Long ?: 0L,
+                etocOffset = number(row, "EtocOffset") ?: 0L,
+                etocSize = number(row, "EtocSize") ?: 0L,
+                files = number(row, "Files") ?: 0L,
+                contentOffset = number(row, "ContentOffset") ?: 0L,
             )
         }
         return null
@@ -208,19 +222,16 @@ object CpkToc {
     fun parseTocPacket(packet: ByteArray): List<CpkInnerFile>? {
         if (packet.size < 0x20) return null
         if (String(packet, 0, 4, Charsets.ISO_8859_1) != "TOC ") return null
-        var rows: List<Map<String, Any>>? = null
-        for (base in UTF_BASES) {
-            rows = utfRows(packet, base)
-            if (rows != null) break
-        }
-        if (rows == null) return null
+        val rows = packetRows(packet) ?: return null
         val files = ArrayList<CpkInnerFile>(rows.size)
         for (row in rows) {
-            val name = row["FileName"] as? String ?: continue
+            val name = text(row, "FileName") ?: text(row, "Filename")
+                ?: text(row, "Name") ?: continue
             if (name.isEmpty()) continue
-            val dir = (row["DirName"] as? String)?.trim('/') ?: ""
-            val stored = row["FileSize"] as? Long ?: 0L
-            val extract = row["ExtractSize"] as? Long ?: 0L
+            val dir = (text(row, "DirName") ?: text(row, "LocalDir"))
+                ?.trim('/') ?: ""
+            val stored = number(row, "FileSize") ?: 0L
+            val extract = number(row, "ExtractSize") ?: 0L
             files.add(
                 CpkInnerFile(
                     path = if (dir.isEmpty()) name else "$dir/$name",
@@ -229,6 +240,54 @@ object CpkToc {
             )
         }
         return files.ifEmpty { null }
+    }
+
+    /** A numeric column, whatever integer width the builder used. */
+    private fun number(row: Map<String, Any>, name: String): Long? {
+        val value = row.entries.firstOrNull {
+            it.key.equals(name, ignoreCase = true)
+        }?.value ?: return null
+        return when (value) {
+            is Long -> value
+            is Double -> value.toLong()
+            else -> null
+        }
+    }
+
+    private fun text(row: Map<String, Any>, name: String): String? =
+        row.entries.firstOrNull {
+            it.key.equals(name, ignoreCase = true)
+        }?.value as? String
+
+    /**
+     * Rows of a packet's @UTF table, wherever in the first bytes the
+     * builder put it. The standard placement is sixteen bytes in;
+     * variants pad the packet header differently, so the plain or
+     * masked @UTF magic is located first and only that base is parsed.
+     */
+    private fun packetRows(packet: ByteArray): List<Map<String, Any>>? {
+        for (base in UTF_BASES) {
+            utfRows(packet, base)?.let { return it }
+        }
+        val limit = minOf(packet.size - 4, 0x80)
+        for (base in 4..limit) {
+            if (isUtfMagic(packet, base) || isMaskedUtfMagic(packet, base)) {
+                utfRows(packet, base)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /** The @UTF magic under CRI's mask, as it sits in the packet. */
+    private fun isMaskedUtfMagic(data: ByteArray, base: Int): Boolean {
+        if (base + 4 > data.size) return false
+        var m = 0x655F
+        for (i in 0 until 4) {
+            val plain = "@UTF"[i].code xor (m and 0xFF)
+            if (data[base + i].toInt() and 0xFF != plain) return false
+            m = (m * 0x4115) and 0xFFFF
+        }
+        return true
     }
 
     /**
@@ -250,7 +309,10 @@ object CpkToc {
         // the column/row bounds below judge the rest.
         val t = base + 8
         if (declared < 24) return null
-        val size = minOf(declared, (table.size - t).toLong())
+        // Builders disagree on whether the declared size counts the
+        // magic and size fields; allow those eight bytes either way
+        // instead of cutting the string pool short.
+        val size = minOf(declared + 8, (table.size - t).toLong())
         if (size < 24) return null
         val rowsOff = be16(table, t + 2) ?: return null
         val strOff = be32(table, t + 4) ?: return null
@@ -261,9 +323,23 @@ object CpkToc {
         if (columnCount > MAX_COLUMNS || rowCount > MAX_ROWS) return null
         if (rowsOff > size || strOff > size || dataOff > size) return null
 
+        val utf16 = (table[t + 1].toInt() and 0xFF) == 1
         fun string(offset: Long): String? {
             val start = t + strOff + offset
             if (offset < 0 || start < t || start >= t + size) return null
+            if (utf16) {
+                var end = start.toInt()
+                while (end + 1 < t + size &&
+                    !(table[end] == 0.toByte() && table[end + 1] == 0.toByte())
+                ) {
+                    end += 2
+                }
+                if (end + 1 >= t + size) return null
+                return String(
+                    table, start.toInt(), end - start.toInt(),
+                    Charsets.UTF_16BE,
+                )
+            }
             var end = start.toInt()
             while (end < t + size && table[end] != 0.toByte()) end++
             if (end >= t + size) return null
@@ -294,10 +370,16 @@ object CpkToc {
             columns.add(Column(name, type, store, const))
         }
 
+        // Some builders leave the row length zero or short; the
+        // per-row columns' own widths are the floor either way.
+        val rowWidth = columns.filter { it.store == STORE_ROW }
+            .sumOf { valueWidth(it.type) ?: return null }
+        val stride = maxOf(rowLength, rowWidth)
+        if (stride <= 0 && rowCount > 0) return null
         val rows = ArrayList<Map<String, Any>>(rowCount.toInt())
         for (r in 0 until rowCount.toInt()) {
-            var q = t + rowsOff.toInt() + r * rowLength
-            if (q < t || q + rowLength > t + size) return null
+            var q = t + rowsOff.toInt() + r * stride
+            if (q < t || q + stride > t + size) return null
             val row = HashMap<String, Any>()
             for (column in columns) {
                 when (column.store) {
@@ -318,6 +400,14 @@ object CpkToc {
 
     private const val STORE_CONST = 0x30
     private const val STORE_ROW = 0x50
+
+    private fun valueWidth(type: Int): Int? = when (type) {
+        0, 1 -> 1
+        2, 3 -> 2
+        4, 5, 8, 0xA -> 4
+        6, 7, 9, 0xB -> 8
+        else -> null
+    }
 
     /** One typed value at [at]; returns it and the offset after it. */
     private fun readValue(
