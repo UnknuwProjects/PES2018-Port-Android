@@ -362,8 +362,12 @@ bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
     if (!asked || (g.tried && !g.ready)) return false;
     // A replay/demo stretch is watched, not played, and its close-ups
     // are the heaviest frames in the match: no made frame there, the
-    // real frames at their own rate (match_state.h Demo).
-    if (match::Demo().load(std::memory_order_relaxed)) return false;
+    // real frames at their own rate (match_state.h Demo) -- unless the
+    // player asked for replays at full match quality (100%), which
+    // keeps the match's own treatment whole.
+    if (match::Demo().load(std::memory_order_relaxed) &&
+        env::LiveReal("PES17_REPLAY_SCALE", 0.75) < 1.0)
+        return false;
 #ifdef PES17_ANDROID
     // `files/framegen_off`: live, looked at twice a second, for A/B runs.
     static std::atomic<uint32_t> looked{ 0 };

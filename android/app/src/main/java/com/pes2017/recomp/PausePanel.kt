@@ -141,6 +141,8 @@ class PausePanel(
     private lateinit var scaleBar: SeekBar
     private lateinit var sceneLabel: TextView
     private lateinit var sceneBar: SeekBar
+    private lateinit var replayLabel: TextView
+    private lateinit var replayBar: SeekBar
     private lateinit var sharpLabel: TextView
     private lateinit var sharpBar: SeekBar
     private lateinit var fpsLabel: TextView
@@ -368,6 +370,8 @@ class PausePanel(
         scaleBar = panel.findViewById(R.id.panel_scale)
         sceneLabel = panel.findViewById(R.id.panel_scene_label)
         sceneBar = panel.findViewById(R.id.panel_scene)
+        replayLabel = panel.findViewById(R.id.panel_replay_label)
+        replayBar = panel.findViewById(R.id.panel_replay)
         sharpLabel = panel.findViewById(R.id.panel_sharp_label)
         sharpBar = panel.findViewById(R.id.panel_sharp)
         fpsLabel = panel.findViewById(R.id.panel_fps_label)
@@ -385,6 +389,12 @@ class PausePanel(
             touched()
         }
         bindBar(sceneBar) { values.scene = ResolutionLabels.scenePercentForStep(it); sceneLabel.text = sceneLabelText(); touched() }
+        // Not a preset setting, like the ball slider: moving it previews
+        // live and asks for Save, without unmatching the preset.
+        bindBar(replayBar) {
+            values.replayScale = ResolutionLabels.scenePercentForStep(it)
+            replayLabel.text = replayLabelText(); refreshFooter()
+        }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
         bindBar(fpsBar) { values.fps = 30 + it * 5; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
         bindBar(textureBar) {
@@ -608,6 +618,9 @@ class PausePanel(
         return activity.getString(R.string.qg_scale, values.scale, size.width, size.height)
     }
 
+    private fun replayLabelText(): String =
+        activity.getString(R.string.panel_replay_scale, values.replayScale)
+
     private fun sceneLabelText(): String {
         val size = ResolutionLabels.scene(values.scale, values.scene)
         val label = if (ResolutionLabels.sceneApplies(values.scale)) {
@@ -641,6 +654,8 @@ class PausePanel(
         sceneBar.progress = ResolutionLabels.sceneStep(values.scene)
         sceneBar.isEnabled = values.scale == 1
         sceneLabel.text = sceneLabelText()
+        replayBar.progress = ResolutionLabels.sceneStep(values.replayScale)
+        replayLabel.text = replayLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
         sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness)
         fpsBar.progress = (values.fps - 30) / 5
