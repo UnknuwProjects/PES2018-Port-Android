@@ -2,6 +2,9 @@ package com.pes2017.recomp.patch
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -160,6 +163,100 @@ class CpkTocTest {
         assertEquals(
             PatchContentCategory.KIT,
             items.getValue("02-ELITTEE_SOOCCER.cpk").category,
+        )
+    }
+
+    /**
+     * The ELITTEE shape: numbered CPKs inside CONs inside an archive.
+     * The scanner only holds a 128 KB prefix of each CON, and the inner
+     * CPK data starts part-way through it, so a sample request for the
+     * whole prefix can never be satisfied — the TOC must be read from
+     * what the prefix holds, reading the entry on (bounded) when the
+     * table itself runs past the prefix. Neither CPK is extracted.
+     */
+    @Test
+    fun scannerNamesNumberedCpkInsideConInArchive() {
+        val root = "content/0000000000000000/4A3007D3/00000002"
+        fun con(name: String, cpk: ByteArray): ByteArray = SyntheticStfs.build(
+            temp.newFile("con-$name"),
+            specs = listOf(SyntheticStfs.Spec(name, cpk)),
+        ).readBytes()
+        // Small TOC, payload far past the scanned prefix.
+        val menu = syntheticCpk(
+            "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+            "common/menu/system/loadingBg.bin" to 100_000L,
+        ) + ByteArray(300_000)
+        val kit = syntheticCpk(
+            "common/character0/model/character/uniform/team/1/kit.bin" to 900_000L,
+        ) + ByteArray(300_000)
+        // A TOC too large for the prefix: thousands of inner files.
+        val stadiumFiles = Array(3_000) {
+            "common/bg/model/bg/staff/common/motion/staff$it.gani" to 1_000L
+        }
+        val stadium = syntheticCpk(*stadiumFiles) + ByteArray(64_000)
+        val zip = File(temp.root, "content.zip")
+        ZipOutputStream(FileOutputStream(zip)).use { out ->
+            fun entry(path: String, bytes: ByteArray) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(bytes)
+                out.closeEntry()
+            }
+            entry(
+                "$root/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                con("01-ELITTEE_SOOCCER.cpk", menu),
+            )
+            entry(
+                "$root/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                con("02-ELITTEE_SOOCCER.cpk", kit),
+            )
+            entry(
+                "$root/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+                con("03-ELITTEE_SOOCCER.cpk", stadium),
+            )
+            // Two components in one CON: the second starts past the
+            // prefix, so even its header must be read on to.
+            val pair = SyntheticStfs.build(
+                temp.newFile("con-pair"),
+                specs = listOf(
+                    SyntheticStfs.Spec("04-ELITTEE_SOOCCER.cpk", kit),
+                    SyntheticStfs.Spec("05-ELITTEE_SOOCCER.cpk", menu),
+                ),
+            ).readBytes()
+            entry("$root/DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", pair)
+            entry(
+                "DpFileList.bin",
+                SyntheticStfs.dpFileList(
+                    "01-ELITTEE_SOOCCER.cpk",
+                    "02-ELITTEE_SOOCCER.cpk",
+                    "03-ELITTEE_SOOCCER.cpk",
+                    "04-ELITTEE_SOOCCER.cpk",
+                    "05-ELITTEE_SOOCCER.cpk",
+                ),
+            )
+        }
+        val plan = TestZipSource(zip, "content.zip").use { scanned ->
+            PatchScanner(temp.newFolder("scratch")).scan(scanned)
+        }
+        val items = PatchContents.items(plan).associateBy { it.name }
+        assertEquals(
+            PatchContentCategory.MENU,
+            items.getValue("01-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.KIT,
+            items.getValue("02-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.STADIUM,
+            items.getValue("03-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.KIT,
+            items.getValue("04-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.MENU,
+            items.getValue("05-ELITTEE_SOOCCER.cpk").category,
         )
     }
 

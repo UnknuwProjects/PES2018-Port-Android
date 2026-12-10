@@ -256,6 +256,9 @@ class StfsPrefix private constructor(
     val titleId: Long get() = header.titleId
     val entries: List<StfsEntry> get() = header.entries
 
+    /** Bytes of the package this prefix actually holds. */
+    val prefixSize: Long get() = reader.size
+
     fun blockOffset(block: Int): Long = dataBlockOffset(reader, layout, block)
 
     fun readAt(offset: Long, length: Int): ByteArray = reader.read(offset, length)
@@ -265,7 +268,20 @@ class StfsPrefix private constructor(
      * the blocks stay inside the prefix. The scanner asks for the CPK magic
      * (0x40) or a DpFileList (a few blocks at most).
      */
-    fun readInner(entry: StfsEntry, maxBytes: Int): ByteArray {
+    fun readInner(entry: StfsEntry, maxBytes: Int): ByteArray =
+        readInner(entry, maxBytes, partial = false)
+
+    /**
+     * Like [readInner], but stops at the end of the prefix instead of
+     * failing: the bytes the prefix holds, however many that is. Sampling
+     * a CPK's table of contents asks for far more than the prefix holds
+     * of a large component, and the table usually sits in the part that
+     * is there.
+     */
+    fun readInnerPartial(entry: StfsEntry, maxBytes: Int): ByteArray =
+        readInner(entry, maxBytes, partial = true)
+
+    private fun readInner(entry: StfsEntry, maxBytes: Int, partial: Boolean): ByteArray {
         if (entry.directory) {
             throw StfsException("${entry.name} is a directory", StfsErrorKind.MALFORMED)
         }
@@ -282,7 +298,12 @@ class StfsPrefix private constructor(
         var block = entry.start
         var index = 0
         while (written < wanted && index < entry.blocks) {
-            val data = reader.read(blockOffset(block), STFS_BLOCK_SIZE)
+            val data = try {
+                reader.read(blockOffset(block), STFS_BLOCK_SIZE)
+            } catch (e: StfsException) {
+                if (partial && e.kind == StfsErrorKind.TRUNCATED) break
+                throw e
+            }
             val take = minOf(STFS_BLOCK_SIZE, wanted - written)
             data.copyInto(out, written, 0, take)
             written += take
@@ -292,12 +313,18 @@ class StfsPrefix private constructor(
                 block + 1
             } else {
                 val table = layout.l0Offset(block)
-                val raw = reader.read(
-                    table + (block % STFS_PER_TABLE).toLong() * 0x18,
-                    0x18,
-                )
+                val raw = try {
+                    reader.read(
+                        table + (block % STFS_PER_TABLE).toLong() * 0x18,
+                        0x18,
+                    )
+                } catch (e: StfsException) {
+                    if (partial && e.kind == StfsErrorKind.TRUNCATED) break
+                    throw e
+                }
                 val next = be24(raw, 0x15)
                 if (next == STFS_MAX_BLOCK) {
+                    if (partial) break
                     throw StfsException(
                         "${entry.name}: chain ends early after block " +
                             "0x${block.toString(16)}",
@@ -307,13 +334,13 @@ class StfsPrefix private constructor(
                 next
             }
         }
-        if (written < wanted) {
+        if (written < wanted && !partial) {
             throw StfsException(
                 "${entry.name}: only $written of $wanted bytes are addressable",
                 StfsErrorKind.TRUNCATED,
             )
         }
-        return out
+        return if (written == wanted) out else out.copyOf(written)
     }
 
     companion object {
