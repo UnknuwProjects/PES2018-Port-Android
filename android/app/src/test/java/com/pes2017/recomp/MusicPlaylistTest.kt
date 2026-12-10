@@ -1,6 +1,7 @@
 package com.pes2017.recomp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,5 +58,25 @@ class MusicPlaylistTest {
         assertTrue(MusicPlaylist.eqBands(MusicPlaylist.EqPreset.METAL, emptyList())[2] < 0)
         assertTrue(MusicPlaylist.eqBands(MusicPlaylist.EqPreset.ACOUSTIC, emptyList())
             .all { it > 0 })
+    }
+
+    @Test fun crossProcessSyncCodecAndFreshness() {
+        val remote = OwnMusicSync.Remote(
+            pid = 4242, active = true, playing = true, volume = 0,
+            shuffle = true, repeat = MusicPlaylist.Repeat.ONE, duck = true,
+            preset = MusicPlaylist.EqPreset.ROCK,
+            bands = listOf(500, 300, -100, 300, 600),
+            updatedMs = 10_000, path = "/music/a=b song.mp3",
+        )
+        assertEquals(remote, OwnMusicSync.decodeState(OwnMusicSync.encodeState(remote)))
+        // Fresh only for the other process, and only while recently published.
+        assertTrue(remote.fresh(12_000, ownPid = 1111))
+        assertFalse(remote.fresh(12_000, ownPid = 4242))
+        assertFalse(remote.fresh(20_000, ownPid = 1111))
+        assertFalse(remote.copy(active = false).fresh(12_000, ownPid = 1111))
+        assertNull(OwnMusicSync.decodeState("garbage"))
+        val command = OwnMusicSync.Command(99, "play", "/music/a=b song.mp3")
+        assertEquals(command, OwnMusicSync.decodeCommand(OwnMusicSync.encodeCommand(command)))
+        assertNull(OwnMusicSync.decodeCommand("seq=x"))
     }
 }

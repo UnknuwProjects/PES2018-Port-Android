@@ -31,6 +31,16 @@ class MusicPlayerView(context: Context) : LinearLayout(context) {
     private val eqBars = mutableListOf<SeekBar>()
     private var quiet = false
     private val listener: () -> Unit = { post { render() } }
+    // The player may live in the other process (launcher vs game); its
+    // state arrives through a file, so re-render on a slow tick while
+    // visible instead of trusting local change events alone.
+    private val poll = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            render()
+            postDelayed(this, 1_000)
+        }
+    }
 
     init {
         orientation = VERTICAL
@@ -212,9 +222,12 @@ class MusicPlayerView(context: Context) : LinearLayout(context) {
         OwnMusicPlayer.addListener(listener)
         OwnMusicPlayer.refresh(context)
         render()
+        removeCallbacks(poll)
+        postDelayed(poll, 1_000)
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(poll)
         OwnMusicPlayer.removeListener(listener)
         super.onDetachedFromWindow()
     }

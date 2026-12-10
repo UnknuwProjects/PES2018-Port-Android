@@ -57,9 +57,20 @@ PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume)
         env::LiveFlag(ownMusic));
     // One line per category the title actually asks about, so a log
     // shows which categories this title uses.
+    // Log the first ask per category and every later ask whose gain
+    // changed: device logs show the change-mask import is never
+    // called, so whether a moved slider reaches the mixer at all
+    // depends on how often it re-asks here.
     static std::atomic<uint32_t> seen{ 0 };
-    if (category < 32 && !(seen.fetch_or(1u << category) & (1u << category)))
-        LOGI("audio: voice category %u first asked, gain %.2f", category, gain);
+    static std::atomic<uint32_t> lastGainBits[32];
+    if (category < 32) {
+        uint32_t bits;
+        __builtin_memcpy(&bits, &gain, sizeof(bits));
+        const bool first = !(seen.fetch_or(1u << category) & (1u << category));
+        if (first || lastGainBits[category].exchange(bits) != bits)
+            LOGI("audio: voice category %u %s asked, gain %.2f", category,
+                 first ? "first" : "again", gain);
+    }
     if (auto* out = GuestPtr<be<float>>(ctx.r4.u32)) *out = gain;
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }

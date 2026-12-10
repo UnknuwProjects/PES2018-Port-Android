@@ -39,9 +39,12 @@ Two other imports matter to the mixer:
   commentary and crowd are one mix by the time they reach the sink, so
   they share that slider; the first ask per category is logged.
 - `XAudioGetVoiceCategoryVolumeChangeMask` reports every category changed on its
-  first call, and once more when a slider moves. The mixer only fetches a
-  category's volume when told it changed, and its object starts zeroed, so
-  otherwise every voice stays at volume 0.
+  first call, and once more when a slider moves. Device logs (beta-b7975b5)
+  show the title never calls it, and only ever asks category 1, so a moved
+  music/effects slider cannot reach a track already playing; the panel hint
+  says so. The first ask per category and every later ask with a changed
+  gain are logged, which is how the next log proves whether the mixer
+  re-asks per track.
 - The master slider (`PES17_VOLUME_MASTER`) scales the final mix in
   `SubmitFrame`, before the sink.
 
@@ -62,9 +65,12 @@ With no system/custom-music player, the runtime reports controller 0, unlocked
 and idle (0), leaving the title free to play its own soundtrack. The port's
 own music player (the panel/launcher Music page) sets the live
 `PES17_OWN_MUSIC` switch while a track plays and ducking is on; status then
-reports playing (1), and category 1's gain is forced to 0 through the
-change mask, so the soundtrack ducks at once even if the title does not
-poll the status in time, while effects and commentary keep playing.
+reports playing (1) and category 1's gain is forced to 0, so the
+soundtrack ducks when the mixer next asks, while effects and commentary
+keep playing. The launcher and the game are separate processes, so the
+process owning the player publishes its state to a file and polls a
+command file; the pause panel renders that state and sends transport,
+volume and EQ controls as commands instead of driving a second player.
 
 Returning success without writing these outputs makes the result depend on
 stale guest stack data: the title can suppress menu/stadium music even while

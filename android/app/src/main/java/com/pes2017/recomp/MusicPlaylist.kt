@@ -75,3 +75,70 @@ object MusicPlaylist {
         EqPreset.CUSTOM -> List(5) { custom.getOrElse(it) { 0 }.coerceIn(-1200, 1200) }
     }
 }
+
+/**
+ * Cross-process own-music sync. The launcher and the game run in
+ * separate processes, each with its own player object: a track started
+ * in the launcher is invisible to the pause panel, whose buttons then
+ * drove a second, silent player (and its pause even deleted the duck
+ * stamp). The process that owns the MediaPlayer therefore publishes
+ * its state to a file and polls a command file; the other process
+ * renders that state and sends its controls as commands.
+ */
+object OwnMusicSync {
+    data class Remote(
+        val pid: Int, val active: Boolean, val playing: Boolean,
+        val volume: Int, val shuffle: Boolean, val repeat: MusicPlaylist.Repeat,
+        val duck: Boolean, val preset: MusicPlaylist.EqPreset,
+        val bands: List<Int>, val updatedMs: Long, val path: String,
+    ) {
+        fun fresh(nowMs: Long, ownPid: Int): Boolean =
+            active && pid != ownPid && nowMs - updatedMs in 0..6_000
+    }
+
+    data class Command(val seq: Long, val action: String, val arg: String)
+
+    fun encodeState(remote: Remote): String = listOf(
+        "pid=${remote.pid}", "active=${if (remote.active) 1 else 0}",
+        "playing=${if (remote.playing) 1 else 0}", "volume=${remote.volume}",
+        "shuffle=${if (remote.shuffle) 1 else 0}", "repeat=${remote.repeat.name}",
+        "duck=${if (remote.duck) 1 else 0}", "preset=${remote.preset.name}",
+        "bands=${remote.bands.joinToString(",")}", "updated=${remote.updatedMs}",
+        "path=${remote.path}",
+    ).joinToString("\n")
+
+    fun decodeState(text: String): Remote? {
+        val fields = text.lineSequence().mapNotNull { line ->
+            val at = line.indexOf('=')
+            if (at <= 0) null else line.substring(0, at) to line.substring(at + 1)
+        }.toMap()
+        val pid = fields["pid"]?.toIntOrNull() ?: return null
+        val updated = fields["updated"]?.toLongOrNull() ?: return null
+        return Remote(
+            pid, fields["active"] == "1", fields["playing"] == "1",
+            (fields["volume"]?.toIntOrNull() ?: 80).coerceIn(0, 100),
+            fields["shuffle"] == "1",
+            runCatching { MusicPlaylist.Repeat.valueOf(fields["repeat"] ?: "ALL") }
+                .getOrDefault(MusicPlaylist.Repeat.ALL),
+            fields["duck"] != "0",
+            runCatching { MusicPlaylist.EqPreset.valueOf(fields["preset"] ?: "FLAT") }
+                .getOrDefault(MusicPlaylist.EqPreset.FLAT),
+            fields["bands"]?.split(",")?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.size == 5 } ?: List(5) { 0 },
+            updated, fields["path"] ?: "",
+        )
+    }
+
+    fun encodeCommand(command: Command): String =
+        "seq=${command.seq}\naction=${command.action}\narg=${command.arg}"
+
+    fun decodeCommand(text: String): Command? {
+        val fields = text.lineSequence().mapNotNull { line ->
+            val at = line.indexOf('=')
+            if (at <= 0) null else line.substring(0, at) to line.substring(at + 1)
+        }.toMap()
+        val seq = fields["seq"]?.toLongOrNull() ?: return null
+        val action = fields["action"]?.takeIf { it.isNotEmpty() } ?: return null
+        return Command(seq, action, fields["arg"] ?: "")
+    }
+}

@@ -482,7 +482,7 @@
     <string name="volume_master">Volume principal: %1$d%%</string>
     <string name="volume_music">Volume da música: %1$d%%</string>
     <string name="volume_effects">Volume dos efeitos: %1$d%%</string>
-    <string name="volume_hint">Efeitos cobre o som do jogo além da música em conjunto — efeitos, comentaristas e torcida. As mudanças valem na hora.</string>
+    <string name="volume_hint">O principal vale na hora. Música e efeitos são lidos pelo mixer do jogo, então a faixa em curso mantém o nível até a próxima ou reiniciar.</string>
     <string name="grade_section">Cor da imagem</string>
     <string name="grade_brightness">Brilho: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

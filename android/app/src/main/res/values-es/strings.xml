@@ -482,7 +482,7 @@
     <string name="volume_master">Volumen principal: %1$d%%</string>
     <string name="volume_music">Volumen de música: %1$d%%</string>
     <string name="volume_effects">Volumen de efectos: %1$d%%</string>
-    <string name="volume_hint">Efectos cubre el sonido del juego que no es música en conjunto: efectos, comentaristas y público. Los cambios se aplican al instante.</string>
+    <string name="volume_hint">El principal se aplica al instante. La música y los efectos los lee el mezclador del juego, así que la pista en curso mantiene su nivel hasta la siguiente o el reinicio.</string>
     <string name="grade_section">Color de la imagen</string>
     <string name="grade_brightness">Brillo: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

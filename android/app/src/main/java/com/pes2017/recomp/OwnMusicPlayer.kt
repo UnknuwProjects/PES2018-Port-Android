@@ -5,6 +5,9 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.audiofx.Equalizer
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.ln
@@ -37,6 +40,9 @@ object OwnMusicPlayer {
     private var error: String? = null
     private var folder: File? = null
     private var duckHeartbeat: Thread? = null
+    private var syncThread: Thread? = null
+    private var lastCommandSeq = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = mutableSetOf<() -> Unit>()
 
     private fun prefs(context: Context) =
@@ -44,7 +50,116 @@ object OwnMusicPlayer {
 
     fun addListener(listener: () -> Unit) { listeners += listener }
     fun removeListener(listener: () -> Unit) { listeners -= listener }
-    private fun changed() = listeners.toList().forEach { it() }
+    private fun changed() {
+        listeners.toList().forEach { it() }
+    }
+
+    private fun stateFile(context: Context) =
+        File(context.applicationContext.filesDir, "own_music_state")
+
+    private fun commandFile(context: Context) =
+        File(context.applicationContext.filesDir, "own_music_cmd")
+
+    /** The other process's player, when it is alive and we own none. */
+    private fun remoteState(context: Context): OwnMusicSync.Remote? {
+        if (player != null) return null
+        val remote = runCatching {
+            OwnMusicSync.decodeState(stateFile(context).readText())
+        }.getOrNull() ?: return null
+        return remote.takeIf { it.fresh(System.currentTimeMillis(), Process.myPid()) }
+    }
+
+    private fun publishState(context: Context, active: Boolean = player != null) {
+        val p = prefs(context)
+        val preset = runCatching {
+            MusicPlaylist.EqPreset.valueOf(p.getString("eq_preset", "FLAT")!!)
+        }.getOrDefault(MusicPlaylist.EqPreset.FLAT)
+        runCatching {
+            stateFile(context).writeText(OwnMusicSync.encodeState(OwnMusicSync.Remote(
+                Process.myPid(), active, playing,
+                p.getInt("volume", 80).coerceIn(0, 100),
+                p.getBoolean("shuffle", false),
+                runCatching { MusicPlaylist.Repeat.valueOf(p.getString("repeat", "ALL")!!) }
+                    .getOrDefault(MusicPlaylist.Repeat.ALL),
+                p.getBoolean("duck", true), preset,
+                (0 until 5).map { p.getInt("eq_band_$it", 0) },
+                System.currentTimeMillis(),
+                tracks.getOrNull(index)?.absolutePath ?: "",
+            )))
+        }
+    }
+
+    /** Send a control to the process that owns the player. True if sent. */
+    private fun sendCommand(context: Context, action: String, arg: String = ""): Boolean {
+        if (remoteState(context) == null) return false
+        val seq = System.currentTimeMillis()
+        runCatching {
+            commandFile(context).writeText(
+                OwnMusicSync.encodeCommand(OwnMusicSync.Command(seq, action, arg)))
+        }
+        return true
+    }
+
+    /**
+     * While this process owns the player: republish state so the other
+     * process renders the truth, and run its commands here, where the
+     * MediaPlayer actually is.
+     */
+    private fun ensureSyncThread(context: Context) {
+        if (syncThread?.isAlive == true) return
+        val app = context.applicationContext
+        lastCommandSeq = runCatching {
+            OwnMusicSync.decodeCommand(commandFile(app).readText())?.seq ?: 0L
+        }.getOrDefault(0L)
+        syncThread = Thread {
+            var lastPublish = 0L
+            while (player != null) {
+                val now = System.currentTimeMillis()
+                if (now - lastPublish >= 2_000) {
+                    publishState(app)
+                    lastPublish = now
+                }
+                val command = runCatching {
+                    OwnMusicSync.decodeCommand(commandFile(app).readText())
+                }.getOrNull()
+                if (command != null && command.seq > lastCommandSeq) {
+                    lastCommandSeq = command.seq
+                    mainHandler.post { runCommand(app, command) }
+                }
+                try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+            }
+            publishState(app, active = false)
+        }.apply { isDaemon = true; start() }
+    }
+
+    private fun runCommand(context: Context, command: OwnMusicSync.Command) {
+        when (command.action) {
+            "toggle" -> toggle(context)
+            "next" -> next(context)
+            "previous" -> previous(context)
+            "play" -> {
+                if (tracks.none { it.absolutePath == command.arg }) refresh(context)
+                val at = tracks.indexOfFirst { it.absolutePath == command.arg }
+                if (at >= 0) play(context, at)
+            }
+            "volume" -> command.arg.toIntOrNull()?.let { setVolume(context, it) }
+            "shuffle" -> setShuffle(context, command.arg == "1")
+            "repeat" -> cycleRepeat(context)
+            "duck" -> setDuck(context, command.arg == "1")
+            "eq_preset" -> runCatching {
+                MusicPlaylist.EqPreset.valueOf(command.arg)
+            }.getOrNull()?.let { setEqPreset(context, it) }
+            "eq_band" -> {
+                val parts = command.arg.split(":")
+                if (parts.size == 2) {
+                    val band = parts[0].toIntOrNull()
+                    val millibels = parts[1].toIntOrNull()
+                    if (band != null && millibels != null) setEqBand(context, band, millibels)
+                }
+            }
+        }
+        publishState(context)
+    }
 
     fun refresh(context: Context): State {
         val app = context.applicationContext
@@ -64,6 +179,17 @@ object OwnMusicPlayer {
             MusicPlaylist.EqPreset.valueOf(p.getString("eq_preset", "FLAT")!!)
         }.getOrDefault(MusicPlaylist.EqPreset.FLAT)
         val custom = (0 until 5).map { p.getInt("eq_band_$it", 0) }
+        val remote = remoteState(context)
+        if (remote != null) {
+            val remoteIndex = tracks.indexOfFirst { it.absolutePath == remote.path }
+            return State(
+                tracks, if (remoteIndex >= 0) remoteIndex else index,
+                remote.playing, remote.shuffle, remote.repeat, remote.volume,
+                remote.duck, remote.preset,
+                MusicPlaylist.eqBands(remote.preset, remote.bands),
+                folder ?: SharedStorage.dir(context, "music"), error,
+            )
+        }
         return State(
             tracks, index, playing,
             p.getBoolean("shuffle", false),
@@ -78,6 +204,7 @@ object OwnMusicPlayer {
     }
 
     fun toggle(context: Context) {
+        if (sendCommand(context, "toggle")) return
         if (playing) pause(context)
         else if (player != null && index >= 0) resume(context)
         else play(context, index.coerceAtLeast(0))
@@ -85,6 +212,9 @@ object OwnMusicPlayer {
 
     fun play(context: Context, at: Int) {
         if (tracks.isEmpty()) refresh(context)
+        tracks.getOrNull(at)?.let {
+            if (sendCommand(context, "play", it.absolutePath)) return
+        }
         val track = tracks.getOrNull(at) ?: return
         stopPlayer()
         index = at
@@ -136,9 +266,13 @@ object OwnMusicPlayer {
         changed()
     }
 
-    fun next(context: Context) = advance(context, automatic = false)
+    fun next(context: Context) {
+        if (sendCommand(context, "next")) return
+        advance(context, automatic = false)
+    }
 
     fun previous(context: Context) {
+        if (sendCommand(context, "previous")) return
         // Like most players: restart a track that has only just begun past
         // the opening seconds, otherwise step back.
         val position = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
@@ -164,10 +298,12 @@ object OwnMusicPlayer {
     }
 
     fun setShuffle(context: Context, on: Boolean) {
+        if (sendCommand(context, "shuffle", if (on) "1" else "0")) return
         prefs(context).edit().putBoolean("shuffle", on).apply(); changed()
     }
 
     fun cycleRepeat(context: Context) {
+        if (sendCommand(context, "repeat")) return
         val next = when (state(context).repeat) {
             MusicPlaylist.Repeat.OFF -> MusicPlaylist.Repeat.ALL
             MusicPlaylist.Repeat.ALL -> MusicPlaylist.Repeat.ONE
@@ -177,22 +313,26 @@ object OwnMusicPlayer {
     }
 
     fun setVolume(context: Context, volume: Int) {
+        if (sendCommand(context, "volume", volume.coerceIn(0, 100).toString())) return
         prefs(context).edit().putInt("volume", volume.coerceIn(0, 100)).apply()
-        applyVolume(context); changed()
+        applyVolume(context); publishState(context); changed()
     }
 
     fun setDuck(context: Context, on: Boolean) {
+        if (sendCommand(context, "duck", if (on) "1" else "0")) return
         prefs(context).edit().putBoolean("duck", on).apply()
         pushDuck(context); changed()
     }
 
     fun setEqPreset(context: Context, preset: MusicPlaylist.EqPreset) {
+        if (sendCommand(context, "eq_preset", preset.name)) return
         prefs(context).edit().putString("eq_preset", preset.name).apply()
         applyEqualizer(context); changed()
     }
 
     fun setEqBand(context: Context, band: Int, millibels: Int) {
         if (band !in 0 until 5) return
+        if (sendCommand(context, "eq_band", "$band:${millibels.coerceIn(-1200, 1200)}")) return
         prefs(context).edit()
             .putString("eq_preset", MusicPlaylist.EqPreset.CUSTOM.name)
             .putInt("eq_band_$band", millibels.coerceIn(-1200, 1200))
@@ -274,6 +414,10 @@ object OwnMusicPlayer {
             duckHeartbeat?.interrupt()
             duckHeartbeat = null
             runCatching { duckFile(context).delete() }
+        }
+        if (player != null) {
+            ensureSyncThread(context)
+            publishState(context)
         }
         if (!NativeBridge.isLoaded()) return
         runCatching {
