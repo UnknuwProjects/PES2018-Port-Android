@@ -10,17 +10,17 @@
     <string name="patch_import_checking">MEMERIKSA INSTALASI TERAKHIR…</string>
 
     <string name="patch_import_result_interrupted">INSTALASI TERHENTI</string>
-    <string name="patch_import_result_interrupted_body">Instalasi berhenti sebelum selesai. Patch yang sudah terinstal tetap seperti semula, dan salinan staging dibersihkan saat aplikasi berikutnya dimulai.</string>
+    <string name="patch_import_result_interrupted_body">Instalasi berhenti sebelum selesai. Patch yang sudah terinstal tetap seperti semula, dan file sementara dibersihkan saat aplikasi dibuka lagi.</string>
     <string name="patch_import_interrupted_hint">Coba instal lagi, atau periksa layar PATCH sebelum bermain.</string>
     <string name="patch_import_badge_interrupted">TERHENTI</string>
     <string name="patch_import_result_retry">COBA LAGI</string>
 
     <string name="patch_install_notification_progress">%1$s · %2$d%%\n%3$s</string>
     <string name="patch_install_notification_progress_no_file">%1$s · %2$d%%</string>
-    <string name="patch_install_stopped_by_system">Android menghentikan layanan instalasi</string>
-    <string name="patch_install_stopping">Menghentikan pemasangan…</string>
-    <string name="patch_install_source_missing">Sumber impornya hilang.</string>
-    <string name="patch_install_stopped_unexpectedly">Layanan instalasi berhenti lebih awal</string>
+    <string name="patch_install_stopped_by_system">Proses instalasi dihentikan Android</string>
+    <string name="patch_install_stopping">Menghentikan instalasi…</string>
+    <string name="patch_install_source_missing">File patch tidak ditemukan.</string>
+    <string name="patch_install_stopped_unexpectedly">Proses instalasi berhenti sebelum selesai</string>
     <string name="patch_install_result_unconfirmed">Aplikasi tidak bisa memastikan instalasi selesai. Periksa layar PATCH sebelum bermain.</string>
 
 </resources>
