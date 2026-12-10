@@ -515,6 +515,7 @@ class PatchInstallService : Service() {
             is InstallResult.Failed -> getString(R.string.patch_import_result_failed)
         }
         runCatching { notify(text, 100, false) }
+        scheduleFinishedDismissal()
         if (!destroyed) {
             // DETACH keeps the result notification after the service goes away;
             // REMOVE deleted it in the same frame it was posted.
@@ -604,6 +605,7 @@ class PatchInstallService : Service() {
             writeTerminal(record)
             logResult(record)
             runCatching { notify(getString(R.string.patch_install_done), 100, false) }
+            scheduleFinishedDismissal()
         } else {
             // A stopped run must read as stopped: no progress, no result that
             // claims the slots were replaced.
@@ -620,6 +622,7 @@ class PatchInstallService : Service() {
             writeTerminal(record)
             logResult(record)
             runCatching { notify(message, 100, false) }
+            scheduleFinishedDismissal()
         }
         // After the terminal record, never before: a death in between must leave
         // the record, not only a deleted heartbeat.
@@ -942,6 +945,7 @@ class PatchInstallService : Service() {
             .setOngoing(busy)
             .setAutoCancel(!busy)
             .setShowWhen(false)
+        if (!busy) builder.setTimeoutAfter(FINISHED_NOTIFICATION_MS)
         if (busy) {
             val stop = PendingIntent.getService(
                 this,
@@ -991,6 +995,27 @@ class PatchInstallService : Service() {
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(text, percent, busy)) }
     }
 
+    /**
+     * A finished install must not leave its progress notification behind.
+     * The result notification removes itself after a brief signal; the
+     * system timeout covers a process death, and this delayed cancel covers
+     * OEMs that keep a detached foreground notification. The install id
+     * guard keeps it from removing a newer run's progress.
+     */
+    private fun scheduleFinishedDismissal() {
+        val finishedId = installId
+        main.postDelayed(
+            {
+                if (!running && installId == finishedId) {
+                    val manager =
+                        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    runCatching { manager.cancel(NOTIFICATION_ID) }
+                }
+            },
+            FINISHED_NOTIFICATION_MS,
+        )
+    }
+
     private fun phaseLabel(phase: InstallPhase): String = getString(
         when (phase) {
             InstallPhase.PREPARING -> R.string.patch_install_phase_preparing
@@ -1021,7 +1046,10 @@ class PatchInstallService : Service() {
 
     companion object {
         private const val CHANNEL = "pes17-patch-install"
-        private const val NOTIFICATION_ID = 0x5041
+        // Separate from the scan service so each service can remove its
+        // own finished notification without touching the other's progress.
+        internal const val NOTIFICATION_ID = 0x5042
+        private const val FINISHED_NOTIFICATION_MS = 10_000L
         private const val WAKE_LOCK = "pes17:patch-install"
 
         /** A heartbeat at most once a second, and at least once every five. */

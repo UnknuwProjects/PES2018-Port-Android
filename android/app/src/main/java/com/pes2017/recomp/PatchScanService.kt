@@ -69,15 +69,21 @@ class PatchScanService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotificationPercent = -1
     private var lastNotificationText = ""
-    private var lastResultText = ""
 
     private val holdTimeout = Runnable {
         if (!running && holdingResult) {
             holdingResult = false
-            notify(lastResultText, 100, false)
             runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            cancelNotification()
             runCatching { stopSelf() }
         }
+    }
+
+    // The finished notification is only a brief "done" signal. It removes
+    // itself even while this service stays in the foreground holding the
+    // plan, so a completed scan never leaves a stale progress entry behind.
+    private val dismissFinished = Runnable {
+        if (!running) cancelNotification()
     }
 
     internal inner class LocalBinder : Binder() {
@@ -141,6 +147,7 @@ class PatchScanService : Service() {
             return START_NOT_STICKY
         }
         main.removeCallbacks(holdTimeout)
+        main.removeCallbacks(dismissFinished)
         holdingResult = false
         running = true
         runningNow = true
@@ -195,7 +202,6 @@ class PatchScanService : Service() {
                 getString(R.string.patch_scan_cancelled)
             else -> getString(R.string.patch_scan_failed)
         }
-        lastResultText = text
         if (value.plan != null || value.failure != null || value.error != null) {
             // Hold the result in the foreground: as a cached process this
             // plan was lost to a low-memory kill after a finished scan.
@@ -203,27 +209,30 @@ class PatchScanService : Service() {
             startForegroundCompat(buildNotification(text, 100, busy = false, holding = true))
             main.removeCallbacks(holdTimeout)
             main.postDelayed(holdTimeout, HOLD_TIMEOUT_MS)
+            main.removeCallbacks(dismissFinished)
+            main.postDelayed(dismissFinished, FINISHED_NOTIFICATION_MS)
         } else {
-            notify(text, 100, false)
             runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            cancelNotification()
             runCatching { stopSelf() }
         }
     }
 
     private fun consume() {
         main.removeCallbacks(holdTimeout)
+        main.removeCallbacks(dismissFinished)
         holdingResult = false
         snapshot = null
         lastSnapshot = null
-        // Detach, not remove: the install service shares this
-        // notification id and may already have replaced it.
         runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+        cancelNotification()
         runCatching { stopSelf() }
     }
 
     override fun onDestroy() {
         control?.cancel()
         main.removeCallbacks(holdTimeout)
+        main.removeCallbacks(dismissFinished)
         holdingResult = false
         running = false
         runningNow = false
@@ -260,6 +269,11 @@ class PatchScanService : Service() {
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(text, percent, busy)) }
     }
 
+    private fun cancelNotification() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { manager.cancel(NOTIFICATION_ID) }
+    }
+
     private fun buildNotification(
         text: String,
         percent: Int,
@@ -281,9 +295,10 @@ class PatchScanService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
-            .setOngoing(busy || holding)
-            .setAutoCancel(!busy && !holding)
+            .setOngoing(busy)
+            .setAutoCancel(!busy)
             .setShowWhen(false)
+        if (!busy) builder.setTimeoutAfter(FINISHED_NOTIFICATION_MS)
         if (busy || holding) {
             val cancel = PendingIntent.getService(
                 this,
@@ -335,9 +350,10 @@ class PatchScanService : Service() {
 
     companion object {
         private const val CHANNEL = "pes17-patch-install"
-        // Shared with the install service: scan and install never run at
-        // once, and the player sees one patch notification either way.
-        private const val NOTIFICATION_ID = 0x5041
+        // Separate from the install service so each service can remove its
+        // own finished notification without touching the other's progress.
+        internal const val NOTIFICATION_ID = 0x5041
+        private const val FINISHED_NOTIFICATION_MS = 10_000L
         private const val WAKE_LOCK = "pes17:patch-scan"
         const val ACTION_START = "patch_scan.start"
         const val ACTION_CANCEL = "patch_scan.cancel"

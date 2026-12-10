@@ -2,6 +2,7 @@ package com.pes2017.recomp
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -684,6 +685,7 @@ class PatchImportActivity : LocalizedActivity() {
         scanFile.text = ""
         handledScanPlan = null
         handledScanFailure = null
+        dismissPatchNotification(PatchInstallService.NOTIFICATION_ID)
         // No clearResult here: starting replaces any held result, and a
         // queued consume must not land on the new scan.
         try {
@@ -758,6 +760,7 @@ class PatchImportActivity : LocalizedActivity() {
             handledScanFailure = failure
             val spec = snapshot.spec ?: sourceSpec
             if (failure.failure == PatchScanFailure.CANCELLED) {
+                dismissPatchNotification(PatchScanService.NOTIFICATION_ID)
                 showStep(Step.PICK)
             } else if (failure.failure == PatchScanFailure.PASSWORD && spec != null) {
                 askPassword(spec.displayName, allowNoPassword = false) { password ->
@@ -1172,6 +1175,7 @@ class PatchImportActivity : LocalizedActivity() {
         fastScan: Boolean,
     ) {
         try {
+            dismissPatchNotification(PatchScanService.NOTIFICATION_ID)
             PatchScanService.clearResult(this)
             PatchInstallService.clearResult()
             installRequestedAt = System.currentTimeMillis()
@@ -1876,8 +1880,17 @@ class PatchImportActivity : LocalizedActivity() {
 
     // ---- result ------------------------------------------------------------
 
+    private fun dismissPatchNotification(id: Int) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { manager.cancel(id) }
+    }
+
     private fun showResult(kind: ResultKind, detail: String? = null) {
         installing = false
+        // The result is on screen, so its progress notification has done
+        // its job and goes away now instead of lingering in the shade.
+        dismissPatchNotification(PatchScanService.NOTIFICATION_ID)
+        dismissPatchNotification(PatchInstallService.NOTIFICATION_ID)
         // One event per shown result; a duplicate resolution must not double
         // the log or change what the player sees.
         val resultKey = kind.name + '|' + detail.orEmpty()
