@@ -867,39 +867,36 @@ class PausePanel(
 
     // ---- volume (live, Graphics page) --------------------------------------
     //
-    // Master, music and effects, stored and pushed as they move.
-    // Effects is the game's other sound together: commentary, crowd
-    // and effects reach the output as one mix.
+    // Master and music, stored and pushed as they move. There is no
+    // effects slider: device logs show the guest mixer only ever asks
+    // for the music category, so effects, commentary and crowd cannot
+    // be scaled apart from the master.
 
-    private fun volumeValue(index: Int): Int = when (index) {
-        0 -> prefs.volumeMaster
-        1 -> prefs.volumeMusic
-        else -> prefs.volumeEffects
-    }
+    private fun volumeValue(index: Int): Int =
+        if (index == 0) prefs.volumeMaster else prefs.volumeMusic
 
-    private fun volumeLabelText(index: Int): String = when (index) {
-        0 -> activity.getString(R.string.volume_master, prefs.volumeMaster)
-        1 -> activity.getString(R.string.volume_music, prefs.volumeMusic)
-        else -> activity.getString(R.string.volume_effects, prefs.volumeEffects)
-    }
+    private fun volumeLabelText(index: Int): String =
+        if (index == 0) {
+            activity.getString(R.string.volume_master, prefs.volumeMaster)
+        } else {
+            activity.getString(R.string.volume_music, prefs.volumeMusic)
+        }
 
     private fun bindVolume(panel: View) {
         volumeBars = listOf(
             panel.findViewById(R.id.panel_volume_master),
             panel.findViewById(R.id.panel_volume_music),
-            panel.findViewById(R.id.panel_volume_effects),
         )
         volumeLabels = listOf(
             panel.findViewById(R.id.panel_volume_master_label),
             panel.findViewById(R.id.panel_volume_music_label),
-            panel.findViewById(R.id.panel_volume_effects_label),
         )
         volumeBars.forEachIndexed { index, bar ->
             bindBar(bar) { progress ->
-                when (index) {
-                    0 -> prefs.volumeMaster = progress
-                    1 -> prefs.volumeMusic = progress
-                    else -> prefs.volumeEffects = progress
+                if (index == 0) {
+                    prefs.volumeMaster = progress
+                } else {
+                    prefs.volumeMusic = progress
                 }
                 volumeLabels[index].text = volumeLabelText(index)
                 host.panelVolumeChanged()

@@ -356,9 +356,9 @@ class Prefs(context: Context) {
         set(value) = store.edit().putInt(KEY_GRADE_SHARPNESS, value.coerceIn(0, 100)).apply()
 
     /**
-     * Panel volume, live: master scales the final mix, music and
-     * effects go through the guest mixer's voice categories.
-     * 100 is the game's own level.
+     * Panel volume, live: master scales the final mix, music goes
+     * through the guest mixer's music voice category. 100 is the
+     * game's own level.
      */
     var volumeMaster: Int
         get() = store.getInt(KEY_VOLUME_MASTER, 100).coerceIn(0, 100)
@@ -368,8 +368,11 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_VOLUME_MUSIC, 100).coerceIn(0, 100)
         set(value) = store.edit().putInt(KEY_VOLUME_MUSIC, value.coerceIn(0, 100)).apply()
 
+    // No effects slider: the guest mixer only ever asks for the music
+    // category in device logs, so a stored effects level (a player may
+    // have left it at 0) must not reach the runtime.
     var volumeEffects: Int
-        get() = store.getInt(KEY_VOLUME_EFFECTS, 100).coerceIn(0, 100)
+        get() = 100
         set(value) = store.edit().putInt(KEY_VOLUME_EFFECTS, value.coerceIn(0, 100)).apply()
 
     /** The volume section's BAWAAN button: the game's own levels. */

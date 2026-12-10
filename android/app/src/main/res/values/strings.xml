@@ -487,8 +487,7 @@
     <string name="volume_section">Volume</string>
     <string name="volume_master">Master volume: %1$d%%</string>
     <string name="volume_music">Music volume: %1$d%%</string>
-    <string name="volume_effects">Effects volume: %1$d%%</string>
-    <string name="volume_hint">Master applies at once. Music and effects are read by the game mixer, so a track already playing keeps its level until the next track or restart.</string>
+    <string name="volume_hint">Master and music apply at once. Effects, commentary and crowd follow the master volume; the game does not expose them separately.</string>
     <string name="grade_section">Colour grade</string>
     <string name="grade_brightness">Brightness: %1$s</string>
     <string name="grade_contrast">Contrast: %1$d%%</string>
