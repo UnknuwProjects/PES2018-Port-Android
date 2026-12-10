@@ -43,6 +43,29 @@
 
 namespace vk::dynscale
 {
+    // How many pixels wide a surface is, from its pitch and the title's
+    // sample count (0 = 1x, 1 = 2x stacked, 2 = 4x two by two): the frame
+    // drawn multisampled is a 640 pitch at 4x, and it is the same 1280
+    // pixels as the 1x surface beside it.
+    inline constexpr uint32_t SurfacePixelsWide(uint32_t pitch, uint32_t samples)
+    {
+        return pitch << (samples >= 2 ? 1u : 0u);
+    }
+
+    // The scene scale a surface is drawn at: full-frame surfaces only, so
+    // the shadow maps, effect buffers and kit compositions keep their
+    // sizes. Judged by pixels, not pitch -- the 640-pitch 4x frame kept
+    // scale 1 while its depth surface followed the scene scale down, and
+    // once that fell under half, the pass's render area (the smaller of
+    // the two host images) cut the picture's right side off black.
+    inline constexpr float ScaleForSurface(uint32_t pitch, uint32_t samples,
+                                           float sceneScale, uint32_t internalScale)
+    {
+        return (internalScale == 1 && SurfacePixelsWide(pitch, samples) >= 1152)
+                   ? sceneScale
+                   : 1.0f;
+    }
+
     class Controller
     {
     public:

@@ -425,6 +425,40 @@ namespace
               "target: and reaches it in one decision, not a walk");
     }
 
+    void SurfaceScale()
+    {
+        using vk::dynscale::ScaleForSurface;
+        using vk::dynscale::SurfacePixelsWide;
+        // The frame drawn multisampled: a 640 pitch at 4x is 1280 pixels.
+        Check(SurfacePixelsWide(640, 2) == 1280, "surface: 640 at 4x is 1280 pixels");
+        Check(SurfacePixelsWide(1280, 1) == 1280, "surface: 2x stacks, width stands");
+        Check(ScaleForSurface(640, 2, 0.4375f, 1) == 0.4375f,
+              "surface: the 4x frame follows the scene scale");
+        Check(ScaleForSurface(1280, 0, 0.4375f, 1) == 0.4375f,
+              "surface: the 1x frame follows the scene scale");
+        Check(ScaleForSurface(640, 0, 0.4375f, 1) == 1.0f,
+              "surface: a 640-wide effect buffer keeps its size");
+        Check(ScaleForSurface(1040, 0, 0.4375f, 1) == 1.0f,
+              "surface: under full-frame keeps its size");
+        Check(ScaleForSurface(640, 2, 0.4375f, 2) == 1.0f,
+              "surface: inert above internal scale 1");
+
+        // The replay's cut right side, at the logged 7/16: the colour
+        // surface at scale 1 was 640 host pixels, its depth surface at
+        // 7/16 was 560, and the pass opened over the smaller -- 87.5% of
+        // the picture, black beyond. At the scene scale both ways the
+        // render area is the whole colour image.
+        const float scene = 7.0f / 16.0f;
+        const uint32_t oldColourHost = 640;
+        const uint32_t depthHost = uint32_t(1280 * scene);
+        Check(depthHost == 560 && depthHost * 8 == oldColourHost * 7,
+              "surface: the old pairing clipped at 87.5%");
+        const uint32_t colourHost =
+            uint32_t(640 * ScaleForSurface(640, 2, scene, 1));
+        Check(colourHost == 280 && colourHost < depthHost,
+              "surface: the fixed pairing opens over the whole colour image");
+    }
+
     void Bounds()
     {
         Controller c;
@@ -451,6 +485,7 @@ int main()
     GpuMs();
     QualityFirst();
     TargetRate();
+    SurfaceScale();
     Bounds();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

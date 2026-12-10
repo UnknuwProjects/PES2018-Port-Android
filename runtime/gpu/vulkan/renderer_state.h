@@ -842,12 +842,11 @@ namespace vk::renderer::detail
     {
         return { HostCoord(x, scale), HostCoord(y, scale), z };
     }
-    // The scene render scale for a surface this wide: full-frame surfaces only
-    // (1152 and up -- the console's 1280-wide frame), so the shadow maps,
-    // effect buffers and kit compositions keep their sizes.
-    inline float SceneScaleFor(uint32_t width)
+    // The scene render scale for a surface: full-frame surfaces only, by
+    // pixels rather than pitch (dynamic_scale.h ScaleForSurface).
+    inline float SceneScaleFor(uint32_t width, uint32_t samples = 0)
     {
-        return (g.scale == 1 && width >= 1152) ? g.sceneScale : 1.0f;
+        return vk::dynscale::ScaleForSurface(width, samples, g.sceneScale, g.scale);
     }
 
     inline uint32_t FindMemory(uint32_t allowed, VkMemoryPropertyFlags want)

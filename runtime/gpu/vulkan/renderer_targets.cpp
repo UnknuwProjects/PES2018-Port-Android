@@ -505,7 +505,7 @@ namespace vk::renderer::detail
         target.height = height;
         target.tile = key.baseTile;
         target.pitch = key.pitch;
-        target.scale = SceneScaleFor(width);
+        target.scale = SceneScaleFor(width, key.samples);
         target.format = VkFormat(key.format);
         target.guestFormat = guestFormat;
         target.samples = HostSamples(key.samples);
@@ -575,7 +575,12 @@ namespace vk::renderer::detail
         RetireBeforeDestroy();
         for (auto found = g.targets.begin(); found != g.targets.end();)
         {
-            if (found->second.width >= 1152 && found->second.scale != wanted)
+            // By pixels, not pitch: the 640-pitch 4x frame is full-frame
+            // too, and left at its old scale it pairs with a depth surface
+            // at the new one (dynamic_scale.h ScaleForSurface).
+            if (found->second.scale != vk::dynscale::ScaleForSurface(
+                                           found->second.width, found->first.samples,
+                                           wanted, g.scale))
             {
                 DestroyTarget(found->second);
                 found = g.targets.erase(found);
@@ -765,13 +770,6 @@ namespace vk::renderer::detail
 
         // Both attachments of a pass have to be drawn at one scale.
         const float scale = colourView ? colour.scale : depth.scale;
-        if (colourView && depthView && colour.scale != depth.scale)
-        {
-            static std::atomic<int> told{ 0 };
-            if (told++ < 4)
-                LOGW("renderer: a pass pairs a %ux%u colour surface at scale %.2f with a %ux%u depth surface at %.2f",
-                     colour.width, colour.height, colour.scale, depth.width, depth.height, depth.scale);
-        }
         uint32_t maxW = HostOf(width, scale);
         uint32_t maxH = HostOf(height, scale);
         if (colourView)
@@ -783,6 +781,28 @@ namespace vk::renderer::detail
         {
             maxW = std::min(maxW, HostOf(depth.width, depth.scale));
             maxH = std::min(maxH, HostOf(depth.height, depth.scale));
+        }
+        // A pass whose render area is smaller than its colour image leaves
+        // the rest of that image black -- the replay's cut right side.
+        // Named whenever the pairing changes, so one run says whether any
+        // pass still clips, and at what scales.
+        if (colourView && depthView &&
+            (colour.scale != depth.scale ||
+             maxW < HostOf(colour.width, colour.scale)))
+        {
+            static uint64_t told = 0;
+            const uint64_t signature =
+                (uint64_t(colour.width) << 48) | (uint64_t(depth.width) << 32) |
+                (uint64_t(uint32_t(colour.scale * 16.0f)) << 16) |
+                uint64_t(uint32_t(depth.scale * 16.0f));
+            if (signature != told)
+            {
+                told = signature;
+                LOGW("renderer: a pass pairs a %ux%u colour surface at scale %.4g with a %ux%u depth surface at %.4g; render area %ux%u of %ux%u",
+                     colour.width, colour.height, colour.scale, depth.width, depth.height,
+                     depth.scale, maxW, maxH, HostOf(colour.width, colour.scale),
+                     HostOf(colour.height, colour.scale));
+            }
         }
         const VkExtent2D full{ std::max(1u, maxW), std::max(1u, maxH) };
         // The part of it this pass is opened over: never more than all of it.
