@@ -49,6 +49,7 @@ import com.pes2017.recomp.patch.install.RecoveryReport
 import java.io.File
 import java.util.Locale
 import java.util.Properties
+import kotlin.concurrent.thread
 
 /**
  * Importing a PATCH, in the order the approved flow asks for: source
