@@ -768,32 +768,88 @@ GUEST_HOOK(831B4F60)
 
 
 // Camera mod (camera_mod.h): the panel's height/zoom/FOV/angle
-// sliders, live through PES17_CAMERA_* (-100..100, 0 is the title's
-// own camera). The two match-camera compute functions write
-// { target xyz, eye xyz at +16, view angle at +64 } into r4; the hook
-// runs the original first, then moves the eye around the target.
-// All sliders at zero writes nothing back.
+// sliders and the free camera, live through PES17_CAMERA_*
+// (-100..100, 0 is the title's own camera). The hook sits on the
+// scene-camera apply, sub_834AB788 (self r3, camera r4: eye +0,
+// target +12, up +24, near +36, far +40, fov +48, aspect +52 --
+// read off its lookat/projection calls, and the widescreen diag log
+// proved this path runs per frame in a match). The earlier hooks on
+// sub_8292A458/sub_8292B0C0 never fired in a match (beta-836d038
+// log: extreme sliders and free camera on, zero "camera mod"
+// lines, and the held sticks froze the player). The struct is the
+// title's own persistent camera, so the original fields are saved,
+// the moved ones written for this call only, then restored --
+// nothing compounds frame to frame. Broadcast-shaped cameras only
+// (SceneShaped); square shadow/secondary cameras pass untouched.
 namespace cameramodhook
 {
     inline float Read(uint32_t address) { return float(*GuestPtr<be<float>>(address)); }
     inline void Write(uint32_t address, float value) { *GuestPtr<be<float>>(address) = value; }
 
-    inline void Apply(uint32_t out)
+    struct Saved
     {
-        if (!out) return;
+        bool active = false;
+        uint32_t cam = 0;
+        cameramod::Camera camera{};
+    };
+
+    inline int64_t NowMs()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
+    inline Saved Apply(uint32_t cam)
+    {
+        Saved saved;
+        if (!cam) return saved;
         static env::LiveValue& freeCam = env::Live("PES17_CAMERA_FREE");
+        static env::LiveValue& height = env::Live("PES17_CAMERA_HEIGHT");
+        static env::LiveValue& zoom = env::Live("PES17_CAMERA_ZOOM");
+        static env::LiveValue& fov = env::Live("PES17_CAMERA_FOV");
+        static env::LiveValue& angle = env::Live("PES17_CAMERA_ANGLE");
+        const bool free = env::LiveReal(freeCam) != 0;
+        const cameramod::Params params{ env::LiveReal(height) / 100.0,
+                                        env::LiveReal(zoom) / 100.0,
+                                        env::LiveReal(fov) / 100.0,
+                                        env::LiveReal(angle) / 100.0 };
         static cameramod::FreeCam state;
         static std::mutex lock;
         static std::chrono::steady_clock::time_point last{};
-        if (env::LiveReal(freeCam) != 0)
+        if (!free)
         {
-            cameramod::Camera camera{};
-            for (int i = 0; i < 3; i++)
+            std::lock_guard guard(lock);
+            if (state.seeded)
             {
-                camera.target[i] = Read(out + 4 * i);
-                camera.eye[i] = Read(out + 16 + 4 * i);
+                state.Reset();
+                last = {};
+                LOGI("camera mod: free camera off, title camera restored");
             }
-            camera.viewAngle = Read(out + 64);
+            if (!cameramod::Active(cameramod::Clamped(params))) return saved;
+        }
+        cameramod::Camera camera{};
+        for (int i = 0; i < 3; i++)
+        {
+            camera.eye[i] = Read(cam + 4 * i);
+            camera.target[i] = Read(cam + 12 + 4 * i);
+        }
+        camera.viewAngle = Read(cam + 48);
+        const float aspect = Read(cam + 52);
+        if (!cameramod::SceneShaped(camera.viewAngle, aspect, Read(cam + 36),
+                                    Read(cam + 40), camera))
+            return saved;
+        static std::atomic<uint64_t> hits{ 0 };
+        const uint64_t hit = hits.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (hit <= 3 || hit % 1800 == 0)
+            LOGI("camera mod: scene camera #%llu eye %.1f %.1f %.1f target "
+                 "%.1f %.1f %.1f fov %.3f aspect %.3f free %d",
+                 (unsigned long long)hit, camera.eye[0], camera.eye[1],
+                 camera.eye[2], camera.target[0], camera.target[1],
+                 camera.target[2], camera.viewAngle, aspect, free ? 1 : 0);
+        cameramod::Camera moved;
+        if (free)
+        {
             cameramod::FreeInput in;
 #ifdef PES17_ANDROID
             android::input::Pad pad;
@@ -812,64 +868,50 @@ namespace cameramodhook
                 ? std::chrono::duration<double>(now - last).count() : 0;
             last = now;
             const bool wasSeeded = state.seeded;
-            const cameramod::Camera moved = state.Step(camera, in, dt);
-            if (!wasSeeded && state.seeded)
+            moved = state.Step(camera, in, dt);
+            if (!state.seeded) return saved;
+            if (!wasSeeded)
                 LOGI("camera mod: free camera on (left stick moves, right stick looks, triggers rise/sink)");
-            for (int i = 0; i < 3; i++)
-            {
-                Write(out + 4 * i, moved.target[i]);
-                Write(out + 16 + 4 * i, moved.eye[i]);
-            }
-            return;
+            cameramod::StampFreeAlive(NowMs());
         }
+        else
         {
-            std::lock_guard guard(lock);
-            if (state.seeded)
-            {
-                state.Reset();
-                last = {};
-                LOGI("camera mod: free camera off, title camera restored");
-            }
+            moved = cameramod::Apply(camera, params);
+            static std::atomic<int> announced{ 0 };
+            if (announced++ == 0)
+                LOGI("camera mod: active (height %.0f zoom %.0f fov %.0f angle %.0f)",
+                     params.height * 100, params.zoom * 100, params.fov * 100,
+                     params.angle * 100);
         }
-        static env::LiveValue& height = env::Live("PES17_CAMERA_HEIGHT");
-        static env::LiveValue& zoom = env::Live("PES17_CAMERA_ZOOM");
-        static env::LiveValue& fov = env::Live("PES17_CAMERA_FOV");
-        static env::LiveValue& angle = env::Live("PES17_CAMERA_ANGLE");
-        const cameramod::Params params{ env::LiveReal(height) / 100.0,
-                                        env::LiveReal(zoom) / 100.0,
-                                        env::LiveReal(fov) / 100.0,
-                                        env::LiveReal(angle) / 100.0 };
-        if (!cameramod::Active(cameramod::Clamped(params))) return;
-        cameramod::Camera camera{};
+        saved.active = true;
+        saved.cam = cam;
+        saved.camera = camera;
         for (int i = 0; i < 3; i++)
         {
-            camera.target[i] = Read(out + 4 * i);
-            camera.eye[i] = Read(out + 16 + 4 * i);
+            Write(cam + 4 * i, moved.eye[i]);
+            Write(cam + 12 + 4 * i, moved.target[i]);
         }
-        camera.viewAngle = Read(out + 64);
-        const cameramod::Camera moved = cameramod::Apply(camera, params);
-        for (int i = 0; i < 3; i++) Write(out + 16 + 4 * i, moved.eye[i]);
-        Write(out + 64, moved.viewAngle);
-        static std::atomic<int> announced{ 0 };
-        if (announced++ == 0)
-            LOGI("camera mod: active (height %.0f zoom %.0f fov %.0f angle %.0f)",
-                 params.height * 100, params.zoom * 100, params.fov * 100,
-                 params.angle * 100);
+        Write(cam + 48, moved.viewAngle);
+        return saved;
+    }
+
+    inline void Restore(const Saved& saved)
+    {
+        if (!saved.active) return;
+        for (int i = 0; i < 3; i++)
+        {
+            Write(saved.cam + 4 * i, saved.camera.eye[i]);
+            Write(saved.cam + 12 + 4 * i, saved.camera.target[i]);
+        }
+        Write(saved.cam + 48, saved.camera.viewAngle);
     }
 }
 
-GUEST_HOOK(8292A458)
+GUEST_HOOK(834AB788)
 {
-    const uint32_t out = ctx.r4.u32;
-    GUEST_ORIG(8292A458)(ctx, base);
-    cameramodhook::Apply(out);
-}
-
-GUEST_HOOK(8292B0C0)
-{
-    const uint32_t out = ctx.r4.u32;
-    GUEST_ORIG(8292B0C0)(ctx, base);
-    cameramodhook::Apply(out);
+    const cameramodhook::Saved saved = cameramodhook::Apply(ctx.r4.u32);
+    GUEST_ORIG(834AB788)(ctx, base);
+    cameramodhook::Restore(saved);
 }
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits

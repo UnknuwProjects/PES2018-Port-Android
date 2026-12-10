@@ -14,6 +14,8 @@
 #include "../online/service.h"
 #include "../player.h"
 #include "../env.h"
+#include "../camera_mod.h"
+#include <chrono>
 #include "../signin.h"
 #include "../stutters.h"
 #include "../gpu/vulkan/renderer.h"
@@ -418,7 +420,10 @@ PPC_FUNC(__imp__XamInputGetState)
                                 v.axes[3] ? v.axes[3] : (connected ? real.rightY : int16_t(0)) };
             uint8_t triggers[2] = { std::max(v.triggers[0], connected ? real.leftTrigger : uint8_t(0)),
                                     std::max(v.triggers[1], connected ? real.rightTrigger : uint8_t(0)) };
-            if (user == 0 && env::LiveReal("PES17_CAMERA_FREE") != 0)
+            if (user == 0 && env::LiveReal("PES17_CAMERA_FREE") != 0 &&
+                cameramod::FreeAlive(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch())
+                                         .count()))
                 axes[0] = axes[1] = axes[2] = axes[3] = 0;
             Latch& latch = g_latch[user & 3];
             if (latch.buttons != buttons || std::memcmp(latch.triggers, triggers, 2) ||
@@ -475,7 +480,10 @@ PPC_FUNC(__imp__XamInputGetState)
         // The free camera flies on user 0's sticks; the guest's copy
         // holds still so the player does not run while it flies.
         // Buttons still pass, so pause and menus keep working.
-        if (user == 0 && env::LiveReal("PES17_CAMERA_FREE") != 0)
+        if (user == 0 && env::LiveReal("PES17_CAMERA_FREE") != 0 &&
+            cameramod::FreeAlive(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch())
+                                     .count()))
             axes[0] = axes[1] = axes[2] = axes[3] = 0;
 
         Latch& latch = g_latch[user & 3];

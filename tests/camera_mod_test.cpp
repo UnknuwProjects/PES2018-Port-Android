@@ -122,6 +122,26 @@ int main()
         Check(reseeded.eye[2] == base.eye[2], "reset reseeds from the title camera");
     }
 
+
+    // Scene-camera guard: broadcast-shaped passes, square shadow
+    // cameras and degenerate structs do not.
+    Check(cameramod::SceneShaped(0.425f, 2.2222f, 0.9f, 250.0f, base),
+          "broadcast scene camera is shaped");
+    Check(!cameramod::SceneShaped(1.176f, 1.0f, 0.5f, 400.0f, base),
+          "square shadow camera is left alone");
+    Check(!cameramod::SceneShaped(0.0f, 2.2222f, 0.9f, 250.0f, base),
+          "zero fov is left alone");
+    Check(!cameramod::SceneShaped(0.425f, 2.2222f, 250.0f, 0.9f, base),
+          "inverted planes are left alone");
+
+    // Heartbeat: sticks are held only while the free camera
+    // actually flies; a dead hook never freezes the player.
+    Check(!cameramod::FreeAlive(100000), "no heartbeat, no stick hold");
+    cameramod::StampFreeAlive(100000);
+    Check(cameramod::FreeAlive(100500), "fresh heartbeat holds sticks");
+    Check(!cameramod::FreeAlive(101500), "stale heartbeat releases sticks");
+    Check(!cameramod::FreeAlive(99999), "future stamp does not hold");
+
     std::printf("camera-mod: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

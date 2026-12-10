@@ -11,7 +11,9 @@
 // choice, smoothing and ball tracking stay in charge. Every slider at
 // zero is the identity, byte for byte.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 
 namespace cameramod
 {
@@ -89,6 +91,46 @@ namespace cameramod
     // switching it off just stops writing, and the title's camera is
     // back exactly as computed. Left stick moves, right stick looks,
     // triggers sink and rise.
+    // The scene camera sub_834AB788 consumes each frame: eye +0,
+    // target +12, up +24, near +36, far +40, fov +48, aspect +52.
+    // Only the broadcast-shaped ones are ours to move: square
+    // shadow/secondary cameras and degenerate structs pass through.
+    inline bool SceneShaped(float fov, float aspect, float nearPlane,
+                            float farPlane, const Camera& camera)
+    {
+        if (!(aspect > 1.2f && aspect < 3.2f)) return false;
+        if (!(fov > 0.05f && fov < 1.6f)) return false;
+        if (!(nearPlane > 0.0f && farPlane > nearPlane)) return false;
+        double d2 = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            const double d = double(camera.eye[i]) - camera.target[i];
+            if (!std::isfinite(d)) return false;
+            d2 += d * d;
+        }
+        return d2 > 0.01 && d2 < 40000.0;
+    }
+
+    // Free-camera heartbeat: the hook stamps it every frame it
+    // actually flies the camera. Input holds the guest's sticks
+    // still only while this is fresh, so a free camera that never
+    // reaches a live hook can never freeze the player (the
+    // beta-836d038 bug: sticks held, camera unmoved).
+    inline std::atomic<int64_t>& FreeHeartbeatMs()
+    {
+        static std::atomic<int64_t> stamp{ 0 };
+        return stamp;
+    }
+    inline void StampFreeAlive(int64_t nowMs)
+    {
+        FreeHeartbeatMs().store(nowMs, std::memory_order_relaxed);
+    }
+    inline bool FreeAlive(int64_t nowMs)
+    {
+        const int64_t stamp = FreeHeartbeatMs().load(std::memory_order_relaxed);
+        return stamp != 0 && nowMs - stamp >= 0 && nowMs - stamp < 1000;
+    }
+
     struct FreeInput
     {
         double moveX = 0, moveY = 0;  // left stick, -1..1, Y up
