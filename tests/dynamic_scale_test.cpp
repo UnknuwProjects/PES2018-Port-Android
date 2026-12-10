@@ -385,6 +385,10 @@ namespace
               "target: 45 fps budgets 17.3 ms of passes");
         Check(Controller::BudgetMsForFps(60) > 12.9 && Controller::BudgetMsForFps(60) < 13.1,
               "target: 60 fps budgets 13.0 ms of passes");
+        Check(Controller::BudgetMsForFps(120) > 6.4 && Controller::BudgetMsForFps(120) < 6.6,
+              "target: 120 fps budgets 6.5 ms of passes");
+        Check(Controller::BudgetMsForFps(165) > 4.6 && Controller::BudgetMsForFps(165) < 4.8,
+              "target: 165 fps budgets 4.7 ms of passes");
         // Quality-first's raised floor stands at 30 and gives the full
         // range back at 45/60, where it would block the lock.
         Check(Controller::FloorForTarget(12, true, 30, true) == 9, "target: quality floor stands at 30");

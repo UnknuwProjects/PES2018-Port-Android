@@ -17,6 +17,7 @@
     <string name="qg_scene_unused">Escala de renderização: %1$d%% (não usado acima de 1x; %2$d×%3$d)</string>
     <string name="qg_scale">Resolução interna: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Limite de quadros: %1$d</string>
+    <string name="qg_fps_unlimited">Limite de quadros: sem limite</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>
     <string name="qg_fsr">Upscaler FSR</string>
     <string name="qg_heat">Reduzir a imagem quando o celular esquentar</string>
@@ -397,7 +398,7 @@
     <string name="msaa">Bordas suaves (multisampling)</string>
     <string name="msaa_hint">Impede que as linhas finas do gramado se quebrem em traços. Barato na maioria dos celulares; desligue se a partida engasgar.</string>
     <string name="prefer_60">Travar a tela em 60 Hz</string>
-    <string name="prefer_60_hint">O quadro do console é um quadro de 60 Hz. Travar evita ritmo irregular e economiza bateria em telas de 90/120 Hz.</string>
+    <string name="prefer_60_hint">O quadro do console é um quadro de 60 Hz. Com limite de 60 ou menos, travar evita ritmo irregular e economiza bateria em telas de 90/120 Hz. Acima de 60, a tela é pedida na velocidade escolhida.</string>
     <string name="scene_scale">Qualidade de renderização da partida: %1$d%% (%2$d×%3$d)</string>
     <string name="scene_scale_unused">Qualidade de renderização da partida: %1$d%% (sem uso acima de 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Tamanho da bola: %1$d%%</string>
@@ -446,10 +447,10 @@
     <string name="game_text_state_other">Agora o texto do jogo está no inglês original do jogo.</string>
     <string name="widescreen_hint">Ajusta a câmera do jogo ao formato da tela e preenche a tela inteira, em vez de mostrar faixas pretas: vista mais larga em celulares largos, mais alta em tablets. Menus e a barra de placar são esticados conforme o formato da tela. Vale no próximo início.</string>
     <string name="fps_limit">Limite de quadros: %1$d FPS</string>
-    <string name="fps_limit_off">Limite de quadros: desligado (60 FPS)</string>
-    <string name="fps_limit_hint">Tira a partida do ritmo de 60 Hz e a limita a esta quantidade de quadros por segundo. Mais baixo é mais frio e dura mais. Numa tela de 60 Hz, 30 dá o movimento mais uniforme; de 35 a 55 pode trepidar.</string>
+    <string name="fps_limit_unlimited">Limite de quadros: sem limite</string>
+    <string name="fps_limit_hint">De 30 a 165 FPS, e depois sem limite. Acima de 60 precisa de uma tela que atualize nessa velocidade (90/120/144/165 Hz) e um celular capaz de desenhar; o jogo nunca mostra mais que a tela. Mais baixo é mais frio e dura mais.</string>
     <string name="lock_fps">Travar FPS</string>
-    <string name="lock_fps_hint">A resolução dinâmica mira no limite de quadros que você escolheu (de 30 a 60) e baixa a escala de renderização o quanto precisar para segurar, então a imagem pode suavizar em vez de perder quadros. A geração de quadros só funciona com limite 30; acima de 30 são quadros reais. Vale ao vivo pelo painel.</string>
+    <string name="lock_fps_hint">A resolução dinâmica mira no limite de quadros que você escolheu (de 30 a 165, ou sem limite) e baixa a escala de renderização o quanto precisar para segurar, então a imagem pode suavizar em vez de perder quadros. A geração de quadros só funciona com limite 30; qualquer outro valor são quadros reais. Vale ao vivo pelo painel.</string>
     <string name="low_memory">Modo de pouca memória</string>
     <string name="low_memory_hint">Pula o buffer de sombras de vértices grande. Use em celulares de 6 GB ou menos, ou se a partida for encerrada em segundo plano.</string>
     <string name="texture_budget_auto">Memória de texturas: escolhida para este celular</string>

@@ -475,8 +475,7 @@ namespace vk::renderer::detail
         const bool gpuWanted = env::LiveFlag(gpuValue);
         const bool quality = env::LiveFlag(qualityValue);
         const bool lock = env::LiveFlag(lockValue);
-        const uint32_t limit = frame_rate::Limit();
-        uint32_t targetFps = limit ? std::min(limit, 240u) : 60u;
+        uint32_t targetFps = frame_rate::TargetFps();
         if (env::LiveFlag(framegenValue)) targetFps = std::min(targetFps, 30u);
         const float ball = float(std::clamp(env::LiveReal(ballValue, 1.0), 1.0, 10.0));
         const int ceiling16 = scene16;

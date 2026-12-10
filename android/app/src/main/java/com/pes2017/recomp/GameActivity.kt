@@ -367,8 +367,9 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         window.setSustainedPerformanceMode(!noSustained)
         Trail.note(this, "game: sustained performance mode ${if (noSustained) "off" else "on"}")
         watchThermalStatus()
-        // Frame generation pairs a 30 fps game with a 60 Hz screen (PES17_FRAMEGEN).
-        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.fpsLimit >= 60) request60Hz()
+        // Frame generation pairs a 30 fps game with a 60 Hz screen; a limit
+        // above 60 (or unlimited) asks for that refresh instead.
+        requestRefreshFor(prefs.fpsLimit, prefs.frameGeneration)
 
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -821,22 +822,23 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             getExternalFilesDir(null)?.let { File(it, "fps_limit") }?.takeIf { it.isFile }?.readText()?.trim()
         } catch (_: Exception) { null }
         // Lock FPS aims dynamic resolution at the limit picked
-        // (30/45/60); frame generation only pairs with 30
+        // (30 to 165, or unlimited); frame generation only pairs with 30
         // (DeviceProfile.effectiveFrameRate).
         val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
             prefs.fpsLimit, prefs.frameGeneration,
         )
         Trail.note(
             this,
-            "game: frame rate $effectiveFps fps${if (prefs.lockFps) " locked" else ""}" +
+            "game: frame rate ${if (effectiveFps == 0) "unlimited" else "$effectiveFps fps"}" +
+                "${if (prefs.lockFps) " locked" else ""}" +
                 if (effectiveFrameGen) " with frame generation" else "",
         )
         NativeBridge.nativeSetOption("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
         NativeBridge.nativeSetOption("PES17_LOCK_FPS", if (prefs.lockFps) "1" else "0")
         val fpsLimit = when {
             effectiveFrameGen -> "30"
-            effectiveFps < 60 -> effectiveFps.toString()
-            else -> ""
+            effectiveFps == 60 -> ""
+            else -> effectiveFps.toString()
         }
         NativeBridge.nativeSetOption("PES17_FPS_LIMIT", fpsOverride?.takeIf { it.isNotEmpty() } ?: fpsLimit)
         NativeBridge.nativeSetOption(
@@ -984,24 +986,43 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         quit()
     }
 
-    /** Ask the display for its 60 Hz mode, at boot or when framegen turns on live. */
-    private fun request60Hz() {
+    /**
+     * Ask the display for the refresh the frame rate needs: 60 Hz for
+     * frame generation and for limits at or under 60 when the player
+     * prefers it, the chosen rate above 60, and the fastest mode the
+     * screen offers when unlimited. The mode is picked at the current
+     * resolution, the smallest refresh that covers the target.
+     */
+    private fun requestRefreshFor(fpsLimit: Int, frameGeneration: Boolean) {
+        val (_, frameGen) = DeviceProfile.effectiveFrameRate(fpsLimit, frameGeneration)
+        val target = when {
+            frameGen -> 60f
+            fpsLimit == DeviceProfile.FPS_UNLIMITED -> Float.MAX_VALUE
+            fpsLimit > 60 -> fpsLimit.toFloat()
+            prefs.prefer60Hz -> 60f
+            else -> return
+        }
+        val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
+        else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        } ?: return
         val attributes = window.attributes
-        attributes.preferredRefreshRate = 60f
+        attributes.preferredRefreshRate = if (target == Float.MAX_VALUE) 0f else target
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
-            else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            }
-            if (displayObj != null) {
-                val mode60 = displayObj.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
-                if (mode60 != null) {
-                    attributes.preferredDisplayModeId = mode60.modeId
-                }
-            }
+            val current = displayObj.mode
+            val sameSize = displayObj.supportedModes.filter {
+                it.physicalWidth == current.physicalWidth &&
+                    it.physicalHeight == current.physicalHeight
+            }.ifEmpty { displayObj.supportedModes.toList() }
+            val mode = sameSize.filter { it.refreshRate >= target - 1f }
+                .minByOrNull { it.refreshRate }
+                ?: sameSize.maxByOrNull { it.refreshRate }
+            if (mode != null) attributes.preferredDisplayModeId = mode.modeId
         }
         window.attributes = attributes
+        Trail.note(this, "game: display refresh asked for " +
+            if (target == Float.MAX_VALUE) "the fastest mode" else "$target Hz")
     }
 
     /**
@@ -1040,15 +1061,15 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
             values.fps, values.frameGeneration,
         )
-        if (effectiveFrameGen || effectiveFps >= 60) request60Hz()
+        requestRefreshFor(values.fps, values.frameGeneration)
         send("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
         flag("PES17_LOCK_FPS", values.lockFps)
         send(
             "PES17_FPS_LIMIT",
             when {
                 effectiveFrameGen -> "30"
-                effectiveFps < 60 -> effectiveFps.toString()
-                else -> ""
+                effectiveFps == 60 -> ""
+                else -> effectiveFps.toString()
             },
         )
         send("PES17_FILL_SCREEN", if (values.fillScreen) "1" else "")

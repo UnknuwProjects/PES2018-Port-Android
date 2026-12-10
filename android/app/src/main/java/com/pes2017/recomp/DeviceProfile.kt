@@ -135,18 +135,34 @@ object DeviceProfile {
         "uploadTrim",
     )
 
+    /** The FPS slider: 30..165 in steps of 1, then unlimited (0). */
+    const val FPS_MIN = 30
+    const val FPS_MAX = 165
+    const val FPS_UNLIMITED = 0
+    const val FPS_SLIDER_MAX = FPS_MAX - FPS_MIN + 1
+
+    fun fpsForSlider(progress: Int): Int =
+        if (progress >= FPS_SLIDER_MAX) FPS_UNLIMITED else FPS_MIN + progress.coerceAtLeast(0)
+
+    fun sliderForFps(fpsLimit: Int): Int =
+        if (fpsLimit == FPS_UNLIMITED) FPS_SLIDER_MAX
+        else (fpsLimit.coerceIn(FPS_MIN, FPS_MAX) - FPS_MIN)
+
+    fun validFpsLimit(fpsLimit: Int): Int =
+        if (fpsLimit == FPS_UNLIMITED) FPS_UNLIMITED else fpsLimit.coerceIn(FPS_MIN, FPS_MAX)
+
     /**
      * What the frame-rate settings mean at a run's start. Lock FPS
      * does not move the limit: it tells dynamic resolution to aim
-     * its budget at the limit the player picked (30/45/60) and to
+     * its budget at the limit the player picked (30 to 165, or unlimited) and to
      * give the picture's scale whatever range holding it takes.
      * Frame generation makes one frame between two real ones at 30,
-     * so it only pairs with a 30 limit: a player who picks 45 or 60
+     * so it only pairs with a 30 limit: a player who picks anything else
      * asked for that many real frames, and the stored
      * frame-generation choice must not quietly hand them 30 instead.
      */
     fun effectiveFrameRate(fpsLimit: Int, frameGeneration: Boolean): Pair<Int, Boolean> =
-        fpsLimit to (frameGeneration && fpsLimit <= 30)
+        fpsLimit to (frameGeneration && fpsLimit == 30)
 
     /** Whether a GL renderer string names a Mali GPU. */
     fun isMali(renderer: String): Boolean = renderer.lowercase().contains("mali")

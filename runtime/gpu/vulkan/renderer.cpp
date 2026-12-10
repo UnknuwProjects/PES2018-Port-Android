@@ -288,8 +288,7 @@ bool vk::renderer::Initialise()
             g.gpuDynResFailedLogged = false;
             g.dynamicScale = g.heatScale || g.loadScale || g.gpuDynRes;
             {
-                const uint32_t limit = frame_rate::Limit();
-                uint32_t target = limit ? std::min(limit, 240u) : 60u;
+                uint32_t target = frame_rate::TargetFps();
                 if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
                 g.gpuDynResTargetFps = target;
                 g.gpuDynResCeiling = uint32_t(std::lround(g.sceneScale * 16.0f));
@@ -328,8 +327,7 @@ bool vk::renderer::Initialise()
             g.dynResQuality = env::LiveFlag("PES17_TESTING_DYNRES_QUALITY");
             g.gpuDynRes = false;
             g.heatScale = g.loadScale = g.dynamicScale = false;
-            const uint32_t limit = frame_rate::Limit();
-            uint32_t target = limit ? std::min(limit, 240u) : 60u;
+            uint32_t target = frame_rate::TargetFps();
             if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
             g.gpuDynResTargetFps = target;
             g.gpuDynResCeiling = 16;

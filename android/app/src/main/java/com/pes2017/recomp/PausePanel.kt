@@ -384,7 +384,7 @@ class PausePanel(
         }
         bindBar(sceneBar) { values.scene = ResolutionLabels.scenePercentForStep(it); sceneLabel.text = sceneLabelText(); touched() }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
-        bindBar(fpsBar) { values.fps = 30 + it; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
+        bindBar(fpsBar) { values.fps = DeviceProfile.fpsForSlider(it); fpsLabel.text = fpsLabelText(); touched() }
         bindBar(textureBar) {
             values.textureBudgetMB = if (it == 0) 0 else it * 128
             textureLabel.text = textureText(it); touched()
@@ -629,6 +629,10 @@ class PausePanel(
         refreshFooter()
     }
 
+    private fun fpsLabelText(): String =
+        if (values.fps == DeviceProfile.FPS_UNLIMITED) activity.getString(R.string.qg_fps_unlimited)
+        else activity.getString(R.string.qg_fps, values.fps)
+
     /** Push the staged values into every staged widget, quietly. */
     private fun refreshStaged() {
         quiet = true
@@ -642,8 +646,8 @@ class PausePanel(
         sceneLabel.text = sceneLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
         sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness)
-        fpsBar.progress = (values.fps - 30).coerceIn(0, 30)
-        fpsLabel.text = activity.getString(R.string.qg_fps, values.fps)
+        fpsBar.progress = DeviceProfile.sliderForFps(values.fps)
+        fpsLabel.text = fpsLabelText()
         textureBar.progress = if (values.textureBudgetMB <= 0) 0 else (values.textureBudgetMB / 128).coerceIn(1, 15)
         textureLabel.text = textureText(textureBar.progress)
         ballBar.progress = (values.ballScale - 100) / 10

@@ -17,6 +17,7 @@
     <string name="qg_scene_unused">Skala render: %1$d%% (tidak dipakai di atas 1x; %2$d×%3$d)</string>
     <string name="qg_scale">Resolusi internal: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Batas FPS: %1$d</string>
+    <string name="qg_fps_unlimited">Batas FPS: tanpa batas</string>
     <string name="qg_msaa">Anti-aliasing (MSAA)</string>
     <string name="qg_fsr">Upscaler FSR</string>
     <string name="qg_heat">Turunkan kualitas saat HP panas</string>
@@ -397,7 +398,7 @@
     <string name="msaa">Anti-aliasing (MSAA)</string>
     <string name="msaa_hint">Membuat garis lapangan tipis lebih halus. Ringan di kebanyakan HP; nonaktifkan jika pertandingan tersendat.</string>
     <string name="prefer_60">Kunci refresh rate ke 60 Hz</string>
-    <string name="prefer_60_hint">Game aslinya 60 Hz. Mengunci refresh rate membuat frame lebih rata dan menghemat baterai di layar 90/120 Hz.</string>
+    <string name="prefer_60_hint">Game aslinya 60 Hz. Di batas 60 ke bawah, mengunci refresh rate membuat frame lebih rata dan menghemat baterai di layar 90/120 Hz. Di atas 60, layar diminta refresh sesuai batas yang dipilih.</string>
     <string name="scene_scale">Skala render pertandingan: %1$d%% (%2$d×%3$d)</string>
     <string name="scene_scale_unused">Skala render pertandingan: %1$d%% (tidak dipakai di atas 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Ukuran bola: %1$d%%</string>
@@ -446,10 +447,10 @@
     <string name="game_text_state_other">Saat ini teks game berbahasa Inggris bawaan game.</string>
     <string name="widescreen_hint">Menyesuaikan kamera game dengan bentuk layar dan mengisi seluruh layar, bukan menampilkan bilah hitam: pandangan lebih lebar di HP lebar, lebih tinggi di tablet. Menu dan scoreboard melar mengikuti bentuk layar. Berlaku saat game dibuka berikutnya.</string>
     <string name="fps_limit">Batas FPS: %1$d FPS</string>
-    <string name="fps_limit_off">Batas FPS: nonaktif (60 FPS)</string>
-    <string name="fps_limit_hint">Membatasi game ke FPS yang dipilih, lepas dari ritme 60 Hz. FPS lebih rendah membuat HP lebih adem dan baterai lebih awet. Di layar 60 Hz, 30 FPS paling rata; 35 sampai 55 FPS bisa tersendat.</string>
+    <string name="fps_limit_unlimited">Batas FPS: tanpa batas</string>
+    <string name="fps_limit_hint">30 sampai 165 FPS, lalu tanpa batas. Di atas 60 butuh layar yang refresh-nya secepat itu (90/120/144/165 Hz) dan HP yang sanggup menggambarnya; game tidak pernah menampilkan lebih dari layarnya. FPS lebih rendah membuat HP lebih adem dan baterai lebih awet.</string>
     <string name="lock_fps">Kunci FPS</string>
-    <string name="lock_fps_hint">Resolusi dinamis menargetkan batas FPS yang kamu pilih (30 sampai 60) dan menurunkan skala render sejauh yang dibutuhkan untuk menahannya, jadi gambar bisa melunak daripada FPS-nya turun. Frame generation hanya bekerja di batas 30; di atas 30 adalah frame asli. Berlaku langsung dari panel.</string>
+    <string name="lock_fps_hint">Resolusi dinamis menargetkan batas FPS yang kamu pilih (30 sampai 165, atau tanpa batas) dan menurunkan skala render sejauh yang dibutuhkan untuk menahannya, jadi gambar bisa melunak daripada FPS-nya turun. Frame generation hanya bekerja di batas 30; selain itu adalah frame asli. Berlaku langsung dari panel.</string>
     <string name="low_memory">Mode memori rendah</string>
     <string name="low_memory_hint">Menonaktifkan shadow buffer vertex yang besar. Pakai di HP 6 GB atau kurang, atau kalau game tertutup saat di background.</string>
     <string name="texture_budget_auto">Memori tekstur: otomatis untuk HP ini</string>

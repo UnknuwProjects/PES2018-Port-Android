@@ -17,6 +17,7 @@
     <string name="qg_scene_unused">Render scale: %1$d%% (not used above 1x; %2$d×%3$d)</string>
     <string name="qg_scale">Internal resolution: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Frame rate limit: %1$d</string>
+    <string name="qg_fps_unlimited">Frame rate limit: unlimited</string>
     <string name="qg_msaa">Anti-aliasing (MSAA)</string>
     <string name="qg_fsr">FSR upscaler</string>
     <string name="qg_heat">Lower the picture as the phone heats</string>
@@ -403,7 +404,7 @@
     <string name="msaa">Smooth edges (multisampling)</string>
     <string name="msaa_hint">Keeps thin pitch lines from breaking into dashes. Cheap on most phones; turn it off if the match stutters.</string>
     <string name="prefer_60">Lock display to 60 Hz</string>
-    <string name="prefer_60_hint">The console\u2019s frame is a 60 Hz frame. Locking avoids uneven pacing and saves battery on 90/120 Hz screens.</string>
+    <string name="prefer_60_hint">The console frame is a 60 Hz frame. At a limit of 60 or under, locking avoids uneven pacing and saves battery on 90/120 Hz screens. Above 60 the screen is asked for the chosen rate instead.</string>
     <string name="scene_scale">Match render quality: %1$d%% (%2$d×%3$d)</string>
     <string name="scene_scale_unused">Match render quality: %1$d%% (unused above 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Ball size: %1$d%%</string>
@@ -452,10 +453,10 @@
     <string name="game_text_state_other">Right now the game\'s text is its own English.</string>
     <string name="widescreen_hint">Matches the game\'s camera to the screen\'s shape and fills the whole screen instead of showing black bars: a wider view on wide phones, a taller view on tablets. Menus and the score bar are stretched to the screen\'s shape. Takes effect on the next start.</string>
     <string name="fps_limit">Frame rate limit: %1$d FPS</string>
-    <string name="fps_limit_off">Frame rate limit: off (60 FPS)</string>
-    <string name="fps_limit_hint">Takes the match off the 60 Hz pacing and limits it to this many frames a second. Lower is cooler and longer-lasting. On a 60 Hz screen 30 gives the most even motion; 35 to 55 can judder.</string>
+    <string name="fps_limit_unlimited">Frame rate limit: unlimited</string>
+    <string name="fps_limit_hint">30 to 165 FPS, then unlimited. Above 60 needs a screen that refreshes that fast (90/120/144/165 Hz) and a phone that can draw it; the game never shows more than the screen. Lower is cooler and longer-lasting.</string>
     <string name="lock_fps">Lock FPS</string>
-    <string name="lock_fps_hint">Dynamic resolution aims at the frame rate limit you picked (30 to 60) and lowers the render scale as far as it must to hold it, so the picture can soften instead of the rate slipping. Frame generation only works with a 30 limit; anything above 30 is real frames. Applies live from the panel.</string>
+    <string name="lock_fps_hint">Dynamic resolution aims at the frame rate limit you picked (30 to 165, or unlimited) and lowers the render scale as far as it must to hold it, so the picture can soften instead of the rate slipping. Frame generation only works with a 30 limit; anything else is real frames. Applies live from the panel.</string>
     <string name="low_memory">Low-memory mode</string>
     <string name="low_memory_hint">Skips the large vertex shadow buffer. Use it on 6 GB phones or less, or if the match is killed in the background.</string>
     <string name="texture_budget_auto">Texture memory: chosen for this phone</string>

@@ -17,6 +17,7 @@
     <string name="qg_scene_unused">Escala de renderizado: %1$d%% (no se usa por encima de 1x; %2$d×%3$d)</string>
     <string name="qg_scale">Resolución interna: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Límite de fotogramas: %1$d</string>
+    <string name="qg_fps_unlimited">Límite de fotogramas: sin límite</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>
     <string name="qg_fsr">Escalador FSR</string>
     <string name="qg_heat">Bajar la imagen cuando el teléfono se calienta</string>
@@ -397,7 +398,7 @@
     <string name="msaa">Bordes suaves (multisampling)</string>
     <string name="msaa_hint">Evita que las líneas finas del campo se rompan en guiones. Barato en la mayoría de teléfonos; desactívalo si el partido se entrecorta.</string>
     <string name="prefer_60">Bloquear la pantalla a 60 Hz</string>
-    <string name="prefer_60_hint">El fotograma de la consola es un fotograma de 60 Hz. Bloquearlo evita un ritmo desigual y ahorra batería en pantallas de 90/120 Hz.</string>
+    <string name="prefer_60_hint">El fotograma de la consola es un fotograma de 60 Hz. Con un límite de 60 o menos, bloquearlo evita un ritmo desigual y ahorra batería en pantallas de 90/120 Hz. Por encima de 60 se pide a la pantalla la velocidad elegida.</string>
     <string name="scene_scale">Calidad de renderizado del partido: %1$d%% (%2$d×%3$d)</string>
     <string name="scene_scale_unused">Calidad de renderizado del partido: %1$d%% (sin uso por encima de 1x; %2$d×%3$d)</string>
     <string name="ball_scale">Tamaño del balón: %1$d%%</string>
@@ -446,10 +447,10 @@
     <string name="game_text_state_other">Ahora mismo el texto del juego está en su inglés propio.</string>
     <string name="widescreen_hint">Ajusta la cámara del juego a la forma de la pantalla y llena toda la pantalla en lugar de mostrar bandas negras: vista más ancha en móviles anchos, más alta en tabletas. Los menús y el marcador se estiran a la forma de la pantalla. Surte efecto en el próximo arranque.</string>
     <string name="fps_limit">Límite de fotogramas: %1$d FPS</string>
-    <string name="fps_limit_off">Límite de fotogramas: desactivado (60 FPS)</string>
-    <string name="fps_limit_hint">Saca el partido del ritmo de 60 Hz y lo limita a esta cantidad de fotogramas por segundo. Más bajo es más fresco y dura más. En una pantalla de 60 Hz, 30 da el movimiento más uniforme; de 35 a 55 puede temblar.</string>
+    <string name="fps_limit_unlimited">Límite de fotogramas: sin límite</string>
+    <string name="fps_limit_hint">De 30 a 165 FPS, y luego sin límite. Por encima de 60 hace falta una pantalla que se actualice así de rápido (90/120/144/165 Hz) y un teléfono capaz de dibujarlo; el juego nunca muestra más que la pantalla. Más bajo es más fresco y dura más.</string>
     <string name="lock_fps">Bloquear FPS</string>
-    <string name="lock_fps_hint">La resolución dinámica apunta al límite de fotogramas que elegiste (de 30 a 60) y baja la escala de renderizado lo que haga falta para mantenerlo, así que la imagen puede suavizarse en vez de perder fotogramas. La generación de fotogramas solo funciona con límite 30; por encima de 30 son fotogramas reales. Se aplica en vivo desde el panel.</string>
+    <string name="lock_fps_hint">La resolución dinámica apunta al límite de fotogramas que elegiste (de 30 a 165, o sin límite) y baja la escala de renderizado lo que haga falta para mantenerlo, así que la imagen puede suavizarse en vez de perder fotogramas. La generación de fotogramas solo funciona con límite 30; cualquier otro valor son fotogramas reales. Se aplica en vivo desde el panel.</string>
     <string name="low_memory">Modo de memoria baja</string>
     <string name="low_memory_hint">Omite el gran búfer de sombras de vértices. Úsalo en teléfonos de 6 GB o menos, o si el partido se cierra en segundo plano.</string>
     <string name="texture_budget_auto">Memoria de texturas: elegida para este teléfono</string>

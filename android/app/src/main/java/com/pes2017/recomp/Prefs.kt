@@ -416,19 +416,21 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_FILL_SCREEN, value).apply()
 
     /**
-     * Frames a second the match is limited to (PES17_FPS_LIMIT), for heat and battery: 30 to 60
-     * in steps of 1, where 60 is the console's own pacing and no limit. Before this was a
-     * setting of its own, the old 30 FPS switch (cap30) stood for 30.
+     * Frames a second the match is limited to (PES17_FPS_LIMIT): 30 to 165
+     * in steps of 1, then 0 for unlimited. 60 is the console's own pacing.
+     * Above 60 the guest blank follows the chosen rate, capped by the
+     * display's own refresh. Before this was a setting of its own, the old
+     * 30 FPS switch (cap30) stood for 30.
      */
     var fpsLimit: Int
-        get() = if (store.contains(KEY_FPS_LIMIT)) store.getInt(KEY_FPS_LIMIT, 60).coerceIn(30, 60)
+        get() = if (store.contains(KEY_FPS_LIMIT)) DeviceProfile.validFpsLimit(store.getInt(KEY_FPS_LIMIT, 60))
                 else if (store.getBoolean(KEY_CAP30, false)) 30 else 60
-        set(value) = store.edit().putInt(KEY_FPS_LIMIT, value.coerceIn(30, 60)).apply()
+        set(value) = store.edit().putInt(KEY_FPS_LIMIT, DeviceProfile.validFpsLimit(value)).apply()
 
     /**
      * Lock FPS (PES17_LOCK_FPS), on every preset: dynamic
      * resolution aims its budget at the FPS limit the player picked
-     * (30/45/60) and may use its full scale range to hold it, so
+     * (30 to 165, or unlimited) and may use its full scale range to hold it, so
      * the picture can soften instead of the rate slipping. Off,
      * dynamic resolution keeps its gentler floors. Every preset
      * sets it off; turning it on is not a preset change, so the

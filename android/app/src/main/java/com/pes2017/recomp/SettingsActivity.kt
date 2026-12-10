@@ -127,9 +127,12 @@ class SettingsActivity : LocalizedActivity() {
             { getString(R.string.fsr_sharp, it / 10f) }) { prefs.fsrSharpness = it / 10f; presetTouched() }
 
         // ---- performance: frame rate, heat and battery ----
-        bar(R.id.fps_limit, R.id.fps_limit_label, 30, (prefs.fpsLimit - 30).coerceIn(0, 30),
-            { if (it == 30) getString(R.string.fps_limit_off) else getString(R.string.fps_limit, 30 + it) }) {
-            prefs.fpsLimit = 30 + it; presetTouched()
+        bar(R.id.fps_limit, R.id.fps_limit_label, DeviceProfile.FPS_SLIDER_MAX,
+            DeviceProfile.sliderForFps(prefs.fpsLimit),
+            { val fps = DeviceProfile.fpsForSlider(it)
+              if (fps == DeviceProfile.FPS_UNLIMITED) getString(R.string.fps_limit_unlimited)
+              else getString(R.string.fps_limit, fps) }) {
+            prefs.fpsLimit = DeviceProfile.fpsForSlider(it); presetTouched()
         }
         switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it; presetTouched() }
         // Lock FPS rides on every preset; it is not a preset change.
