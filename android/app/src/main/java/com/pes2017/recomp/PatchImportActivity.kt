@@ -806,7 +806,7 @@ class PatchImportActivity : LocalizedActivity() {
             val categorySwitch = SwitchCompat(this).apply {
                 text = getString(
                     R.string.patch_import_category_toggle,
-                    categoryLabel(category),
+                    PatchCategoryText.label(this, category),
                     items.size,
                     gigabytes(items.sumOf { it.size }),
                 )
@@ -817,6 +817,9 @@ class PatchImportActivity : LocalizedActivity() {
                 )
             }
             contentsGroup.addView(categorySwitch)
+            contentsGroup.addView(
+                PatchCategoryText.explanationView(this, category),
+            )
             val itemSwitches = items.map { item ->
                 val switch = SwitchCompat(this).apply {
                     text = getString(
@@ -874,32 +877,23 @@ class PatchImportActivity : LocalizedActivity() {
     }
 
     /**
-     * A mixed component's composition, largest shares first, so the
-     * player sees what turning it off would also lose. A component with
-     * one clear category needs no footnote: its group already says it.
+     * What one component holds beyond its group label; an unknown
+     * component whose table could not be read names that reason
+     * instead of leaving a bare file name.
      */
     private fun composition(item: PatchContentItem): String {
-        val verdict = item.verdict
-        if (item.category == PatchContentCategory.MIXED && verdict != null) {
-            return verdict.shares.take(3).joinToString(
-                separator = " · ",
-                prefix = "\n",
-            ) { (shareCategory, percent) ->
-                "${categoryLabel(shareCategory)} $percent%"
-            }
+        val shared = PatchCategoryText.composition(
+            this,
+            item.category,
+            item.verdict,
+        )
+        if (shared.isNotEmpty()) return shared
+        if (item.category != PatchContentCategory.OTHER ||
+            item.diagnostic == null
+        ) {
+            return ""
         }
-        if (item.category != PatchContentCategory.OTHER) return ""
-        // An unknown component names what was found inside it, or why
-        // its table could not be read, instead of a bare file name.
-        val detail = when {
-            verdict != null && verdict.unknownPrefixes.isNotEmpty() ->
-                verdict.unknownPrefixes.joinToString(", ") {
-                    "${it.first} ${it.second}%"
-                }
-            item.diagnostic != null -> diagnosticText(item.diagnostic)
-            else -> return ""
-        }
-        return "\n$detail"
+        return "\n" + diagnosticText(item.diagnostic)
     }
 
     /**
@@ -971,27 +965,6 @@ class PatchImportActivity : LocalizedActivity() {
             PatchContentDiagnostic.Kind.NOT_SAMPLED ->
                 getString(R.string.patch_contents_not_sampled)
         }
-
-    private fun categoryLabel(category: PatchContentCategory): String = getString(
-        when (category) {
-            PatchContentCategory.CLUB_PLAYER -> R.string.patch_category_club_player
-            PatchContentCategory.KIT -> R.string.patch_category_kit
-            PatchContentCategory.FACE -> R.string.patch_category_face
-            PatchContentCategory.STADIUM -> R.string.patch_category_stadium
-            PatchContentCategory.HUD -> R.string.patch_category_hud
-            PatchContentCategory.INTRO -> R.string.patch_category_intro
-            PatchContentCategory.MENU -> R.string.patch_category_menu
-            PatchContentCategory.LOADING -> R.string.patch_category_loading
-            PatchContentCategory.MUSIC -> R.string.patch_category_music
-            PatchContentCategory.BALL_BOOTS -> R.string.patch_category_ball_boots
-            PatchContentCategory.TURF_ADBOARD -> R.string.patch_category_turf_adboard
-            PatchContentCategory.LOGO -> R.string.patch_category_logo
-            PatchContentCategory.DATABASE -> R.string.patch_category_database
-            PatchContentCategory.LANGUAGE -> R.string.patch_category_language
-            PatchContentCategory.MIXED -> R.string.patch_category_mixed
-            PatchContentCategory.OTHER -> R.string.patch_category_other
-        },
-    )
 
     // ---- peak space --------------------------------------------------------
 

@@ -583,7 +583,7 @@ class PatchesActivity : LocalizedActivity() {
             val categorySwitch = SwitchCompat(this).apply {
                 text = getString(
                     R.string.patch_import_category_toggle,
-                    categoryLabel(category),
+                    PatchCategoryText.label(this, category),
                     group.size,
                     PatchFormat.formatBytes(group.sumOf { it.size }),
                 )
@@ -593,13 +593,16 @@ class PatchesActivity : LocalizedActivity() {
             }
             contentCategorySwitches[category] = categorySwitch
             contentsGroup.addView(categorySwitch)
+            contentsGroup.addView(
+                PatchCategoryText.explanationView(this, category),
+            )
             val itemSwitches = group.map { item ->
                 val switch = SwitchCompat(this).apply {
                     text = getString(
                         R.string.patch_import_component_toggle,
                         item.name,
                         PatchFormat.formatBytes(item.size),
-                    ) + composition(item.category, item.verdict)
+                    ) + PatchCategoryText.composition(this, item.category, item.verdict)
                     isChecked = item.enabled
                     minHeight = (48 * resources.displayMetrics.density).toInt()
                     setPadding((28 * resources.displayMetrics.density).toInt(), 0, 0, 0)
@@ -681,55 +684,6 @@ class PatchesActivity : LocalizedActivity() {
             },
         )
     }
-
-    /**
-     * A mixed component's composition, largest shares first, so the
-     * player sees what turning it off would also lose.
-     */
-    private fun composition(
-        category: PatchContentCategory,
-        verdict: PatchContentVerdict?,
-    ): String {
-        if (category == PatchContentCategory.MIXED && verdict != null) {
-            return verdict.shares.take(3).joinToString(
-                separator = " · ",
-                prefix = "\n",
-            ) { (shareCategory, percent) ->
-                "${categoryLabel(shareCategory)} $percent%"
-            }
-        }
-        if (category != PatchContentCategory.OTHER ||
-            verdict == null ||
-            verdict.unknownPrefixes.isEmpty()
-        ) {
-            return ""
-        }
-        // An unknown component names the inner paths it holds.
-        return "\n" + verdict.unknownPrefixes.joinToString(", ") {
-            "${it.first} ${it.second}%"
-        }
-    }
-
-    private fun categoryLabel(category: PatchContentCategory): String = getString(
-        when (category) {
-            PatchContentCategory.CLUB_PLAYER -> R.string.patch_category_club_player
-            PatchContentCategory.KIT -> R.string.patch_category_kit
-            PatchContentCategory.FACE -> R.string.patch_category_face
-            PatchContentCategory.STADIUM -> R.string.patch_category_stadium
-            PatchContentCategory.HUD -> R.string.patch_category_hud
-            PatchContentCategory.INTRO -> R.string.patch_category_intro
-            PatchContentCategory.MENU -> R.string.patch_category_menu
-            PatchContentCategory.LOADING -> R.string.patch_category_loading
-            PatchContentCategory.MUSIC -> R.string.patch_category_music
-            PatchContentCategory.BALL_BOOTS -> R.string.patch_category_ball_boots
-            PatchContentCategory.TURF_ADBOARD -> R.string.patch_category_turf_adboard
-            PatchContentCategory.LOGO -> R.string.patch_category_logo
-            PatchContentCategory.DATABASE -> R.string.patch_category_database
-            PatchContentCategory.LANGUAGE -> R.string.patch_category_language
-            PatchContentCategory.MIXED -> R.string.patch_category_mixed
-            PatchContentCategory.OTHER -> R.string.patch_category_other
-        },
-    )
 
     private fun refreshEdited(state: PatchesRepository.State) {
         val edited = state.edited
