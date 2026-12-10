@@ -122,6 +122,9 @@ class InstallActivity : LocalizedActivity() {
         // Opened because there is no game yet: no menu to go back to until it is installed.
         if (required) (findViewById<View>(R.id.back_button).parent as View).visibility = View.GONE
         prefs = Prefs(this)
+        // Normally the launcher loaded it; a process rebuilt straight into
+        // this screen has not, and Begin would stay dead with no reason.
+        NativeBridge.load(this)
         title = getString(R.string.install_game)
 
         sourceText = findViewById(R.id.source)
