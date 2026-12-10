@@ -455,6 +455,7 @@ namespace vk::renderer::detail
         static env::LiveValue& qualityValue = env::Live("PES17_TESTING_DYNRES_QUALITY");
         static env::LiveValue& framegenValue = env::Live("PES17_FRAMEGEN");
         static env::LiveValue& replayValue = env::Live("PES17_REPLAY_SCALE");
+        static env::LiveValue& lockValue = env::Live("PES17_LOCK_FPS");
 
         struct Applied
         {
@@ -462,6 +463,7 @@ namespace vk::renderer::detail
             int scene16 = 16;
             bool heat = false, load = false, gpu = false, quality = false;
             bool demo = false;
+            bool lock = false;
             int replayPercent = 75;
             uint32_t targetFps = 60;
             float ball = 1.0f;
@@ -475,6 +477,7 @@ namespace vk::renderer::detail
         const bool load = both || env::LiveFlag(loadValue);
         const bool gpuWanted = env::LiveFlag(gpuValue);
         const bool quality = env::LiveFlag(qualityValue);
+        const bool lock = env::LiveFlag(lockValue);
         const uint32_t limit = frame_rate::Limit();
         uint32_t targetFps = limit ? std::min(limit, 240u) : 60u;
         if (env::LiveFlag(framegenValue)) targetFps = std::min(targetFps, 30u);
@@ -490,7 +493,7 @@ namespace vk::renderer::detail
 
         if (!applied.seeded)
         {
-            applied = { true, scene16, heat, load, gpuWanted, quality, demo, replayPercent, targetFps, ball };
+            applied = { true, scene16, heat, load, gpuWanted, quality, demo, lock, replayPercent, targetFps, ball };
             return false;
         }
 
@@ -503,7 +506,7 @@ namespace vk::renderer::detail
 
         if (scene16 == applied.scene16 && heat == applied.heat && load == applied.load &&
             gpuWanted == applied.gpu && quality == applied.quality &&
-            targetFps == applied.targetFps && demo == applied.demo &&
+            targetFps == applied.targetFps && demo == applied.demo && lock == applied.lock &&
             replayPercent == applied.replayPercent)
             return false;
         const bool explicitScene = scene16 != applied.scene16;
@@ -516,6 +519,7 @@ namespace vk::renderer::detail
         applied.quality = quality;
         applied.targetFps = targetFps;
         applied.demo = demo;
+        applied.lock = lock;
         applied.replayPercent = replayPercent;
 
         if (g.scale != 1)
@@ -545,7 +549,7 @@ namespace vk::renderer::detail
                  "cannot follow the GPU time (live switch noted)");
 
         const int floor = vk::dynscale::Controller::FloorForTarget(
-            ceiling16, quality, int(targetFps));
+            ceiling16, quality, int(targetFps), lock);
         const double budget = vk::dynscale::Controller::BudgetMsForFps(int(targetFps));
         const bool wasDynamic = g.dynamicScale;
         const bool nowDynamic = heat || loadOn || gpuOn;
@@ -576,6 +580,7 @@ namespace vk::renderer::detail
         g.dynScale.SetRules(heat, loadOn);
         g.dynScale.SetGpuMs(gpuOn);
         g.dynScale.SetQualityFirst(quality);
+        g.dynScale.SetLock(lock);
         g.dynScale.SetThermal(g.thermalStatus.load(std::memory_order_relaxed));
 
         g.heatScale = heat;
@@ -599,9 +604,9 @@ namespace vk::renderer::detail
         }
 
         LOGI("renderer: live scene settings: scene %d/16, heat %d, load %d, GPU dynamic "
-             "resolution %d, quality-first %d, floor %d/16, target %u fps, passes under %.1f ms, "
+             "resolution %d, quality-first %d, lock %d, floor %d/16, target %u fps, passes under %.1f ms, "
              "replay %d%%",
-             ceiling16, heat ? 1 : 0, loadOn ? 1 : 0, gpuOn ? 1 : 0, quality ? 1 : 0,
+             ceiling16, heat ? 1 : 0, loadOn ? 1 : 0, gpuOn ? 1 : 0, quality ? 1 : 0, lock ? 1 : 0,
              floor, targetFps, budget, replayPercent);
         return true;
     }

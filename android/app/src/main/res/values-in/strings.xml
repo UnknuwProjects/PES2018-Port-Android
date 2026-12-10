@@ -447,7 +447,7 @@
     <string name="preset_potato">Rata Tanah</string>
     <string name="preset_maxed">Rata Kanan</string>
     <string name="preset_custom">Kustom</string>
-    <string name="preset_detected">HP ini terdeteksi sebagai %1$s (%2$s; %3$s, %4$d core cepat di %5$d MHz, %6$.1f GB). Preset mengatur semua pengaturan performa dan grafis: skala render dan resolusi internal, penonton, multisampling, FSR dan ketajamannya, batas FPS, frame generation, aturan panas, beban dan resolusi dinamis, memori rendah, prewarm shader, memori tekstur, dan switch Pengujian. Driver, bahasa, kontrol, dan bentuk layar tetap pilihanmu. Mengubah salah satu pengaturan preset membuat preset menjadi Kustom; Paksa 60 FPS berlaku di semua preset tanpa mengubahnya.</string>
+    <string name="preset_detected">HP ini terdeteksi sebagai %1$s (%2$s; %3$s, %4$d core cepat di %5$d MHz, %6$.1f GB). Preset mengatur semua pengaturan performa dan grafis: skala render dan resolusi internal, penonton, multisampling, FSR dan ketajamannya, batas FPS, frame generation, aturan panas, beban dan resolusi dinamis, memori rendah, prewarm shader, memori tekstur, dan switch Pengujian. Driver, bahasa, kontrol, dan bentuk layar tetap pilihanmu. Mengubah salah satu pengaturan preset membuat preset menjadi Kustom; Kunci FPS berlaku di semua preset tanpa mengubahnya.</string>
     <string name="preset_gpu_unknown">GPU tidak dikenal</string>
     <string name="section_sound">Suara</string>
     <string name="section_controls">Kontrol</string>
@@ -510,8 +510,8 @@
     <string name="fps_limit">Batas FPS: %1$d FPS</string>
     <string name="fps_limit_off">Batas FPS: nonaktif (60 FPS)</string>
     <string name="fps_limit_hint">Membatasi game ke FPS yang dipilih, lepas dari ritme 60 Hz. FPS lebih rendah membuat HP lebih adem dan baterai lebih awet. Di layar 60 Hz, 30 FPS paling rata; 35 sampai 55 FPS bisa tersendat.</string>
-    <string name="force_60">Paksa 60 FPS</string>
-    <string name="force_60_hint">Di semua preset: batasnya menjadi 60 dan frame generation nonaktif, jadi 60 FPS-nya frame asli game, bukan frame buatan. Resolusi dinamis serta aturan panas dan beban tetap seperti preset, jadi tetap membantu menahannya. Menonaktifkannya mengembalikan batas FPS preset. Berlaku saat game dibuka berikutnya.</string>
+    <string name="lock_fps">Kunci FPS</string>
+    <string name="lock_fps_hint">Resolusi dinamis menargetkan batas FPS yang kamu pilih (30, 45, atau 60) dan menurunkan skala render sejauh yang dibutuhkan untuk menahannya, jadi gambar bisa melunak daripada FPS-nya turun. Frame generation hanya bekerja di batas 30; 45 dan 60 adalah frame asli. Berlaku langsung dari panel.</string>
     <string name="low_memory">Mode memori rendah</string>
     <string name="low_memory_hint">Menonaktifkan shadow buffer vertex yang besar. Pakai di HP 6 GB atau kurang, atau kalau game tertutup saat di background.</string>
     <string name="texture_budget_auto">Memori tekstur: otomatis untuk HP ini</string>

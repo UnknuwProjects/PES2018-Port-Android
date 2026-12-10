@@ -351,11 +351,11 @@
                         android:text="@string/frame_gen" />
 
                     <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/panel_force60"
+                        android:id="@+id/panel_lock_fps"
                         style="@style/PanelSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/force_60" />
+                        android:text="@string/lock_fps" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_widescreen"

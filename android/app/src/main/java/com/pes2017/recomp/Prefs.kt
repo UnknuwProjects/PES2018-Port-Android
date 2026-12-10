@@ -437,17 +437,17 @@ class Prefs(context: Context) {
         set(value) = store.edit().putInt(KEY_FPS_LIMIT, value.coerceIn(30, 60)).apply()
 
     /**
-     * Force 60 FPS, on every preset: while on, the run's limit is 60
-     * and frame generation is off, so the 60 is the game's own frames
-     * (DeviceProfile.effectiveFrameRate). The stored limit and frame
-     * generation choice are untouched underneath, so off hands the
-     * preset's own pairing back. Every preset sets it off; turning it
-     * on is not a preset change, so the preset line stands. Read at
-     * the next start, like the limit itself.
+     * Lock FPS (PES17_LOCK_FPS), on every preset: dynamic
+     * resolution aims its budget at the FPS limit the player picked
+     * (30/45/60) and may use its full scale range to hold it, so
+     * the picture can soften instead of the rate slipping. Off,
+     * dynamic resolution keeps its gentler floors. Every preset
+     * sets it off; turning it on is not a preset change, so the
+     * preset line stands. Live from the panel.
      */
-    var force60Fps: Boolean
-        get() = store.getBoolean(KEY_FORCE_60, false)
-        set(value) = store.edit().putBoolean(KEY_FORCE_60, value).apply()
+    var lockFps: Boolean
+        get() = store.getBoolean(KEY_LOCK_FPS, false)
+        set(value) = store.edit().putBoolean(KEY_LOCK_FPS, value).apply()
 
     /** Skip the large vertex shadow buffer (PES17_NO_SHADOW), for phones with little memory. */
     var lowMemory: Boolean
@@ -466,7 +466,7 @@ class Prefs(context: Context) {
     fun hasTunedPerformance(): Boolean =
         listOf(
             KEY_SCENE_SCALE, KEY_RENDER_SCALE, KEY_RESOLUTION, KEY_CROWD_MODE, KEY_MSAA,
-            KEY_FSR, KEY_FSR_SHARP, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_FORCE_60,
+            KEY_FSR, KEY_FSR_SHARP, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_LOCK_FPS,
             KEY_LOW_MEMORY, KEY_HEAT_SCALE, KEY_LOAD_SCALE, KEY_PREWARM_ALL, KEY_PERF_HINT,
             KEY_60HZ, KEY_TEXTURE_MB, KEY_TESTING_CROWD_REDUCED, KEY_TESTING_GPU_DYNRES,
             KEY_TESTING_CPU_AFFINITY, KEY_TESTING_DISPLAY_PACING, KEY_TESTING_BINDLESS,
@@ -763,7 +763,7 @@ class Prefs(context: Context) {
         private const val KEY_VOLUME_EFFECTS = "volumeEffects"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
-        private const val KEY_FORCE_60 = "force60Fps"
+        private const val KEY_LOCK_FPS = "lockFps"
         private const val KEY_WIDESCREEN = "widescreen"
         private const val KEY_FILL_SCREEN = "fillScreen"
         private const val KEY_LOW_MEMORY = "lowMemory"

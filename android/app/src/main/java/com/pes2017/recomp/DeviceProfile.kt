@@ -90,7 +90,7 @@ object DeviceProfile {
         val fsrSharpness: Float,
         val fpsLimit: Int,
         val frameGeneration: Boolean,
-        val force60Fps: Boolean,
+        val lockFps: Boolean,
         val lowMemory: Boolean,
         val heatScale: Boolean,
         val loadScale: Boolean,
@@ -119,7 +119,7 @@ object DeviceProfile {
     val PRESET_KEYS = listOf(
         "sceneScalePercent", "renderScale", "resolutionScale", "crowd",
         "multisampling", "fsr", "fsrSharpness", "fpsLimit",
-        "frameGeneration", "force60Fps", "lowMemory", "heatScale",
+        "frameGeneration", "lockFps", "lowMemory", "heatScale",
         "loadScale", "prewarmAllShaders", "perfHint", "prefer60Hz",
         "textureBudgetMB", "testingCrowdReduced", "gpuDynRes",
         "cpuAffinity", "displayPacing", "bindless", "hudFit",
@@ -132,21 +132,17 @@ object DeviceProfile {
     )
 
     /**
-     * What the frame-rate settings mean at a run's start. Force 60 is
-     * an overlay every preset carries, off in the preset itself: on,
-     * the limit is 60 and frame generation is off, so the 60 is the
-     * game's own frames, never made ones; the stored limit and frame
-     * generation choice are untouched, so turning it off hands the
-     * preset's own pairing back exactly. Frame generation makes one
-     * frame between two real ones at 30, so it only pairs with a 30
-     * limit: a player who picks 45 or 60 asked for that many real
-     * frames, and the stored frame-generation choice must not quietly
-     * hand them 30 instead. Dynamic resolution, the
-     * heat and load rules stay as the preset set them, so they still
-     * help hold the 60 without cutting the picture below their floors.
+     * What the frame-rate settings mean at a run's start. Lock FPS
+     * does not move the limit: it tells dynamic resolution to aim
+     * its budget at the limit the player picked (30/45/60) and to
+     * give the picture's scale whatever range holding it takes.
+     * Frame generation makes one frame between two real ones at 30,
+     * so it only pairs with a 30 limit: a player who picks 45 or 60
+     * asked for that many real frames, and the stored
+     * frame-generation choice must not quietly hand them 30 instead.
      */
-    fun effectiveFrameRate(force60Fps: Boolean, fpsLimit: Int, frameGeneration: Boolean): Pair<Int, Boolean> =
-        if (force60Fps) 60 to false else fpsLimit to (frameGeneration && fpsLimit <= 30)
+    fun effectiveFrameRate(fpsLimit: Int, frameGeneration: Boolean): Pair<Int, Boolean> =
+        fpsLimit to (frameGeneration && fpsLimit <= 30)
 
     /** Whether a GL renderer string names a Mali GPU. */
     fun isMali(renderer: String): Boolean = renderer.lowercase().contains("mali")
@@ -204,7 +200,7 @@ object DeviceProfile {
      * One preset, with the settings every preset shares stated once:
      * full-size surface, a texture budget sized to the tier, the performance
      * hint and 60 Hz screen on, affinity and display pacing on, the
-     * reduced-crowd master on, force 60 off, and every unproven
+     * reduced-crowd master on, lock FPS off, and every unproven
      * Testing experiment off. What differs per preset is a parameter,
      * so no preset can quietly leave a setting undecided.
      */
@@ -235,7 +231,7 @@ object DeviceProfile {
         fsrSharpness = fsrSharpness,
         fpsLimit = fpsLimit,
         frameGeneration = frameGeneration,
-        force60Fps = false,
+        lockFps = false,
         lowMemory = lowMemory,
         heatScale = heatScale,
         loadScale = loadScale,
@@ -299,7 +295,7 @@ object DeviceProfile {
         prefs.fsrSharpness = p.fsrSharpness
         prefs.fpsLimit = p.fpsLimit
         prefs.frameGeneration = p.frameGeneration
-        prefs.force60Fps = p.force60Fps
+        prefs.lockFps = p.lockFps
         prefs.lowMemory = p.lowMemory
         prefs.heatScale = p.heatScale
         prefs.loadScale = p.loadScale

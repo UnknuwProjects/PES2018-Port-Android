@@ -447,7 +447,7 @@
     <string name="preset_potato">Mínimo</string>
     <string name="preset_maxed">Máximo</string>
     <string name="preset_custom">Personalizada</string>
-    <string name="preset_detected">Este celular parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Uma predefinição define todos os ajustes de desempenho e gráficos: resolução de cena e interna, torcida, multisampling, FSR e sua nitidez, quadros, geração de quadros, regras de calor, carga e resolução dinâmica, pouca memória, pré-carga de shaders, orçamento de texturas e os interruptores de Testes. O driver, o idioma, os controles e o formato da tela continuam seus. Mude qualquer ajuste da predefinição depois e ela vira Personalizada; Forçar 60 FPS vale em todas as predefinições sem mudá-las.</string>
+    <string name="preset_detected">Este celular parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Uma predefinição define todos os ajustes de desempenho e gráficos: resolução de cena e interna, torcida, multisampling, FSR e sua nitidez, quadros, geração de quadros, regras de calor, carga e resolução dinâmica, pouca memória, pré-carga de shaders, orçamento de texturas e os interruptores de Testes. O driver, o idioma, os controles e o formato da tela continuam seus. Mude qualquer ajuste da predefinição depois e ela vira Personalizada; Travar FPS vale em todas as predefinições sem mudá-las.</string>
     <string name="preset_gpu_unknown">GPU desconhecida</string>
     <string name="section_sound">Som</string>
     <string name="section_controls">Controles</string>
@@ -510,8 +510,8 @@
     <string name="fps_limit">Limite de quadros: %1$d FPS</string>
     <string name="fps_limit_off">Limite de quadros: desligado (60 FPS)</string>
     <string name="fps_limit_hint">Tira a partida do ritmo de 60 Hz e a limita a esta quantidade de quadros por segundo. Mais baixo é mais frio e dura mais. Numa tela de 60 Hz, 30 dá o movimento mais uniforme; de 35 a 55 pode trepidar.</string>
-    <string name="force_60">Forçar 60 FPS</string>
-    <string name="force_60_hint">Em todas as predefinições: o limite vira 60 e a geração de quadros desliga, então os 60 são quadros próprios do jogo, nunca gerados. A resolução dinâmica e as regras de calor e carga ficam como a predefinição definiu, então continuam ajudando a segurar. Desligar devolve o limite da própria predefinição. Vale na próxima inicialização.</string>
+    <string name="lock_fps">Travar FPS</string>
+    <string name="lock_fps_hint">A resolução dinâmica mira no limite de quadros que você escolheu (30, 45 ou 60) e baixa a escala de renderização o quanto precisar para segurar, então a imagem pode suavizar em vez de perder quadros. A geração de quadros só funciona com limite 30; 45 e 60 são quadros reais. Vale ao vivo pelo painel.</string>
     <string name="low_memory">Modo de pouca memória</string>
     <string name="low_memory_hint">Pula o buffer de sombras de vértices grande. Use em celulares de 6 GB ou menos, ou se a partida for encerrada em segundo plano.</string>
     <string name="texture_budget_auto">Memória de texturas: escolhida para este celular</string>

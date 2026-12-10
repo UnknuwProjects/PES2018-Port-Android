@@ -132,8 +132,8 @@ class SettingsActivity : LocalizedActivity() {
             prefs.fpsLimit = 30 + it * 5; presetTouched()
         }
         switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it; presetTouched() }
-        // Force 60 rides on every preset; it is not a preset change.
-        switch(R.id.force60, prefs.force60Fps) { prefs.force60Fps = it }
+        // Lock FPS rides on every preset; it is not a preset change.
+        switch(R.id.lock_fps, prefs.lockFps) { prefs.lockFps = it }
         // Off / Minimal / Normal / Complete, in Prefs.HUD_* order.
         val hudChoices = intArrayOf(R.id.hud_off, R.id.hud_minimal, R.id.hud_normal, R.id.hud_complete)
         val hudLevel: android.widget.RadioGroup = findViewById(R.id.hud_level)

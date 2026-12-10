@@ -171,7 +171,7 @@ class PausePanel(
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
     private lateinit var widescreenSwitch: SwitchCompat
     private lateinit var fillSwitch: SwitchCompat
-    private lateinit var force60Switch: SwitchCompat
+    private lateinit var lockFpsSwitch: SwitchCompat
 
     // Live colour-grade widgets (Graphics page): stored and pushed to
     // the presenter the moment a slider moves, never staged.
@@ -416,7 +416,7 @@ class PausePanel(
         stagedSwitches.forEach { (switch, set) ->
             switch.setOnCheckedChangeListener { _, on -> if (!quiet) { set(values, on); touched() } }
         }
-        // Display shape and force 60 are no preset's business: the first
+        // Display shape and lock FPS are no preset's business: the first
         // is how the picture meets the screen, the second rides on every
         // preset. Staging either refreshes the footer only.
         widescreenSwitch = panel.findViewById(R.id.panel_widescreen)
@@ -427,9 +427,9 @@ class PausePanel(
         fillSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) { values.fillScreen = on; refreshFooter() }
         }
-        force60Switch = panel.findViewById(R.id.panel_force60)
-        force60Switch.setOnCheckedChangeListener { _, on ->
-            if (!quiet) { values.force60Fps = on; refreshFooter() }
+        lockFpsSwitch = panel.findViewById(R.id.panel_lock_fps)
+        lockFpsSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.lockFps = on; refreshFooter() }
         }
 
         // The crowd's three levels, on the Graphics page. A preset sets it,
@@ -576,7 +576,7 @@ class PausePanel(
         values.resolutionScale = p.resolutionScale; values.crowd = p.crowd
         values.msaa = p.multisampling; values.fsr = p.fsr
         values.fsrSharpness = p.fsrSharpness; values.fps = p.fpsLimit
-        values.frameGeneration = p.frameGeneration; values.force60Fps = p.force60Fps
+        values.frameGeneration = p.frameGeneration; values.lockFps = p.lockFps
         values.lowMemory = p.lowMemory; values.heat = p.heatScale
         values.loadScale = p.loadScale; values.prewarm = p.prewarmAllShaders
         values.perfHint = p.perfHint; values.textureBudgetMB = p.textureBudgetMB
@@ -672,7 +672,7 @@ class PausePanel(
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
         widescreenSwitch.isChecked = values.widescreen
         fillSwitch.isChecked = values.fillScreen
-        force60Switch.isChecked = values.force60Fps
+        lockFpsSwitch.isChecked = values.lockFps
         crowdGroup.check(crowdIds[values.crowd.ordinal])
         testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
         testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
@@ -720,7 +720,7 @@ class PausePanel(
             values.resolutionScale == p.resolutionScale && values.crowd == p.crowd &&
             values.msaa == p.multisampling && values.fsr == p.fsr &&
             values.fsrSharpness == p.fsrSharpness && values.fps == p.fpsLimit &&
-            values.frameGeneration == p.frameGeneration && values.force60Fps == p.force60Fps &&
+            values.frameGeneration == p.frameGeneration && values.lockFps == p.lockFps &&
             values.lowMemory == p.lowMemory && values.heat == p.heatScale &&
             values.loadScale == p.loadScale && values.prewarm == p.prewarmAllShaders &&
             values.perfHint == p.perfHint && values.textureBudgetMB == p.textureBudgetMB &&

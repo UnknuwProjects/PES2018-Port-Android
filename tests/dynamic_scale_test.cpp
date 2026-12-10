@@ -396,22 +396,25 @@ namespace
               "target: 60 fps budgets 13.0 ms of passes");
         // Quality-first's raised floor stands at 30 and gives the full
         // range back at 45/60, where it would block the lock.
-        Check(Controller::FloorForTarget(12, true, 30) == 9, "target: quality floor stands at 30");
-        Check(Controller::FloorForTarget(12, true, 45) == 6, "target: full range at 45");
-        Check(Controller::FloorForTarget(12, true, 60) == 6, "target: full range at 60");
-        Check(Controller::FloorForTarget(12, false, 30) == 6, "target: ordinary floor is 6/16");
+        Check(Controller::FloorForTarget(12, true, 30, true) == 9, "target: quality floor stands at 30");
+        Check(Controller::FloorForTarget(12, true, 45, true) == 6, "target: full range at 45");
+        Check(Controller::FloorForTarget(12, true, 60, true) == 6, "target: full range at 60");
+        Check(Controller::FloorForTarget(12, false, 30, true) == 6, "target: ordinary floor is 6/16");
+        Check(Controller::FloorForTarget(12, true, 45, false) == 9,
+              "target: lock off keeps the quality floor at 45");
 
         // A match costing 34 ms at 12/16, retargeted 30 -> 45: the
         // scale goes straight to the step whose predicted cost fits
         // the 45 budget (34 * (8/12)^2 = 15.1 ms), not one sixteenth
         // a minute. Cost follows the scale in the feed.
         Controller c;
-        c.Configure(12, Controller::FloorForTarget(12, true, 30),
+        c.Configure(12, Controller::FloorForTarget(12, true, 30, true),
                     Controller::BudgetMsForFps(30));
         c.SetRules(true, false);
         c.SetGpuMs(true);
         c.SetQualityFirst(true);
-        c.SetFloor(Controller::FloorForTarget(12, true, 45));
+        c.SetLock(true);
+        c.SetFloor(Controller::FloorForTarget(12, true, 45, true));
         c.Retarget(Controller::BudgetMsForFps(45));
         int frames = 0;
         while (c.Current() > 8 && frames < 500)

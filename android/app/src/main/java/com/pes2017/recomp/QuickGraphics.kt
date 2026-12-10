@@ -54,7 +54,7 @@ object QuickGraphics {
     private const val X_TEXTURE = "gfx_texture"
     private const val X_BALL = "gfx_ball"
     private const val X_PREWARM = "gfx_prewarm"
-    private const val X_FORCE_60 = "gfx_force_60"
+    private const val X_LOCK_FPS = "gfx_lock_fps"
     private const val X_RESOLUTION = "gfx_resolution"
     private const val X_LANGUAGE = "gfx_language"
 
@@ -101,8 +101,8 @@ object QuickGraphics {
         var testingDynResQuality: Boolean,
         /** The Testing tab's adaptive FSR sharpening switch, staged like the rest. */
         var testingAdaptiveSharpen: Boolean,
-        /** Force 60 FPS (Prefs.force60Fps), staged like the rest. */
-        var force60Fps: Boolean,
+        /** Lock FPS (Prefs.lockFps), staged like the rest. */
+        var lockFps: Boolean,
         /** The surface resolution scale, staged so a preset can set it whole. */
         var resolutionScale: Float,
         /** The Testing tab's frame generation lite switch, staged like the rest. */
@@ -136,7 +136,7 @@ object QuickGraphics {
                 testingLeanBarriers == prefs.testingLeanBarriers &&
                 testingDynResQuality == prefs.testingDynResQuality &&
                 testingAdaptiveSharpen == prefs.testingAdaptiveSharpen &&
-                force60Fps == prefs.force60Fps && resolutionScale == prefs.resolutionScale &&
+                lockFps == prefs.lockFps && resolutionScale == prefs.resolutionScale &&
                 testingFramegenLite == prefs.testingFramegenLite &&
                 testingDeepQueue == prefs.testingDeepQueue &&
                 testingAmbientCull == prefs.testingAmbientCull &&
@@ -151,7 +151,7 @@ object QuickGraphics {
                 heat == prefs.heatScale && loadScale == prefs.loadScale &&
                 crowd == prefs.crowd && frameGeneration == prefs.frameGeneration &&
                 fillScreen == prefs.fillScreen && textureBudgetMB == prefs.textureBudgetMB &&
-                ballScale == prefs.ballScalePercent && force60Fps == prefs.force60Fps &&
+                ballScale == prefs.ballScalePercent && lockFps == prefs.lockFps &&
                 testingCrowdReduced == prefs.testingCrowdReduced &&
                 testingGpuDynRes == prefs.testingGpuDynRes &&
                 testingDisplayPacing == prefs.testingDisplayPacing &&
@@ -195,7 +195,7 @@ object QuickGraphics {
             prefs.fillScreen = fillScreen
             prefs.textureBudgetMB = textureBudgetMB
             prefs.ballScalePercent = ballScale
-            prefs.force60Fps = force60Fps
+            prefs.lockFps = lockFps
             prefs.testingCrowdReduced = testingCrowdReduced
             prefs.testingGpuDynRes = testingGpuDynRes
             prefs.testingDisplayPacing = testingDisplayPacing
@@ -221,7 +221,7 @@ object QuickGraphics {
                 prefs.testingCrowdReduced, prefs.testingGpuDynRes, prefs.testingCpuAffinity,
                 prefs.testingDisplayPacing, prefs.testingBindless, prefs.testingHudFit,
                 prefs.testingGuestCpu, prefs.testingLeanBarriers, prefs.testingDynResQuality,
-                prefs.testingAdaptiveSharpen, prefs.force60Fps, prefs.resolutionScale,
+                prefs.testingAdaptiveSharpen, prefs.lockFps, prefs.resolutionScale,
                 prefs.testingFramegenLite,
                 prefs.testingDeepQueue,
                 prefs.testingAmbientCull,
@@ -256,7 +256,7 @@ object QuickGraphics {
             .putExtra(X_TESTING_LEAN_BARRIERS, v.testingLeanBarriers)
             .putExtra(X_TESTING_DYNRES_QUALITY, v.testingDynResQuality)
             .putExtra(X_TESTING_ADAPTIVE_SHARPEN, v.testingAdaptiveSharpen)
-            .putExtra(X_FORCE_60, v.force60Fps).putExtra(X_RESOLUTION, v.resolutionScale)
+            .putExtra(X_LOCK_FPS, v.lockFps).putExtra(X_RESOLUTION, v.resolutionScale)
             .putExtra(X_TESTING_FRAMEGEN_LITE, v.testingFramegenLite)
             .putExtra(X_TESTING_DEEP_QUEUE, v.testingDeepQueue)
             .putExtra(X_TESTING_AMBIENT_CULL, v.testingAmbientCull)
@@ -337,8 +337,8 @@ object QuickGraphics {
             prefs.testingAdaptiveSharpen =
                 intent.getBooleanExtra(X_TESTING_ADAPTIVE_SHARPEN, prefs.testingAdaptiveSharpen)
         }
-        if (intent.hasExtra(X_FORCE_60)) {
-            prefs.force60Fps = intent.getBooleanExtra(X_FORCE_60, prefs.force60Fps)
+        if (intent.hasExtra(X_LOCK_FPS)) {
+            prefs.lockFps = intent.getBooleanExtra(X_LOCK_FPS, prefs.lockFps)
         }
         if (intent.hasExtra(X_RESOLUTION)) {
             prefs.resolutionScale = intent.getFloatExtra(X_RESOLUTION, prefs.resolutionScale)

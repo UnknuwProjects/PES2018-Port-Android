@@ -114,12 +114,13 @@ namespace vk::dynscale
         }
 
         // The floor under a chosen target rate. Quality-first's raised
-        // floor is a 30 fps bargain; at 45 or 60 it would hold the
-        // picture above the scale that can lock the rate the player
-        // asked for, so the full range down to 6/16 is given back.
-        static constexpr int FloorForTarget(int ceiling, bool qualityFirst, int fps)
+        // floor is a 30 fps bargain; with Lock FPS on at 45 or 60 it
+        // would hold the picture above the scale that can lock the
+        // rate the player asked for, so the full range down to 6/16
+        // is given back. Lock off keeps the gentler floor.
+        static constexpr int FloorForTarget(int ceiling, bool qualityFirst, int fps, bool lock)
         {
-            return qualityFirst && fps <= 30 ? QualityFloor(ceiling) : 6;
+            return qualityFirst && !(lock && fps > 30) ? QualityFloor(ceiling) : 6;
         }
 
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,
@@ -187,6 +188,11 @@ namespace vk::dynscale
         // Quality-first (above): only the GPU-ms rule's patience changes here;
         // the raised floor arrives through Configure's `floor`.
         void SetQualityFirst(bool on) { qualityFirst_ = on; }
+        // Lock FPS (PES17_LOCK_FPS): the budget is the chosen limit's
+        // and the scale may move in one decision to the step that
+        // fits it. Off, steps stay gentle whatever the target.
+        void SetLock(bool on) { lock_ = on; }
+        bool Lock() const { return lock_; }
         bool QualityFirst() const { return qualityFirst_; }
         // The timing gave up (kBadLimit nonsense samples): the scale is back at
         // the player's and Note() moves nothing for the rest of the session.
@@ -380,7 +386,7 @@ namespace vk::dynscale
                 // never locks; go straight to the step that fits, as
                 // the window rule's sudden rule does. Near the budget
                 // the gentle single step stands.
-                const int most = ema_ > budget_ * 1.9 ? current_ - floor_ : kDownStep;
+                const int most = lock_ && ema_ > budget_ * 1.9 ? current_ - floor_ : kDownStep;
                 target = std::clamp(target, std::max(floor_, current_ - most), current_ - 1);
                 Move(target);
                 gpuDroveDown_ = true;
@@ -438,7 +444,7 @@ namespace vk::dynscale
         double fastSum_ = 0;
         int fastFrames_ = 0, fastHold_ = 0;
         bool urgent_ = false;
-        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false, qualityFirst_ = false;
+        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false, qualityFirst_ = false, lock_ = false;
         double ema_ = -1.0;
         int over_ = 0, calmFrames_ = 0, cooldownFrames_ = 0, fitFrames_ = 0, bad_ = 0;
         int learned_ = 12;

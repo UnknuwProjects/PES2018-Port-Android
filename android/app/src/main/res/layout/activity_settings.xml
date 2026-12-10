@@ -448,17 +448,17 @@
                         android:text="@string/fps_limit_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/force60"
+                        android:id="@+id/lock_fps"
                         style="@style/SettingSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/force_60" />
+                        android:text="@string/lock_fps" />
 
                     <TextView
                         style="@style/SettingHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/force_60_hint" />
+                        android:text="@string/lock_fps_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/prefer60"

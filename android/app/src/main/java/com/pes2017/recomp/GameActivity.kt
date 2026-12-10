@@ -368,7 +368,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         Trail.note(this, "game: sustained performance mode ${if (noSustained) "off" else "on"}")
         watchThermalStatus()
         // Frame generation pairs a 30 fps game with a 60 Hz screen (PES17_FRAMEGEN).
-        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.force60Fps) request60Hz()
+        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.fpsLimit >= 60) request60Hz()
 
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -814,17 +814,19 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         val fpsOverride = try {
             getExternalFilesDir(null)?.let { File(it, "fps_limit") }?.takeIf { it.isFile }?.readText()?.trim()
         } catch (_: Exception) { null }
-        // Force 60: the limit is 60 and frame generation is off, so the
-        // 60 is the game's own frames (DeviceProfile.effectiveFrameRate).
+        // Lock FPS aims dynamic resolution at the limit picked
+        // (30/45/60); frame generation only pairs with 30
+        // (DeviceProfile.effectiveFrameRate).
         val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
-            prefs.force60Fps, prefs.fpsLimit, prefs.frameGeneration,
+            prefs.fpsLimit, prefs.frameGeneration,
         )
         Trail.note(
             this,
-            "game: frame rate ${if (prefs.force60Fps) "forced 60" else "$effectiveFps"} fps" +
+            "game: frame rate $effectiveFps fps${if (prefs.lockFps) " locked" else ""}" +
                 if (effectiveFrameGen) " with frame generation" else "",
         )
         NativeBridge.nativeSetOption("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
+        NativeBridge.nativeSetOption("PES17_LOCK_FPS", if (prefs.lockFps) "1" else "0")
         val fpsLimit = when {
             effectiveFrameGen -> "30"
             effectiveFps < 60 -> effectiveFps.toString()
@@ -999,7 +1001,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     /**
      * The panel's live settings into the running match: the same switches
      * applyOptions sends at boot, for the settings whose consumers read
-     * them per frame. Frame generation, the FPS limit and force 60 move
+     * them per frame. Frame generation, the FPS limit and lock FPS move
      * together, as one effective pair, so the presenter never sees a
      * mismatched frame of either.
      */
@@ -1031,10 +1033,11 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         send("PES17_UPSCALER", if (values.fsr) "fsr" else "")
         send("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", values.fsrSharpness))
         val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
-            values.force60Fps, values.fps, values.frameGeneration,
+            values.fps, values.frameGeneration,
         )
-        if (effectiveFrameGen || values.force60Fps) request60Hz()
+        if (effectiveFrameGen || effectiveFps >= 60) request60Hz()
         send("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
+        flag("PES17_LOCK_FPS", values.lockFps)
         send(
             "PES17_FPS_LIMIT",
             when {

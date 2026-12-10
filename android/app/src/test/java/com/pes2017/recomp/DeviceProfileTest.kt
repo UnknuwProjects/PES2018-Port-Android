@@ -183,7 +183,7 @@ class DeviceProfileTest {
             assertTrue(p.testingCrowdReduced)
             assertTrue(p.cpuAffinity)
             assertTrue(p.displayPacing)
-            assertFalse(p.force60Fps)
+            assertFalse(p.lockFps)
             // Unproven experiments are off in every preset.
             assertFalse(p.bindless)
             assertFalse(p.hudFit)
@@ -215,20 +215,15 @@ class DeviceProfileTest {
     }
 
     /**
-     * Force 60 means the game's own 60: limit 60, frame generation
-     * off, whatever the preset paired. Off hands the stored pairing
-     * back exactly.
+     * The picked limit is the rate: frame generation only pairs
+     * with 30, and 45/60 are real frames it must not swallow.
      */
     @Test
-    fun force60MeansTheGamesOwnFrames() {
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 30, true))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 45, false))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 60, false))
-        assertEquals(30 to true, DeviceProfile.effectiveFrameRate(false, 30, true))
-        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(false, 45, false))
-        // 45/60 are real frames: frame generation must not swallow the choice back to 30.
-        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(false, 45, true))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(false, 60, true))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(false, 60, false))
+    fun pickedLimitIsTheRate() {
+        assertEquals(30 to true, DeviceProfile.effectiveFrameRate(30, true))
+        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(45, false))
+        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(45, true))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(60, true))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(60, false))
     }
 }

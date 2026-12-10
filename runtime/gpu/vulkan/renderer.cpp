@@ -297,7 +297,8 @@ bool vk::renderer::Initialise()
                 // (dynamic_scale.h); every rule sharing the bounds -- heat
                 // included -- then stays inside the narrower range.
                 g.gpuDynResFloor = uint32_t(vk::dynscale::Controller::FloorForTarget(
-                    int(g.gpuDynResCeiling), g.dynResQuality, int(target)));
+                    int(g.gpuDynResCeiling), g.dynResQuality, int(target),
+                    env::LiveFlag("PES17_LOCK_FPS")));
             }
             vk::upscale::SetSceneScale(g.sceneScale);
             if (g.dynamicScale)
@@ -307,6 +308,7 @@ bool vk::renderer::Initialise()
                 g.dynScale.SetRules(g.heatScale, g.loadScale);
                 g.dynScale.SetGpuMs(g.gpuDynRes);
                 g.dynScale.SetQualityFirst(g.dynResQuality);
+                g.dynScale.SetLock(env::LiveFlag("PES17_LOCK_FPS"));
                 g.dynScale.SetThermal(g.thermalStatus.load());
                 LOGI("renderer: the scene scale moves with %s%s%s: %u/16 to %u/16, passes under %.1f ms",
                      g.heatScale ? "the phone's heat" : "",
@@ -332,7 +334,7 @@ bool vk::renderer::Initialise()
             g.gpuDynResTargetFps = target;
             g.gpuDynResCeiling = 16;
             g.gpuDynResFloor = uint32_t(vk::dynscale::Controller::FloorForTarget(
-                16, g.dynResQuality, int(target)));
+                16, g.dynResQuality, int(target), env::LiveFlag("PES17_LOCK_FPS")));
             vk::upscale::SetSceneScale(1.0f);
         }
     }
