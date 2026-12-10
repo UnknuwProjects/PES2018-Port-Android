@@ -53,37 +53,50 @@ the game; see *What you need*.
   failing on large STFS packages ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), CPU feature detection misreading
   some phones ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), and dialog labels that rendered invisibly.
 
-## Status (10 December 2026)
+## How it runs on real phones (10 December 2026)
 
-Match frame rates below come from device logs we have actually read, with the
-settings those logs recorded. They are not a ranking: the settings differ,
-phones heat up, and a long match is not a short one. Phones reported without
-a log are not listed yet — send one through the bug report menu and your
-phone can be added with real numbers.
+Every number here comes from a device log we have actually read, with the
+settings that log recorded — not from screenshots or guesses. Settings
+differ between entries and phones heat up over a long match, so read each
+result together with its setup. A phone reported without a log is not
+listed yet: send one through the in-game **Bug Report** menu and it can be
+added here with real numbers.
 
-| Phone (GPU) | Driver | Settings | Match |
-| --- | --- | --- | --- |
-| Tester phone (Adreno 830) | Turnip | Custom: 2x internal, scene 100%, MSAA on | 60–61 FPS |
-| Xiaomi 14T Pro (Mali-G720) | not recorded | Exhibition, settings not recorded | 60 FPS |
-| Xiaomi 22101316G (Mali-G68) | System | Custom: scene 63% + dynamic resolution, 30 limit + frame generation, crowd off | 27 FPS median, real frames |
-| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Medium | 25–30 FPS at a 30 limit + frame generation |
-| Xiaomi 22101316G (Mali-G68) | System | Scene 50% fixed, long run | 53–61 FPS |
+#### 🟢 Full speed
 
-Where frame generation is on, the screen shows made frames between the real
-ones; the table says which number is which.
+- **Tester phone · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
+  Turnip driver, custom setup: 2x internal resolution, scene scale 100%,
+  MSAA on.
+- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
+  Exhibition match; driver and settings were not recorded.
 
-### Quality presets
+#### 🟡 The developer's own phone — one phone, three setups
 
-A preset sets every performance and graphics setting at once. Changing any
-of them afterwards makes it Custom.
+**Xiaomi 22101316G · Mali-G68 MC4.** These are not three phones; it is the
+same mid-range phone measured three ways, which is exactly why the numbers
+differ:
 
-| Preset | Scene scale | Crowd | Target |
-| --- | --- | --- | --- |
-| Potato | 50% | Off | 30 FPS + frame generation |
-| Low | 60% | Off | 30 FPS + frame generation |
-| Medium | 75% (Mali 60%) | Reduced | 60 FPS (Mali 30 + frame generation) |
-| High | 85% (Mali 70%) | Full | 60 FPS |
-| Maxed | 100%, internal resolution up to 4x | Full | 60 FPS |
+- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) System driver, scene scale fixed at 50%,
+  long session.
+- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) MaliSX2 driver, Medium preset, 30 FPS limit
+  with frame generation.
+- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *median, real frames* — system driver, scene 63%
+  with dynamic resolution, crowd off, 30 FPS limit with frame generation.
+
+Frame generation inserts made frames between the real ones, so a capped
+30 with frame generation feels smoother than the real-frame count alone.
+Entries above say which number is which.
+
+### Quality presets, from lightest to heaviest
+
+One preset sets every performance and graphics setting at once; changing
+any of them afterwards makes it Custom.
+
+- `█████░░░░░` **Potato** — scene 50%, crowd off, target 30 FPS + frame generation
+- `██████░░░░` **Low** — scene 60%, crowd off, target 30 FPS + frame generation
+- `███████░░░` **Medium** — scene 75% (60% on Mali), crowd reduced, target 60 FPS (30 + frame generation on Mali)
+- `████████░░` **High** — scene 85% (70% on Mali), crowd full, target 60 FPS
+- `██████████` **Maxed** — scene 100%, internal resolution up to 4x, crowd full, target 60 FPS
 
 ### Known problems
 

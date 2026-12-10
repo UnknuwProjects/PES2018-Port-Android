@@ -59,37 +59,53 @@ propia copia; mira *Qué necesitas*.
   detección de funciones de la CPU que fallaba en algunos teléfonos ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) y
   etiquetas de diálogo que se renderizaban invisibles.
 
-## Estado (10 de diciembre de 2026)
+## Cómo corre en teléfonos reales (10 de diciembre de 2026)
 
-Los FPS de partido de abajo vienen de registros de dispositivos que sí hemos
-leído, con los ajustes que esos registros guardaron. No es una clasificación:
-los ajustes difieren, los teléfonos se calientan y un partido largo no es uno
-corto. Los teléfonos reportados sin registro aún no aparecen: envía uno desde
-el menú de reporte de errores y el tuyo podrá añadirse con números reales.
+Cada número de aquí viene de un registro de dispositivo que sí hemos
+leído, con los ajustes que ese registro guardó, no de capturas ni
+suposiciones. Los ajustes difieren entre resultados y los teléfonos se
+calientan en un partido largo, así que lee cada número junto a su
+configuración. Un teléfono reportado sin registro aún no aparece: envía
+uno desde el menú **Reporte de errores** del juego y podrá añadirse aquí
+con números reales.
 
-| Teléfono (GPU) | Controlador | Ajustes | Partido |
-| --- | --- | --- | --- |
-| Teléfono de prueba (Adreno 830) | Turnip | Personalizado: interno 2x, escena 100%, MSAA activado | 60–61 FPS |
-| Xiaomi 14T Pro (Mali-G720) | no registrado | Exhibition, ajustes no registrados | 60 FPS |
-| Xiaomi 22101316G (Mali-G68) | Del sistema | Personalizado: escena 63% + resolución dinámica, límite 30 + generación de fotogramas, público desactivado | mediana 27 FPS, fotogramas reales |
-| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Medio | 25–30 FPS con límite 30 + generación de fotogramas |
-| Xiaomi 22101316G (Mali-G68) | Del sistema | Escena 50% fija, sesión larga | 53–61 FPS |
+#### 🟢 Velocidad completa
 
-Con la generación de fotogramas activada, la pantalla muestra fotogramas
-creados entre los reales; la tabla dice cuál es cuál.
+- **Teléfono de prueba · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
+  Controlador Turnip, ajustes personalizados: resolución interna 2x,
+  escala de escena 100%, MSAA activado.
+- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
+  Partido Exhibition; el controlador y los ajustes no quedaron registrados.
 
-### Preajustes de calidad
+#### 🟡 El teléfono del propio desarrollador: un teléfono, tres ajustes
 
-Un preajuste fija todos los ajustes de rendimiento y gráficos a la vez.
-Cambiar cualquiera después lo convierte en Personalizado.
+**Xiaomi 22101316G · Mali-G68 MC4.** No son tres teléfonos; es el mismo
+teléfono de gama media medido de tres maneras, y por eso los números
+difieren:
 
-| Preajuste | Escala de escena | Público | Objetivo |
-| --- | --- | --- | --- |
-| Mínimo | 50% | Desactivado | 30 FPS + generación de fotogramas |
-| Bajo | 60% | Desactivado | 30 FPS + generación de fotogramas |
-| Medio | 75% (Mali 60%) | Reducido | 60 FPS (Mali 30 + generación de fotogramas) |
-| Alto | 85% (Mali 70%) | Completo | 60 FPS |
-| Máximo | 100%, resolución interna hasta 4x | Completo | 60 FPS |
+- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) Controlador del sistema, escala de escena
+  fija al 50%, sesión larga.
+- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) Controlador MaliSX2, preajuste Medio, límite de
+  30 FPS con generación de fotogramas.
+- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *mediana, fotogramas reales* — controlador del
+  sistema, escena 63% con resolución dinámica, público desactivado, límite
+  de 30 FPS con generación de fotogramas.
+
+La generación de fotogramas inserta fotogramas creados entre los reales,
+así que un límite de 30 con generación se siente más suave que el conteo
+de fotogramas reales por sí solo. Los resultados de arriba dicen cuál es
+cuál.
+
+### Preajustes de calidad, del más ligero al más pesado
+
+Un preajuste fija todos los ajustes de rendimiento y gráficos a la vez;
+cambiar cualquiera después lo convierte en Personalizado.
+
+- `█████░░░░░` **Mínimo** — escena 50%, público desactivado, objetivo 30 FPS + generación de fotogramas
+- `██████░░░░` **Bajo** — escena 60%, público desactivado, objetivo 30 FPS + generación de fotogramas
+- `███████░░░` **Medio** — escena 75% (60% en Mali), público reducido, objetivo 60 FPS (30 + generación de fotogramas en Mali)
+- `████████░░` **Alto** — escena 85% (70% en Mali), público completo, objetivo 60 FPS
+- `██████████` **Máximo** — escena 100%, resolución interna hasta 4x, público completo, objetivo 60 FPS
 
 ### Problemas conocidos
 

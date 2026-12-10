@@ -54,37 +54,50 @@ salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
   gagal di paket STFS besar ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), deteksi fitur CPU yang salah baca di
   sebagian HP ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), dan label dialog yang tampil tak terlihat.
 
-## Status (10 Desember 2026)
+## Jalan di HP nyata (10 Desember 2026)
 
-FPS pertandingan di bawah ini dari log perangkat yang benar-benar sudah kami
-baca, dengan pengaturan yang tercatat di log itu. Ini bukan peringkat:
-pengaturannya beda-beda, HP memanas, dan pertandingan panjang tidak sama
-dengan yang pendek. HP yang dilaporkan tanpa log belum masuk daftar — kirim
-log lewat menu Lapor Bug dan HP-mu bisa ditambahkan dengan angka nyata.
+Semua angka di sini dari log perangkat yang benar-benar sudah kami baca,
+dengan pengaturan yang tercatat di log itu — bukan dari screenshot atau
+tebakan. Pengaturan tiap hasil beda-beda dan HP memanas di pertandingan
+panjang, jadi baca angkanya bareng pengaturannya. HP yang dilaporkan tanpa
+log belum masuk daftar: kirim log lewat menu **Lapor Bug** di game dan
+HP-mu bisa ditambahkan di sini dengan angka nyata.
 
-| HP (GPU) | Driver | Pengaturan | Pertandingan |
-| --- | --- | --- | --- |
-| HP tester (Adreno 830) | Turnip | Kustom: internal 2x, skala render 100%, MSAA aktif | 60–61 FPS |
-| Xiaomi 14T Pro (Mali-G720) | tidak tercatat | Exhibition, pengaturan tidak tercatat | 60 FPS |
-| Xiaomi 22101316G (Mali-G68) | Bawaan HP | Kustom: skala render 63% + resolusi dinamis, batas 30 + frame generation, penonton mati | median 27 FPS, frame asli |
-| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Sedang | 25–30 FPS di batas 30 + frame generation |
-| Xiaomi 22101316G (Mali-G68) | Bawaan HP | Skala render 50% tetap, main lama | 53–61 FPS |
+#### 🟢 Kecepatan penuh
 
-Kalau frame generation aktif, layar menampilkan frame buatan di antara frame
-asli; tabelnya menyebut angka yang mana.
+- **HP tester · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
+  Driver Turnip, pengaturan kustom: resolusi internal 2x, skala render
+  100%, MSAA aktif.
+- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
+  Pertandingan Exhibition; driver dan pengaturannya tidak tercatat.
 
-### Preset kualitas
+#### 🟡 HP pengembangnya sendiri — satu HP, tiga pengaturan
 
-Satu preset mengatur semua pengaturan performa dan grafis sekaligus.
-Mengubah salah satunya sesudah itu membuatnya jadi Kustom.
+**Xiaomi 22101316G · Mali-G68 MC4.** Ini bukan tiga HP; ini HP kelas
+menengah yang sama diukur tiga cara, dan justru karena itu angkanya beda:
 
-| Preset | Skala render | Penonton | Target |
-| --- | --- | --- | --- |
-| Rata Tanah | 50% | Mati | 30 FPS + frame generation |
-| Rendah | 60% | Mati | 30 FPS + frame generation |
-| Sedang | 75% (Mali 60%) | Dikurangi | 60 FPS (Mali 30 + frame generation) |
-| Tinggi | 85% (Mali 70%) | Penuh | 60 FPS |
-| Rata Kanan | 100%, resolusi internal sampai 4x | Penuh | 60 FPS |
+- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) Driver bawaan HP, skala render tetap 50%,
+  main lama.
+- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) Driver MaliSX2, preset Sedang, batas 30 FPS
+  dengan frame generation.
+- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *median, frame asli* — driver bawaan HP, skala
+  render 63% dengan resolusi dinamis, penonton mati, batas 30 FPS dengan
+  frame generation.
+
+Frame generation menyisipkan frame buatan di antara frame asli, jadi batas
+30 dengan frame generation terasa lebih halus dari jumlah frame aslinya
+saja. Hasil di atas menyebut angka yang mana.
+
+### Preset kualitas, dari paling ringan ke paling berat
+
+Satu preset mengatur semua pengaturan performa dan grafis sekaligus;
+mengubah salah satunya sesudah itu membuatnya jadi Kustom.
+
+- `█████░░░░░` **Rata Tanah** — skala render 50%, penonton mati, target 30 FPS + frame generation
+- `██████░░░░` **Rendah** — skala render 60%, penonton mati, target 30 FPS + frame generation
+- `███████░░░` **Sedang** — skala render 75% (60% di Mali), penonton dikurangi, target 60 FPS (30 + frame generation di Mali)
+- `████████░░` **Tinggi** — skala render 85% (70% di Mali), penonton penuh, target 60 FPS
+- `██████████` **Rata Kanan** — skala render 100%, resolusi internal sampai 4x, penonton penuh, target 60 FPS
 
 ### Masalah yang diketahui
 

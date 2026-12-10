@@ -60,37 +60,51 @@ sua própria cópia; veja *O que você precisa*.
   CPU que errava em alguns celulares ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) e os rótulos de diálogo que
   apareciam invisíveis.
 
-## Estado (10 de dezembro de 2026)
+## Como roda em celulares reais (10 de dezembro de 2026)
 
-Os FPS de partida abaixo vêm de logs de aparelhos que nós realmente lemos,
-com os ajustes que esses logs registraram. Não é um ranking: os ajustes são
-diferentes, os celulares esquentam e uma partida longa não é uma curta.
-Celulares relatados sem log ainda não entram na lista — envie um pelo menu
-de reportar bug e o seu pode ser adicionado com números reais.
+Cada número aqui vem de um log de aparelho que nós realmente lemos, com os
+ajustes que esse log registrou — não de capturas de tela nem de chutes. Os
+ajustes mudam de um resultado para outro e os celulares esquentam numa
+partida longa, então leia cada número junto com a configuração dele. Um
+celular relatado sem log ainda não entra na lista: envie um pelo menu
+**Reportar bug** do jogo e ele pode ser adicionado aqui com números reais.
 
-| Celular (GPU) | Driver | Ajustes | Partida |
-| --- | --- | --- | --- |
-| Celular de teste (Adreno 830) | Turnip | Personalizada: interno 2x, cena 100%, MSAA ligado | 60–61 FPS |
-| Xiaomi 14T Pro (Mali-G720) | não registrado | Exhibition, ajustes não registrados | 60 FPS |
-| Xiaomi 22101316G (Mali-G68) | Do sistema | Personalizada: cena 63% + resolução dinâmica, limite 30 + geração de quadros, torcida desligada | mediana 27 FPS, quadros reais |
-| Xiaomi 22101316G (Mali-G68) | MaliSX2 | Média | 25–30 FPS no limite 30 + geração de quadros |
-| Xiaomi 22101316G (Mali-G68) | Do sistema | Cena 50% fixa, sessão longa | 53–61 FPS |
+#### 🟢 Velocidade total
 
-Com a geração de quadros ligada, a tela mostra quadros criados entre os
-reais; a tabela diz qual número é qual.
+- **Celular de teste · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
+  Driver Turnip, ajustes personalizados: resolução interna 2x, escala da
+  cena 100%, MSAA ligado.
+- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
+  Partida Exhibition; o driver e os ajustes não foram registrados.
 
-### Predefinições de qualidade
+#### 🟡 O celular do próprio desenvolvedor — um celular, três ajustes
 
-Uma predefinição ajusta todas as opções de desempenho e gráficos de uma vez.
-Mudar qualquer uma depois a transforma em Personalizada.
+**Xiaomi 22101316G · Mali-G68 MC4.** Não são três celulares; é o mesmo
+celular intermediário medido de três maneiras, e é por isso que os números
+mudam:
 
-| Predefinição | Escala da cena | Torcida | Meta |
-| --- | --- | --- | --- |
-| Mínimo | 50% | Desligada | 30 FPS + geração de quadros |
-| Baixa | 60% | Desligada | 30 FPS + geração de quadros |
-| Média | 75% (Mali 60%) | Reduzida | 60 FPS (Mali 30 + geração de quadros) |
-| Alta | 85% (Mali 70%) | Completa | 60 FPS |
-| Máximo | 100%, resolução interna até 4x | Completa | 60 FPS |
+- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) Driver do sistema, escala da cena fixa em
+  50%, sessão longa.
+- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) Driver MaliSX2, predefinição Média, limite de
+  30 FPS com geração de quadros.
+- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *mediana, quadros reais* — driver do sistema,
+  cena 63% com resolução dinâmica, torcida desligada, limite de 30 FPS com
+  geração de quadros.
+
+A geração de quadros insere quadros criados entre os reais, então um
+limite de 30 com geração parece mais suave do que a contagem de quadros
+reais sozinha. Os resultados acima dizem qual número é qual.
+
+### Predefinições de qualidade, da mais leve à mais pesada
+
+Uma predefinição ajusta todas as opções de desempenho e gráficos de uma
+vez; mudar qualquer uma depois a transforma em Personalizada.
+
+- `█████░░░░░` **Mínimo** — cena 50%, torcida desligada, meta 30 FPS + geração de quadros
+- `██████░░░░` **Baixa** — cena 60%, torcida desligada, meta 30 FPS + geração de quadros
+- `███████░░░` **Média** — cena 75% (60% em Mali), torcida reduzida, meta 60 FPS (30 + geração de quadros em Mali)
+- `████████░░` **Alta** — cena 85% (70% em Mali), torcida completa, meta 60 FPS
+- `██████████` **Máximo** — cena 100%, resolução interna até 4x, torcida completa, meta 60 FPS
 
 ### Problemas conhecidos
 
