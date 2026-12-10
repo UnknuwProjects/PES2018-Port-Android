@@ -736,6 +736,7 @@
     <string name="patch_contents_package_table">Não foi possível ler a tabela do pacote</string>
     <string name="patch_contents_not_sampled">Conteúdos não amostrados</string>
     <string name="patch_warning_no_dp">Sem DpFileList.bin no patch; os componentes são combinados com o patch instalado</string>
+    <string name="patch_warning_naming_budget">A identificação do conteúdo do patch parou para a verificação não demorar demais; os componentes sem nome são identificados depois de instalar</string>
     <string name="patch_warning_dp_ref">O DpFileList.bin menciona %1$s, que não está neste patch (componente original ou de parte anterior presumido)</string>
     <string name="patch_warning_dp_unreferenced">Componentes não mencionados pelo DpFileList.bin: %1$s (extraídos mesmo assim)</string>
     <string name="patch_warning_dp_priorities">As prioridades do DpFileList.bin não descem em ordem</string>

@@ -294,6 +294,70 @@ class PatchScannerTest {
         }
     }
 
+    @Test
+    fun thumbnailCandidatesAreCappedAndBestFirst() {
+        // A contents list naming thousands of images must not be
+        // sorted whole just to preview four of them.
+        val files = ArrayList<CpkInnerFile>()
+        for (i in 0 until 5000) {
+            files.add(
+                CpkInnerFile(
+                    "common/render/model/face/face$i/face_c.dds",
+                    size = 1024,
+                    offset = i * 1024L,
+                ),
+            )
+        }
+        files.add(
+            CpkInnerFile(
+                "common/render/symbol/emblem/64.png",
+                size = 512,
+                offset = 0,
+            ),
+        )
+        files.add(
+            CpkInnerFile(
+                "common/menu/thumbnail/title.png",
+                size = 512,
+                offset = 0,
+            ),
+        )
+        val candidates = CpkThumbnails.candidates(files)
+        assertEquals(CpkThumbnails.MAX_CANDIDATES, candidates.size)
+        assertEquals(
+            "common/menu/thumbnail/title.png",
+            candidates[0].path,
+        )
+        assertEquals(
+            "common/render/symbol/emblem/64.png",
+            candidates[1].path,
+        )
+    }
+
+    @Test
+    fun cheapEntriesAreNamedEvenWithNoDeepBudget() {
+        // The budget bounds multi-gigabyte read-throughs; a small
+        // entry is spooled and named regardless, because skipping
+        // it in the archive costs nearly as much.
+        val cpkCon = SyntheticStfs.build(
+            temp.newFile("cpk-cheap"),
+            specs = listOf(
+                SyntheticStfs.Spec(
+                    "test.cpk",
+                    SyntheticStfs.cpkPayload(0x300),
+                ),
+            ),
+        ).readBytes()
+        val zip = zip("$titleRoot/TEST.cpk" to cpkCon)
+        val plan = TestZipSource(zip).use { source ->
+            PatchScanner(
+                temp.newFolder("scratch-cheap"),
+                deepBudgetMs = 1,
+            ).scan(source)
+        }
+        assertEquals(1, plan.cpkCount)
+    }
+
     private fun expectFailure(failure: PatchScanFailure, zip: File) {
         try {
             TestZipSource(zip).use { source ->

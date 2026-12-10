@@ -28,21 +28,55 @@ object CpkThumbnails {
     const val MAX_THUMBNAILS = 4
     const val MAX_IMAGE_BYTES = 512 * 1024
 
-    private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "dds")
+    /** Kept candidates: enough spares when a payload is not in hand. */
+    const val MAX_CANDIDATES = 16
 
-    /** Candidate inner files, best preview first. */
-    fun candidates(files: List<CpkInnerFile>): List<CpkInnerFile> =
-        files.filter { file ->
-            val ext = file.path.substringAfterLast('.', "").lowercase(Locale.US)
-            ext in IMAGE_EXTENSIONS &&
-                file.offset >= 0 &&
-                file.storedSize in 1..MAX_IMAGE_BYTES &&
-                file.storedSize == file.extractSize &&
-                !isNormalMap(file.path)
-        }.sortedWith(
-            compareBy<CpkInnerFile> { rank(it.path) }
-                .thenBy { it.path.lowercase(Locale.US) },
-        )
+    private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "dds")
+    private val EMBLEM_NAMES = setOf("64.png", "128.png", "256.png")
+
+    /**
+     * Candidate inner files, best preview first, capped at
+     * [MAX_CANDIDATES]. One pass keeping only the best few: a pack's
+     * contents list can name tens of thousands of images, and sorting
+     * them all — ranking each one again per comparison — cost more
+     * scan time than reading the pack did (beta-929c8b5: the naming
+     * budget expired with 20 of 36 components still unknown).
+     */
+    fun candidates(files: List<CpkInnerFile>): List<CpkInnerFile> {
+        val best = ArrayList<Pair<Int, CpkInnerFile>>(MAX_CANDIDATES + 1)
+        for (file in files) {
+            if (file.offset < 0 ||
+                file.storedSize !in 1..MAX_IMAGE_BYTES ||
+                file.storedSize != file.extractSize
+            ) {
+                continue
+            }
+            val ext = file.path.substringAfterLast('.', "")
+                .lowercase(Locale.US)
+            if (ext !in IMAGE_EXTENSIONS || isNormalMap(file.path)) {
+                continue
+            }
+            val ranked = rank(file.path) to file
+            var at = best.size
+            while (at > 0 && isBetter(ranked, best[at - 1])) at--
+            if (at < MAX_CANDIDATES) {
+                best.add(at, ranked)
+                if (best.size > MAX_CANDIDATES) {
+                    best.removeAt(best.lastIndex)
+                }
+            }
+        }
+        return best.map { it.second }
+    }
+
+    private fun isBetter(
+        a: Pair<Int, CpkInnerFile>,
+        b: Pair<Int, CpkInnerFile>,
+    ): Boolean =
+        a.first < b.first ||
+            (a.first == b.first &&
+                a.second.path.lowercase(Locale.US) <
+                b.second.path.lowercase(Locale.US))
 
     private fun isNormalMap(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase(Locale.US)
@@ -54,7 +88,7 @@ object CpkThumbnails {
         val p = path.lowercase(Locale.US)
         return when {
             "/thumbnail/" in p -> 0
-            p.substringAfterLast('/').matches(Regex("""(64|128|256)\.png""")) -> 1
+            p.substringAfterLast('/') in EMBLEM_NAMES -> 1
             "/emblem" in p || "/badge/" in p || "/render/symbol/" in p -> 2
             "/model/ball/" in p && "_c.dds" in p -> 3
             "/uniform/" in p -> 4
@@ -95,8 +129,15 @@ object CpkThumbnails {
      * Thumbnails from CPK bytes already in hand (a scan sample). Only
      * candidates whose payload sits inside [bytes] come back.
      */
-    fun fromBytes(bytes: ByteArray, limit: Int = MAX_THUMBNAILS): List<CpkThumbnail> {
-        val inner = CpkToc.sample(bytes) ?: return emptyList()
+    fun fromBytes(
+        bytes: ByteArray,
+        limit: Int = MAX_THUMBNAILS,
+        knownInner: List<CpkInnerFile>? = null,
+    ): List<CpkThumbnail> {
+        // The scanner already parsed this sample's contents list to
+        // name the component; parsing it again per component was
+        // pure scan time.
+        val inner = knownInner ?: CpkToc.sample(bytes) ?: return emptyList()
         val info = CpkToc.headerInfo(bytes) ?: return emptyList()
         val base = minOf(info.tocOffset, info.contentOffset)
         val out = ArrayList<CpkThumbnail>()

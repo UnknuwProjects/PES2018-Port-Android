@@ -736,6 +736,7 @@
     <string name="patch_contents_package_table">No se pudo leer la tabla del paquete</string>
     <string name="patch_contents_not_sampled">Contenidos no muestreados</string>
     <string name="patch_warning_no_dp">No hay DpFileList.bin en el parche; los componentes se combinan con el parche instalado</string>
+    <string name="patch_warning_naming_budget">La identificación del contenido del parche se detuvo para que el escaneo no tarde demasiado; los componentes sin nombre se identifican después de instalar</string>
     <string name="patch_warning_dp_ref">DpFileList.bin menciona %1$s, que no está en este parche (se asume componente original o de una parte anterior)</string>
     <string name="patch_warning_dp_unreferenced">Componentes no mencionados por DpFileList.bin: %1$s (se extraen igualmente)</string>
     <string name="patch_warning_dp_priorities">Las prioridades de DpFileList.bin no descienden en orden</string>

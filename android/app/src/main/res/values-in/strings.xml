@@ -736,6 +736,7 @@
     <string name="patch_contents_package_table">Tabel paket tidak bisa dibaca</string>
     <string name="patch_contents_not_sampled">Isi belum disampel</string>
     <string name="patch_warning_no_dp">Tidak ada DpFileList.bin di patch; komponen digabung dengan patch terinstal</string>
+    <string name="patch_warning_naming_budget">Penamaan isi patch dihentikan agar scan tidak terlalu lama; komponen yang belum bernama terbaca sesudah terinstal</string>
     <string name="patch_warning_dp_ref">DpFileList.bin menyebut %1$s, yang tidak ada di patch ini (dianggap komponen bawaan atau bagian sebelumnya)</string>
     <string name="patch_warning_dp_unreferenced">Komponen yang tidak disebut DpFileList.bin: %1$s (tetap diekstrak)</string>
     <string name="patch_warning_dp_priorities">Prioritas DpFileList.bin tidak menurun berurutan</string>

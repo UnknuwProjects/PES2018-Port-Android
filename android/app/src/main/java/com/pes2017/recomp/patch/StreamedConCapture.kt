@@ -92,6 +92,12 @@ internal object StreamedConCapture {
         // wanted one still have to be walked to learn the chain.
         var logical = 0
         var physical = inner.start
+        // Wanted blocks in logical order; the chain walk passes them
+        // in that order, so a pointer replaces a hash lookup (with
+        // boxing) for every one of a multi-gigabyte component's
+        // hundreds of thousands of blocks.
+        val wantedBlocks = blockRanges.keys.sorted()
+        var nextWanted = 0
         val seen = BooleanArray(pointers.size)
 
         var position = 0L
@@ -141,7 +147,19 @@ internal object StreamedConCapture {
                     return false
                 }
                 seen[physical] = true
-                val rangeIndexes = blockRanges[logical]
+                while (nextWanted < wantedBlocks.size &&
+                    wantedBlocks[nextWanted] < logical
+                ) {
+                    nextWanted++
+                }
+                val rangeIndexes = if (
+                    nextWanted < wantedBlocks.size &&
+                    wantedBlocks[nextWanted] == logical
+                ) {
+                    blockRanges[logical]
+                } else {
+                    null
+                }
                 if (rangeIndexes != null) {
                     val inChunk = offset + (blockOffset - chunkStart).toInt()
                     for (index in rangeIndexes) {

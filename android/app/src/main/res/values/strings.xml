@@ -742,6 +742,7 @@
     <string name="patch_contents_package_table">Package table could not be read</string>
     <string name="patch_contents_not_sampled">Contents not sampled</string>
     <string name="patch_warning_no_dp">No DpFileList.bin in the patch; components merge with the installed patch</string>
+    <string name="patch_warning_naming_budget">Naming patch contents stopped to keep the scan bounded; components still unnamed are named after install</string>
     <string name="patch_warning_dp_ref">DpFileList.bin references %1$s, which is not in this patch (stock or earlier-part component assumed)</string>
     <string name="patch_warning_dp_unreferenced">Components not referenced by DpFileList.bin: %1$s (still extracted)</string>
     <string name="patch_warning_dp_priorities">DpFileList.bin priorities are not strictly descending</string>

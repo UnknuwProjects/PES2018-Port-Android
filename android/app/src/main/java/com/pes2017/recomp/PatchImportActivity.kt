@@ -912,6 +912,8 @@ class PatchImportActivity : LocalizedActivity() {
      * as written rather than hidden.
      */
     private fun warningText(warning: String): String = when {
+        warning.startsWith("naming patch contents") ->
+            getString(R.string.patch_warning_naming_budget)
         warning.startsWith("no DpFileList.bin in the patch") ->
             getString(R.string.patch_warning_no_dp)
         warning.startsWith("DpFileList.bin references ") -> getString(
