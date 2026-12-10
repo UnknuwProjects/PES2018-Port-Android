@@ -34,6 +34,14 @@
     <string name="panel_tab_controls">Controles</string>
     <string name="panel_tab_driver">Controlador</string>
     <string name="panel_tab_cheats">Trucos</string>
+    <string name="panel_tab_report">Informe</string>
+    <string name="panel_report_title">Informar de un error</string>
+    <string name="panel_report_included">Un zip con los registros del juego y del lanzador, el último cierre, tus ajustes y la versión del teléfono y la app. Envíalo con cualquier app que ya tengas: chat, correo o Drive; no hace falta una cuenta nueva.</string>
+    <string name="panel_report_privacy">Las rutas de carpetas, nombres de cuenta y direcciones de red se quitan de los registros antes de crear el zip. La vista previa es el texto del informe tal como se enviará.</string>
+    <string name="panel_report_preview">Vista previa</string>
+    <string name="panel_report_send">Crear el zip y enviarlo</string>
+    <string name="panel_report_making">Creando el zip…</string>
+    <string name="panel_report_ready">Zip listo: %1$s. Elige la app para enviarlo.</string>
     <string name="panel_tab_testing">Pruebas</string>
     <string name="panel_saver">Ahorro de rendimiento</string>
     <string name="panel_saver_hint">La escena al 60%, las dos escalas adaptativas activadas, la generación de fotogramas a 30 fps, la resolución dinámica con prioridad en calidad con enfoque adaptativo y todos los shaders compilados al arrancar: una imagen más baja a cambio de una velocidad de fotogramas más estable.</string>

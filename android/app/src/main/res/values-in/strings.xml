@@ -34,6 +34,14 @@
     <string name="panel_tab_controls">Kontrol</string>
     <string name="panel_tab_driver">Driver</string>
     <string name="panel_tab_cheats">Cheat</string>
+    <string name="panel_tab_report">Lapor Bug</string>
+    <string name="panel_report_title">Lapor bug</string>
+    <string name="panel_report_included">Satu zip berisi log game dan launcher, crash terakhir, pengaturanmu, serta versi HP dan aplikasi. Kirim pakai aplikasi yang sudah kamu punya — chat, email, atau Drive; tidak perlu akun baru.</string>
+    <string name="panel_report_privacy">Path folder, nama akun, dan alamat jaringan dihapus dari log sebelum zip dibuat. Pratinjau di bawah adalah teks laporan persis seperti yang dikirim.</string>
+    <string name="panel_report_preview">Pratinjau</string>
+    <string name="panel_report_send">Buat zip dan kirim</string>
+    <string name="panel_report_making">Membuat zip…</string>
+    <string name="panel_report_ready">Zip siap: %1$s. Pilih aplikasi untuk mengirimnya.</string>
     <string name="panel_tab_testing">Pengujian</string>
     <string name="panel_saver">Mode hemat performa</string>
     <string name="panel_saver_hint">Skala render 60%, kedua skala adaptif aktif, frame generation di 30 fps, resolusi dinamis prioritas kualitas dengan penajaman adaptif, dan semua shader dikompilasi saat game dimulai: gambar lebih rendah demi frame rate yang lebih stabil.</string>

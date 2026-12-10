@@ -10,7 +10,9 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.os.Build
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.FrameLayout
@@ -101,7 +103,8 @@ class PausePanel(
         const val TAB_CONTROLS = 2
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
-        const val TAB_COUNT = 5
+        const val TAB_REPORT = 5
+        const val TAB_COUNT = 6
 
         private val NAV_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -168,6 +171,13 @@ class PausePanel(
     // the presenter the moment a slider moves, never staged.
     private lateinit var gradeBars: List<SeekBar>
     private lateinit var gradeLabels: List<TextView>
+    // The bug-report page: a description, the preview, and the send button.
+    private lateinit var reportNote: EditText
+    private lateinit var reportPreview: TextView
+    private lateinit var reportSend: Button
+    private lateinit var reportStatus: TextView
+    private var reportBusy = false
+
     private lateinit var cameraFreeSwitch: SwitchCompat
     private lateinit var cameraBars: List<SeekBar>
     private lateinit var cameraLabels: List<TextView>
@@ -287,16 +297,17 @@ class PausePanel(
 
         listOf(
             R.id.panel_tab_btn_graphics, R.id.panel_tab_btn_performance, R.id.panel_tab_btn_controls,
-            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats,
+            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats, R.id.panel_tab_btn_report,
         ).forEach { tabButtons.add(panel.findViewById(it)) }
         listOf(
             R.id.panel_page_graphics, R.id.panel_page_performance, R.id.panel_page_controls,
-            R.id.panel_page_driver, R.id.panel_page_cheats,
+            R.id.panel_page_driver, R.id.panel_page_cheats, R.id.panel_page_report,
         ).forEach { tabPages.add(panel.findViewById(it)) }
         tabButtons.forEachIndexed { index, button -> button.setOnClickListener { selectTab(index) } }
 
         bindStaged(panel)
         bindLive(panel)
+        bindReport(panel)
         prepareFocus(panel)
         return panel
     }
@@ -1006,8 +1017,55 @@ class PausePanel(
         isOpen = false
     }
 
+    // ---- report a bug -------------------------------------------------------
+    //
+    // The zip is the launcher's diagnostics export, made here so a bug
+    // seen in a match is reported from the match, logs still warm. It
+    // leaves through the system share sheet: the player sends it with
+    // the chat, mail or drive app they already have, and no account of
+    // ours -- or a new one of theirs -- is asked for.
+
+    private fun bindReport(panel: View) {
+        reportNote = panel.findViewById(R.id.panel_report_note)
+        reportPreview = panel.findViewById(R.id.panel_report_preview_text)
+        reportSend = panel.findViewById(R.id.panel_report_send)
+        reportStatus = panel.findViewById(R.id.panel_report_status)
+        reportSend.setOnClickListener { sendReport() }
+    }
+
+    /** The report text as it will be sent, paths and names already out. */
+    private fun refreshReportPreview() {
+        reportPreview.text = Scrub.text(activity, Diagnostics.summary(activity))
+    }
+
+    private fun sendReport() {
+        if (reportBusy) return
+        reportBusy = true
+        reportSend.isEnabled = false
+        reportStatus.text = activity.getString(R.string.panel_report_making)
+        val note = BugReport.cleanNote(reportNote.text.toString())
+        Diagnostics.export(activity, note) { done ->
+            reportBusy = false
+            reportSend.isEnabled = true
+            val zip = done.zip
+            if (zip == null) {
+                reportStatus.text = activity.getString(
+                    R.string.diagnostics_export_failed,
+                    done.error ?: activity.getString(R.string.unknown_reason),
+                )
+                return@export
+            }
+            val size = android.text.format.Formatter.formatFileSize(activity, done.bytes)
+            reportStatus.text = activity.getString(R.string.panel_report_ready, "${zip.name} ($size)")
+            val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+            Diagnostics.share(activity, zip, BugReport.shareText(note, version, device))
+        }
+    }
+
     private fun selectTab(index: Int, focusPage: Boolean = false) {
         tab = index
+        if (index == TAB_REPORT) refreshReportPreview()
         tabPages.forEachIndexed { i, page -> page.visibility = if (i == index) View.VISIBLE else View.GONE }
         tabButtons.forEachIndexed { i, button ->
             if (i == index) {

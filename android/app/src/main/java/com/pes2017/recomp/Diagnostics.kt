@@ -147,8 +147,13 @@ object Diagnostics {
         }
     }
 
-    /** The zip the system share sheet sends, through this app's own provider. */
-    fun share(context: Context, zip: File): Boolean = try {
+    /**
+     * The zip the system share sheet sends, through this app's own provider.
+     * [text] rides along as the message, so a chat or inbox receiving the
+     * zip reads what it is before opening it; no account of ours is
+     * involved either way -- the player picks the app they already have.
+     */
+    fun share(context: Context, zip: File, text: String? = null): Boolean = try {
         // The export lives beside the game, at a path FileProvider cannot
         // name ahead of time, so it is staged in the cache for sharing.
         val staged = try {
@@ -160,6 +165,7 @@ object Diagnostics {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.diagnostics_share_subject))
+            if (!text.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, text)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(send, context.getString(R.string.diagnostics_share_title))
@@ -544,6 +550,15 @@ object Diagnostics {
                 names.map { File(root, it) }.firstOrNull { it.isFile }
             }
             copyTailEntry(context, zip, entries, "state/$zipName", file, TAIL_BYTES)
+        }
+        // The settings as stored, so a report can be reproduced with the
+        // same switches; BugReport leaves secret-looking keys out and the
+        // scrub takes the paths out of what remains.
+        val stored = runCatching {
+            context.getSharedPreferences("pes17", Context.MODE_PRIVATE).all
+        }.getOrDefault(emptyMap())
+        writeText(zip, entries, "state/settings.txt", BugReport.settingsText(stored), now) {
+            Scrub.text(context, it)
         }
         writeText(zip, entries, "state/folders.txt", foldersText(context, root), now) { Scrub.text(context, it) }
         writeText(zip, entries, "state/threads.txt", threadsText(), now) { Scrub.text(context, it) }

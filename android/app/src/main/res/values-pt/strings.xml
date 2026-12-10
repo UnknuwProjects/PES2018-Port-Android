@@ -34,6 +34,14 @@
     <string name="panel_tab_controls">Controles</string>
     <string name="panel_tab_driver">Driver</string>
     <string name="panel_tab_cheats">Trapaças</string>
+    <string name="panel_tab_report">Relatar</string>
+    <string name="panel_report_title">Relatar um bug</string>
+    <string name="panel_report_included">Um zip com os logs do jogo e do launcher, o último crash, as suas configurações e a versão do celular e do app. Envie com qualquer app que você já tem — chat, e-mail ou Drive; não precisa de conta nova.</string>
+    <string name="panel_report_privacy">Caminhos de pastas, nomes de conta e endereços de rede são removidos dos logs antes de o zip ser criado. A prévia abaixo é o texto do relatório como será enviado.</string>
+    <string name="panel_report_preview">Prévia</string>
+    <string name="panel_report_send">Criar o zip e enviar</string>
+    <string name="panel_report_making">Criando o zip…</string>
+    <string name="panel_report_ready">Zip pronto: %1$s. Escolha o app para enviar.</string>
     <string name="panel_tab_testing">Testes</string>
     <string name="panel_saver">Economia de desempenho</string>
     <string name="panel_saver_hint">A cena a 60%, as duas escalas adaptativas ligadas, a geração de quadros a 30 fps, a resolução dinâmica com prioridade em qualidade com nitidez adaptativa e todos os shaders compilados na inicialização: uma imagem mais baixa em troca de uma taxa de quadros mais estável.</string>

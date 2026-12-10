@@ -34,6 +34,14 @@
     <string name="panel_tab_controls">Controls</string>
     <string name="panel_tab_driver">Driver</string>
     <string name="panel_tab_cheats">Cheats</string>
+    <string name="panel_tab_report">Report</string>
+    <string name="panel_report_title">Report a bug</string>
+    <string name="panel_report_included">One zip with the game and launcher logs, the last crash, your settings, and the phone and app version. Send it with any app you already have — chat, email or Drive; no new account is needed.</string>
+    <string name="panel_report_privacy">Folder paths, account names and network addresses are removed from the logs before the zip is made. The preview below is the report text as it will be sent.</string>
+    <string name="panel_report_preview">Preview</string>
+    <string name="panel_report_send">Make the zip and send it</string>
+    <string name="panel_report_making">Making the zip…</string>
+    <string name="panel_report_ready">Zip ready: %1$s. Pick the app to send it with.</string>
     <string name="panel_tab_testing">Testing</string>
     <string name="panel_saver">Performance saver</string>
     <string name="panel_saver_hint">The scene at 60%, both adaptive scales on, frame generation at 30 fps, quality-first scaling with adaptive sharpening and every shader compiled at boot: a lower picture, traded for a steadier frame rate.</string>

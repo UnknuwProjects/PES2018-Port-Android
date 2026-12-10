@@ -94,6 +94,11 @@
                 android:text="@string/panel_tab_cheats" />
 
             <Button
+                android:id="@+id/panel_tab_btn_report"
+                style="@style/PanelTab"
+                android:text="@string/panel_tab_report" />
+
+            <Button
                 android:id="@+id/panel_tab_btn_testing"
                 android:visibility="gone"
                 style="@style/PanelTab"
@@ -1284,6 +1289,86 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/saves_autosave_hint" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- ================= Report a bug ================= -->
+            <ScrollView
+                android:id="@+id/panel_page_report"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp">
+
+                    <TextView
+                        style="@style/PanelSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_report_title" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_report_included" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_report_privacy" />
+
+                    <EditText
+                        android:id="@+id/panel_report_note"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_pause_row"
+                        android:hint="@string/diagnostics_note_hint"
+                        android:inputType="textMultiLine"
+                        android:maxLines="3"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="@color/pes_on_dark"
+                        android:textColorHint="@color/pes_panel_muted"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        style="@style/PanelSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_report_preview" />
+
+                    <TextView
+                        android:id="@+id/panel_report_preview_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pause_row"
+                        android:fontFamily="monospace"
+                        android:padding="10dp"
+                        android:textColor="@color/pes_on_dark"
+                        android:textIsSelectable="true"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/panel_report_send"
+                        style="@style/PanelHeaderButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/panel_report_send" />
+
+                    <TextView
+                        android:id="@+id/panel_report_status"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
                 </LinearLayout>
             </ScrollView>
 
