@@ -153,6 +153,7 @@ class PatchImportActivity : LocalizedActivity() {
     private var scanListener: ((PatchScanService.Snapshot) -> Unit)? = null
     private var handledScanPlan: PatchPlan? = null
     private var handledScanFailure: PatchScanException? = null
+    private var scanStartedAt = 0L
     private var focusSlot: String? = null
     private var policy = PatchesRepository.BackupPolicy.NONE
     private var advancedOpen = false
@@ -315,6 +316,9 @@ class PatchImportActivity : LocalizedActivity() {
         override fun onServiceDisconnected(name: ComponentName?) {
             scanBinder = null
             scanListener = null
+            // Allow the next onStart to bind again; leaving this set kept
+            // the screen waiting on a connection that no longer exists.
+            scanBound = false
         }
 
         override fun onBindingDied(name: ComponentName?) {
@@ -685,6 +689,7 @@ class PatchImportActivity : LocalizedActivity() {
         scanFile.text = ""
         handledScanPlan = null
         handledScanFailure = null
+        scanStartedAt = System.currentTimeMillis()
         dismissPatchNotification(PatchInstallService.NOTIFICATION_ID)
         // No clearResult here: starting replaces any held result, and a
         // queued consume must not land on the new scan.
@@ -749,9 +754,9 @@ class PatchImportActivity : LocalizedActivity() {
         val result = snapshot.plan
         if (result != null) {
             if (handledScanPlan === result) return
-            handledScanPlan = result
             scanParts = snapshot.parts
             showSummary(result, snapshot.fast)
+            handledScanPlan = result
             return
         }
         val failure = snapshot.failure
@@ -775,7 +780,21 @@ class PatchImportActivity : LocalizedActivity() {
             }
             return
         }
-        snapshot.error?.let { showResult(ResultKind.FAILED, it) }
+        snapshot.error?.let {
+            showResult(ResultKind.FAILED, it)
+            return
+        }
+        // An empty snapshot long after the scan started means no scan is
+        // behind this screen any more (the service was stopped while the
+        // app was away and its result is gone). Never leave the last
+        // percentage frozen on screen; the picker is the honest state.
+        // The grace covers the bind that races the start intent.
+        if (currentStep == Step.SCANNING && !PatchScanService.runningNow &&
+            System.currentTimeMillis() - scanStartedAt > 10_000
+        ) {
+            note("ui.scan_lost")
+            showStep(Step.PICK)
+        }
     }
 
     private fun showScanFailure(e: PatchScanException) {

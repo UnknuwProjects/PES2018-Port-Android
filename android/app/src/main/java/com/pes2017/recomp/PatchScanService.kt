@@ -80,7 +80,21 @@ class PatchScanService : Service() {
     internal inner class LocalBinder : Binder() {
         fun addListener(listener: (Snapshot) -> Unit) {
             listeners.add(listener)
-            listener(snapshot ?: Snapshot(null, null, null, 1, null, null, running))
+            // Finishing leaves the foreground, so a scan that ends while
+            // the app is in the background becomes a background started
+            // service and the system may stop it before the player
+            // returns. The plan survives in lastSnapshot; a fresh service
+            // instance adopts it instead of reporting an empty snapshot
+            // that left the screen stuck on the last percentage.
+            val current = snapshot ?: lastSnapshot?.also { held ->
+                snapshot = held
+                if (!held.running &&
+                    (held.plan != null || held.failure != null || held.error != null)
+                ) {
+                    holdingResult = true
+                }
+            }
+            listener(current ?: Snapshot(null, null, null, 1, null, null, running))
         }
 
         fun removeListener(listener: (Snapshot) -> Unit) {
