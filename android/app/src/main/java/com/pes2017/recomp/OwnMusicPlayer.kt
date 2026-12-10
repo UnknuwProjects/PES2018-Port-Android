@@ -135,6 +135,7 @@ object OwnMusicPlayer {
     private fun runCommand(context: Context, command: OwnMusicSync.Command) {
         when (command.action) {
             "toggle" -> toggle(context)
+            "pause" -> pause(context)
             "next" -> next(context)
             "previous" -> previous(context)
             "play" -> {
@@ -260,6 +261,10 @@ object OwnMusicPlayer {
     }
 
     fun pause(context: Context) {
+        // Pausing from the panel must reach the launcher's player too,
+        // or its track keeps playing while the duck stamp is deleted
+        // here and the game soundtrack comes back over it.
+        if (sendCommand(context, "pause")) return
         runCatching { player?.pause() }
         playing = false
         pushDuck(context)

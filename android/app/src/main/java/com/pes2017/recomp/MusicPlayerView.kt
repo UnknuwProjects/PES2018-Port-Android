@@ -324,7 +324,10 @@ class MusicPlayerView(context: Context) : LinearLayout(context) {
                     ellipsize = TextUtils.TruncateAt.END
                     setPadding(dp(12), dp(6), dp(12), dp(6))
                     contentDescription = track.nameWithoutExtension
-                    setOnClickListener { OwnMusicPlayer.play(context, i) }
+                    setOnClickListener {
+                        if (selected && state.playing) OwnMusicPlayer.toggle(context)
+                        else OwnMusicPlayer.play(context, i)
+                    }
                 }
                 styleButton(button)
                 if (selected) {

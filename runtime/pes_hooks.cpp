@@ -40,6 +40,45 @@ GUEST_HOOK(82417C38)
     }
 }
 
+// XAudio2's engine update (sub_83B19A20; r3 is the engine). It asks the
+// kernel for the music category's gain (category 1, zero while the
+// player's own music is ducking), compares it with the cached gain at
+// engine+536, and only when the two differ walks the voice list at
+// engine+520 re-applying the category volume. A soundtrack voice that
+// joins the list after the gain already reached zero -- ducking on from
+// boot, or a new song starting under a running track -- therefore never
+// gets muted, and the two musics collide even though every log line
+// shows gain 0.00. While ducking, put the cache back to full before the
+// original runs, so the zero always reads as a change and the walk
+// reaches every listed voice on every update. Pausing needs no help:
+// the gain returns to the title's level against a cached zero, which
+// is itself a change, so the same walk restores the voices once.
+GUEST_HOOK(83B19A20)
+{
+    static env::LiveValue& ownMusic = env::Live("PES17_OWN_MUSIC");
+    static std::atomic<int> lastDuck{ -1 };
+    const bool duck = env::LiveFlag(ownMusic);
+    const uint32_t engine = ctx.r3.u32;
+    if (engine && duck)
+        *GuestPtr<be<float>>(engine + 536) = 1.0f;
+    if (engine && lastDuck.exchange(duck ? 1 : 0) != (duck ? 1 : 0))
+    {
+        // Census for the device log: how many voices the category walk
+        // can reach at the moment ducking toggles. Bounded and aligned
+        // checks only; the list itself is the title's to walk.
+        unsigned voices = 0;
+        uint32_t node = *GuestPtr<be32>(engine + 520);
+        while (node && !(node & 3) && node >= 0x10000 && voices < 1024)
+        {
+            voices++;
+            node = *GuestPtr<be32>(node + 4);
+        }
+        LOGI("audio: own music duck %s, category walk reaches %u voices",
+             duck ? "on" : "off", voices);
+    }
+    GUEST_ORIG(83B19A20)(ctx, base);
+}
+
 // Intro/ProcInstall, the step after the first-run language screens, is a four-state
 // machine (object+88). It asks the install manager (a global, sub_83105358) whether a
 // job is running: if there is one it goes to state 3, which sends the "proceed" event

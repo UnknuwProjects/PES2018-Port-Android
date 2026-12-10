@@ -1094,7 +1094,11 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     private val ownMusicTick = object : Runnable {
         override fun run() {
             pushOwnMusicDuck()
-            handler.postDelayed(this, 5_000)
+            // Half a second, not five: a track started or paused from
+            // the panel through the launcher's player should mute or
+            // restore the soundtrack when it happens, not seconds of
+            // collision or silence later.
+            handler.postDelayed(this, 500)
         }
     }
 
