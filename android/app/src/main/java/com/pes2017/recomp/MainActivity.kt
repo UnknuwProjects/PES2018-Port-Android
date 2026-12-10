@@ -1254,6 +1254,8 @@ class MainActivity : LocalizedActivity() {
             .show()
     }
 
+    private fun dialogContext() = android.view.ContextThemeWrapper(this, R.style.Theme_PES17_Dialog)
+
     private fun showOwnMusic() {
         val scroll = ScrollView(dialogContext()).apply {
             setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.pes_panel_deep))
