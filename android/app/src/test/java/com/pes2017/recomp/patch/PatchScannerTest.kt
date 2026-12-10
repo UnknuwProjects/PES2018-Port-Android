@@ -378,7 +378,7 @@ class PatchScannerTest {
 
     /** Advances 1 ms per MiB read: entry sizes double as read time. */
     private class FakeClock {
-        private var ms = 0.0
+        private var ms = 1_000_000.0
         fun advance(bytes: Int) {
             ms += bytes / (1024.0 * 1024)
         }
@@ -427,6 +427,7 @@ class PatchScannerTest {
     private fun endTocParts(): Pair<ByteArray, ByteArray> {
         val built = temp.newFile("end-toc-${System.nanoTime()}.cpk")
         val payload = ByteArray(12345)
+        "DDS ".toByteArray(Charsets.ISO_8859_1).copyInto(payload, 0)
         CpkWriter.write(
             listOf(
                 CpkWriteEntry(
@@ -439,6 +440,17 @@ class PatchScannerTest {
         val bytes = built.readBytes()
         val info = CpkToc.headerInfo(bytes)!!
         val header = bytes.copyOfRange(0, info.tocOffset.toInt())
+        // The writer masks its @UTF tables; unmask the header table
+        // so the stream can patch its table offset. The scanner
+        // reads a plain table just as well.
+        val tableSize = (0 until 4).fold(0) { acc, i ->
+            acc or ((header[8 + i].toInt() and 0xFF) shl (8 * i))
+        }
+        var mask = 0x655F
+        for (i in 0x10 until minOf(header.size, 0x10 + tableSize)) {
+            header[i] = (header[i].toInt() xor (mask and 0xFF)).toByte()
+            mask = (mask * 0x4115) and 0xFFFF
+        }
         val toc = bytes.copyOfRange(
             info.tocOffset.toInt(),
             (info.tocOffset + info.tocSize).toInt(),

@@ -64,7 +64,8 @@ class PatchScanner(
     private var entriesDone = 0
     private var bytesRead = 0L
     private var deepSpentMs = 0L
-    private var deepStartedAtMs = 0L
+    private var deepStartedAtMs = -1L
+    private var deepCharged = false
     private var deepBytesAtStart = 0L
     private var deepRateBytesPerMs = 0L
     private var budgetWarned = false
@@ -93,36 +94,43 @@ class PatchScanner(
      * Admission is cost-aware too — the archive streams in its own
      * order and cannot be reordered, so a multi-gigabyte entry that
      * cannot finish inside what is left is skipped to preserve the
-     * budget for the smaller entries behind it, while a cheap entry
-     * is always named: spooling it costs little over the skip
-     * decompression the archive does either way. On a slow phone
-     * the budget stops the naming, not the scan — the remaining
+     * budget for the smaller entries behind it, instead of burning
+     * the whole budget and still coming back unnamed when the read
+     * is cut off at the cap. A bounded entry is always named and
+     * never charged: the archive decompresses it to skip it either
+     * way, so reading its table costs little extra, and charging
+     * that unavoidable work is what left a dozen components unnamed
+     * in beta-3b87a0a. Its read still measures the rate the
+     * oversized estimates use. On a slow phone the budget stops
+     * the oversized naming, not the scan — the remaining
      * components stay honestly unnamed until installed, where
      * seeking names them without decompressing anything.
      */
     private fun deepElapsedMs(): Long =
-        deepSpentMs + if (deepStartedAtMs > 0L) {
+        deepSpentMs + if (deepStartedAtMs >= 0L && deepCharged) {
             nowMs() - deepStartedAtMs
         } else {
             0L
         }
 
-    private fun beginDeep() {
-        if (deepStartedAtMs == 0L) {
+    private fun beginDeep(charge: Boolean) {
+        if (deepStartedAtMs < 0L) {
             deepStartedAtMs = nowMs()
             deepBytesAtStart = bytesRead
+            deepCharged = charge
         }
     }
 
     private fun endDeep() {
-        if (deepStartedAtMs == 0L) return
+        if (deepStartedAtMs < 0L) return
         val elapsed = nowMs() - deepStartedAtMs
-        deepSpentMs += elapsed
+        if (deepCharged) deepSpentMs += elapsed
         val bytes = bytesRead - deepBytesAtStart
         if (elapsed > 0L && bytes > 1024L * 1024L) {
             deepRateBytesPerMs = bytes / elapsed
         }
-        deepStartedAtMs = 0L
+        deepStartedAtMs = -1L
+        deepCharged = false
     }
 
     private fun warnBudget() {
@@ -137,22 +145,23 @@ class PatchScanner(
 
     private fun deepAllowed(entrySize: Long = 0L): Boolean {
         checkCancelled()
+        // Bounded entries are always named; see the budget note.
+        if (entrySize in 1..MAX_TAIL_CAPTURE_ENTRY) return true
         if (deepBudgetMs <= 0L) {
             warnBudget()
             return false
         }
         val remaining = deepBudgetMs - deepElapsedMs()
         if (remaining <= 0L) {
-            if (entrySize in 1..CHEAP_DEEP_ENTRY) return true
             warnBudget()
             return false
         }
-        if (entrySize > MAX_TAIL_CAPTURE_ENTRY &&
-            deepRateBytesPerMs > 0L &&
-            remaining < deepBudgetMs / 2
-        ) {
+        if (deepRateBytesPerMs > 0L) {
+            // A quarter of grace: finishing a little over budget
+            // still names the component, cutting it off names
+            // nothing and spends the time anyway.
             val estimatedMs = entrySize / deepRateBytesPerMs
-            if (estimatedMs > remaining) {
+            if (estimatedMs > remaining + remaining / 4) {
                 warnBudget()
                 return false
             }
@@ -161,7 +170,8 @@ class PatchScanner(
     }
 
     private fun deepContinue(): Boolean =
-        control?.cancelled != true && deepElapsedMs() < deepBudgetMs
+        control?.cancelled != true &&
+            deepElapsedMs() < deepBudgetMs + deepBudgetMs / 4
 
     /** Counts bytes as they pass and reports throttled progress. */
     private inner class CountingStream(
@@ -1243,7 +1253,9 @@ class PatchScanner(
         ) {
             return null
         }
-        if (entry.file == null && alreadySpooled == null) beginDeep()
+        if (entry.file == null && alreadySpooled == null) {
+            beginDeep(charge = false)
+        }
         return try {
             val conFile = entry.file ?: alreadySpooled ?: run {
                 val (file, sha) = spool(
@@ -1350,7 +1362,7 @@ class PatchScanner(
         ) {
             return null
         }
-        beginDeep()
+        beginDeep(charge = true)
         return try {
             val sampleHead = prefix.readInnerPartial(inner, CPK_HEADER_SAMPLE)
             val info = CpkToc.headerInfo(sampleHead)
@@ -1739,7 +1751,7 @@ class PatchScanner(
             ) {
                 val keep = entrySize - location.first
                 if (keep <= CpkToc.MAX_TOC_BYTES + STFS_BLOCK_SIZE) {
-                    val (tail, total) = readTail(stream, head, keep)
+                    val (tail, total) = readTail(stream, head, keep, entrySize)
                     if (total == entrySize && tail.size.toLong() >= keep) {
                         val verdict = CpkToc.parseTocPacket(
                             tail.copyOfRange(0, location.second.toInt()),
@@ -1765,7 +1777,7 @@ class PatchScanner(
             // packet wherever the builder wrote it. Only the windows
             // are kept, so pack size does not bound this.
             val keep = minOf(entrySize, CpkToc.MAX_TOC_BYTES + 0x20)
-            val (tail, total) = readTail(stream, sample, keep)
+            val (tail, total) = readTail(stream, sample, keep, entrySize)
             if (total == entrySize) {
                 verdict = (CpkToc.searchPacket(sample, "TOC ")
                     ?: CpkToc.searchPacket(tail, "TOC ")
@@ -1791,8 +1803,9 @@ class PatchScanner(
         stream: InputStream,
         head: ByteArray,
         keep: Long,
+        entrySize: Long,
     ): Pair<ByteArray, Long> {
-        beginDeep()
+        beginDeep(charge = entrySize > MAX_TAIL_CAPTURE_ENTRY)
         try {
         val window = ByteArrayOutputStream()
         window.write(head)
@@ -1881,9 +1894,6 @@ class PatchScanner(
         // 8 MB ticks still move smoothly on a multi-gigabyte entry
         // without posting thousands of UI updates per scan.
         const val PROGRESS_STEP_BYTES = 8L * 1024 * 1024
-
-        /** Entries this small are named even past the budget. */
-        const val CHEAP_DEEP_ENTRY = 64L * 1024 * 1024
 
         /** Total deep-read naming budget per scan; see deepAllowed. */
         const val DEEP_BUDGET_MS = 600_000L
