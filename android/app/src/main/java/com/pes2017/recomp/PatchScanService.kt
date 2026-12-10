@@ -31,7 +31,11 @@ import java.util.concurrent.Executors
  * of the activity. The same [PatchScanProgress] value is published to the
  * screen and written to the notification, so their percentages cannot drift
  * apart. A finished scan stays in [lastSnapshot] for the notification tap;
- * the plan itself never leaves this process.
+ * the plan itself never leaves this process. The service stays in the
+ * foreground holding that result until the screen consumes it (or a
+ * timeout): a device log showed the scan finishing, the summary showing,
+ * and Android then killing the cached process for low memory, which threw
+ * the finished plan away and sent the player back to the source picker.
  */
 class PatchScanService : Service() {
 
@@ -64,6 +68,16 @@ class PatchScanService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotificationPercent = -1
     private var lastNotificationText = ""
+    private var lastResultText = ""
+
+    private val holdTimeout = Runnable {
+        if (!running && holdingResult) {
+            holdingResult = false
+            notify(lastResultText, 100, false)
+            runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            runCatching { stopSelf() }
+        }
+    }
 
     internal inner class LocalBinder : Binder() {
         fun addListener(listener: (Snapshot) -> Unit) {
@@ -93,10 +107,16 @@ class PatchScanService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            control?.cancel()
             if (running) {
+                control?.cancel()
                 notify(getString(R.string.patch_scan_stopping), lastNotificationPercent, true)
+            } else if (holdingResult) {
+                consume()
             }
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_CONSUME) {
+            if (!running) consume()
             return START_NOT_STICKY
         }
         if (running) {
@@ -118,6 +138,8 @@ class PatchScanService : Service() {
                 getString(R.string.patch_install_source_missing), false))
             return START_NOT_STICKY
         }
+        main.removeCallbacks(holdTimeout)
+        holdingResult = false
         running = true
         runningNow = true
         val scanControl = PatchScanControl()
@@ -170,13 +192,36 @@ class PatchScanService : Service() {
                 getString(R.string.patch_scan_cancelled)
             else -> getString(R.string.patch_scan_failed)
         }
-        notify(text, 100, false)
+        lastResultText = text
+        if (value.plan != null || value.failure != null || value.error != null) {
+            // Hold the result in the foreground: as a cached process this
+            // plan was lost to a low-memory kill after a finished scan.
+            holdingResult = true
+            startForegroundCompat(buildNotification(text, 100, busy = false, holding = true))
+            main.removeCallbacks(holdTimeout)
+            main.postDelayed(holdTimeout, HOLD_TIMEOUT_MS)
+        } else {
+            notify(text, 100, false)
+            runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            runCatching { stopSelf() }
+        }
+    }
+
+    private fun consume() {
+        main.removeCallbacks(holdTimeout)
+        holdingResult = false
+        snapshot = null
+        lastSnapshot = null
+        // Detach, not remove: the install service shares this
+        // notification id and may already have replaced it.
         runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
         runCatching { stopSelf() }
     }
 
     override fun onDestroy() {
         control?.cancel()
+        main.removeCallbacks(holdTimeout)
+        holdingResult = false
         running = false
         runningNow = false
         runCatching { executor.shutdownNow() }
@@ -212,7 +257,12 @@ class PatchScanService : Service() {
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(text, percent, busy)) }
     }
 
-    private fun buildNotification(text: String, percent: Int, busy: Boolean): Notification {
+    private fun buildNotification(
+        text: String,
+        percent: Int,
+        busy: Boolean,
+        holding: Boolean = false,
+    ): Notification {
         val open = PendingIntent.getActivity(
             this,
             2,
@@ -228,10 +278,10 @@ class PatchScanService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
-            .setOngoing(busy)
-            .setAutoCancel(!busy)
+            .setOngoing(busy || holding)
+            .setAutoCancel(!busy && !holding)
             .setShowWhen(false)
-        if (busy) {
+        if (busy || holding) {
             val cancel = PendingIntent.getService(
                 this,
                 3,
@@ -288,6 +338,12 @@ class PatchScanService : Service() {
         private const val WAKE_LOCK = "pes17:patch-scan"
         const val ACTION_START = "patch_scan.start"
         const val ACTION_CANCEL = "patch_scan.cancel"
+        const val ACTION_CONSUME = "patch_scan.consume"
+        private const val HOLD_TIMEOUT_MS = 30L * 60 * 1000
+
+        @Volatile
+        var holdingResult: Boolean = false
+            private set
 
         @Volatile
         var runningNow: Boolean = false
@@ -312,8 +368,17 @@ class PatchScanService : Service() {
             }
         }
 
-        fun clearResult() {
-            if (!runningNow) lastSnapshot = null
+        fun clearResult(context: Context) {
+            if (runningNow) return
+            lastSnapshot = null
+            if (holdingResult) {
+                runCatching {
+                    context.startService(
+                        Intent(context, PatchScanService::class.java)
+                            .setAction(ACTION_CONSUME),
+                    )
+                }
+            }
         }
     }
 }

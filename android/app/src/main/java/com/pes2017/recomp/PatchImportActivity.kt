@@ -464,7 +464,7 @@ class PatchImportActivity : LocalizedActivity() {
             PatchInstallService.clearResult()
         }
         if (savedInstanceState == null && !PatchScanService.runningNow && !fromScanNotification) {
-            PatchScanService.clearResult()
+            PatchScanService.clearResult(this)
         }
         val wasInstalling = savedInstanceState?.getBoolean(STATE_PENDING, false) ?: false
         if (PatchScanService.runningNow ||
@@ -712,7 +712,7 @@ class PatchImportActivity : LocalizedActivity() {
             showResult(ResultKind.FAILED, getString(R.string.patches_game_running))
             return
         }
-        PatchScanService.clearResult()
+        PatchScanService.clearResult(this)
         startInstall(
             spec,
             InstallSelection(
@@ -738,7 +738,8 @@ class PatchImportActivity : LocalizedActivity() {
         scanFile.text = ""
         handledScanPlan = null
         handledScanFailure = null
-        PatchScanService.clearResult()
+        // No clearResult here: starting replaces any held result, and a
+        // queued consume must not land on the new scan.
         try {
             PatchScanService.start(this, spec)
         } catch (t: Throwable) {
@@ -1213,6 +1214,7 @@ class PatchImportActivity : LocalizedActivity() {
         fastScan: Boolean,
     ) {
         try {
+            PatchScanService.clearResult(this)
             PatchInstallService.clearResult()
             installRequestedAt = System.currentTimeMillis()
             startWaitLogged = false
