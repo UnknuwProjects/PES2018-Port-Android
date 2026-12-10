@@ -61,6 +61,13 @@ class BugReportTest {
     }
 
     @Test
+    fun onlyOurZipsArePrunedFromLogs() {
+        assertTrue(BugReport.isDiagnosticsZip("pes2018-diagnostics-beta-1-20261210-Xiaomi.zip"))
+        assertFalse(BugReport.isDiagnosticsZip("patch.zip"))
+        assertFalse(BugReport.isDiagnosticsZip("pes2018-diagnostics-beta.zip.tmp"))
+    }
+
+    @Test
     fun noSettingsSaysSo() {
         assertEquals("(no settings stored)\n", BugReport.settingsText(emptyMap<String, Any>()))
     }

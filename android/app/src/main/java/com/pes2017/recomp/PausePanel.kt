@@ -16,6 +16,7 @@ import android.os.Build
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.FrameLayout
 import android.widget.RadioButton
@@ -177,9 +178,13 @@ class PausePanel(
     private lateinit var reportNote: EditText
     private lateinit var reportPreview: TextView
     private lateinit var reportSend: Button
+    private lateinit var reportShare: Button
+    private var reportZip: File? = null
+    private var reportZipNote = ""
     private lateinit var reportForm: Button
     private lateinit var reportDiscord: Button
     private lateinit var reportStatus: TextView
+    private lateinit var reportProgress: ProgressBar
     private var reportBusy = false
 
     private lateinit var cameraFreeSwitch: SwitchCompat
@@ -1035,10 +1040,13 @@ class PausePanel(
         reportNote = panel.findViewById(R.id.panel_report_note)
         reportPreview = panel.findViewById(R.id.panel_report_preview_text)
         reportSend = panel.findViewById(R.id.panel_report_send)
+        reportShare = panel.findViewById(R.id.panel_report_share)
         reportForm = panel.findViewById(R.id.panel_report_form)
         reportDiscord = panel.findViewById(R.id.panel_report_discord)
         reportStatus = panel.findViewById(R.id.panel_report_status)
-        reportSend.setOnClickListener { sendReport() }
+        reportProgress = panel.findViewById(R.id.panel_report_progress)
+        reportSend.setOnClickListener { makeReport() }
+        reportShare.setOnClickListener { shareReport() }
         reportForm.setOnClickListener { openReportLink(BugReport.FORM_URL) }
         reportDiscord.setOnClickListener { openReportLink(BugReport.DISCORD_URL) }
     }
@@ -1054,34 +1062,87 @@ class PausePanel(
         }
     }
 
-    /** The report text as it will be sent, paths and names already out. */
+    /** A friendly local summary; the raw diagnostics stay inside the zip. */
     private fun refreshReportPreview() {
-        reportPreview.text = Scrub.text(activity, Diagnostics.summary(activity))
+        val game = prefs.gameDirectory.takeIf { it.isNotBlank() }?.let { File(it) }
+        val source = when {
+            game == null -> activity.getString(R.string.panel_report_game_none)
+            game.isFile && game.name.endsWith(".iso", ignoreCase = true) ->
+                activity.getString(R.string.panel_report_game_iso, game.name)
+            game.isDirectory -> activity.getString(R.string.panel_report_game_folder, game.name)
+            else -> activity.getString(R.string.panel_report_game_missing, game.name)
+        }
+        reportPreview.text = activity.getString(
+            R.string.panel_report_preview_text,
+            "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
+            source,
+            Diagnostics.destination(activity).absolutePath,
+        )
     }
 
-    private fun sendReport() {
+    private fun makeReport() {
         if (reportBusy) return
         reportBusy = true
         reportSend.isEnabled = false
-        reportStatus.text = activity.getString(R.string.panel_report_making)
+        reportShare.isEnabled = false
+        reportProgress.visibility = View.VISIBLE
+        reportProgress.progress = 0
+        val destination = Diagnostics.destination(activity).absolutePath
+        reportStatus.text = activity.getString(R.string.panel_report_making, destination)
         val note = BugReport.cleanNote(reportNote.text.toString())
-        Diagnostics.export(activity, note) { done ->
+        Diagnostics.export(activity, note, onProgress = { stage ->
+            reportProgress.progress = stage.percent
+            reportStatus.text = activity.getString(
+                R.string.panel_report_progress,
+                activity.getString(
+                    when (stage) {
+                        Diagnostics.Stage.PREPARING -> R.string.panel_report_stage_preparing
+                        Diagnostics.Stage.GATHERING -> R.string.panel_report_stage_gathering
+                        Diagnostics.Stage.LOGS -> R.string.panel_report_stage_logs
+                        Diagnostics.Stage.CRASHES -> R.string.panel_report_stage_crashes
+                        Diagnostics.Stage.STATE -> R.string.panel_report_stage_state
+                        Diagnostics.Stage.LOGCAT -> R.string.panel_report_stage_logcat
+                        Diagnostics.Stage.REPORT -> R.string.panel_report_stage_report
+                        Diagnostics.Stage.FINISHING -> R.string.panel_report_stage_finishing
+                        Diagnostics.Stage.DONE -> R.string.panel_report_stage_done
+                    },
+                ),
+                stage.percent,
+                destination,
+            )
+        }) { done ->
             reportBusy = false
             reportSend.isEnabled = true
             val zip = done.zip
             if (zip == null) {
+                reportProgress.visibility = View.GONE
                 reportStatus.text = activity.getString(
                     R.string.diagnostics_export_failed,
                     done.error ?: activity.getString(R.string.unknown_reason),
                 )
                 return@export
             }
+            reportProgress.progress = 100
+            reportZip = zip
+            reportZipNote = note
+            reportShare.isEnabled = true
             val size = android.text.format.Formatter.formatFileSize(activity, done.bytes)
-            reportStatus.text = activity.getString(R.string.panel_report_ready, "${zip.name} ($size)")
-            val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-            val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
-            Diagnostics.share(activity, zip, BugReport.shareText(note, version, device))
+            reportStatus.text = activity.getString(
+                R.string.panel_report_ready,
+                zip.name,
+                size,
+                zip.absolutePath,
+            )
+            refreshReportPreview()
         }
+    }
+
+    private fun shareReport() {
+        val zip = reportZip?.takeIf { it.isFile } ?: return
+        val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+        Diagnostics.share(activity, zip, BugReport.shareText(reportZipNote, version, device))
     }
 
     private fun selectTab(index: Int, focusPage: Boolean = false) {

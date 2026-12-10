@@ -51,6 +51,12 @@ object Diagnostics {
     /** What the caller gets back, on the main thread: the zip, its size, or why not. */
     data class Done(val zip: File?, val bytes: Long, val error: String?)
 
+    /** Export stages in order, with the percent the panel bar shows. */
+    enum class Stage(val percent: Int) {
+        PREPARING(5), GATHERING(15), LOGS(35), CRASHES(50), STATE(60),
+        LOGCAT(75), REPORT(88), FINISHING(96), DONE(100),
+    }
+
     private const val TAG = "PES17.Diagnostics"
     private const val DIR = "diagnostics"
     private const val LAST_EXPORT = "last-export.txt"
@@ -110,7 +116,7 @@ object Diagnostics {
      * `filesDir/last-export.txt` instead, so the next screen can say what
      * happened ([lastExport]).
      */
-    fun export(activity: Activity, note: String, onDone: (Done) -> Unit) {
+    fun export(activity: Activity, note: String, onProgress: (Stage) -> Unit = {}, onDone: (Done) -> Unit) {
         if (!busy.compareAndSet(false, true)) {
             deliver(
                 activity,
@@ -122,7 +128,7 @@ object Diagnostics {
         val context = activity.applicationContext
         worker.execute {
             val result = try {
-                build(context, note)
+                build(context, note) { stage -> deliverProgress(activity, onProgress, stage) }
             } catch (t: Throwable) {
                 Log.e(TAG, "export failed", t)
                 Done(null, 0, failure(context, t))
@@ -194,7 +200,8 @@ object Diagnostics {
 
     // ---- writing the zip ----------------------------------------------------
 
-    private fun build(context: Context, note: String): Done {
+    private fun build(context: Context, note: String, progress: (Stage) -> Unit): Done {
+        progress(Stage.PREPARING)
         val dir = directory(context)
             ?: return Done(null, 0, context.getString(R.string.diagnostics_no_folder))
         deleteTemporaries(dir)
@@ -207,6 +214,7 @@ object Diagnostics {
         val now = System.currentTimeMillis()
         val entries = ArrayList<Entry>()
 
+        progress(Stage.GATHERING)
         val facts = try {
             gather(context, note, now)
         } catch (t: Throwable) {
@@ -218,10 +226,15 @@ object Diagnostics {
 
         try {
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temp), LogTail.CHUNK)).use { zip ->
+                progress(Stage.LOGS)
                 copyLogs(context, zip, entries)
+                progress(Stage.CRASHES)
                 copyCrashes(context, zip, entries)
+                progress(Stage.STATE)
                 copyState(context, zip, entries, now)
+                progress(Stage.LOGCAT)
                 copyLogcat(context, zip, entries, now)
+                progress(Stage.REPORT)
                 val report = DiagnosticsReport.report(facts.copy(entries = entries.toList()))
                 writeText(zip, entries, "report.txt", report, now) { Scrub.text(context, it) }
                 // The manifest is the file list, so it is written last and its
@@ -238,6 +251,7 @@ object Diagnostics {
             return Done(null, 0, failure(context, t))
         }
 
+        progress(Stage.FINISHING)
         if (target.exists()) runCatching { target.delete() }
         if (!temp.renameTo(target)) {
             runCatching { temp.delete() }
@@ -248,15 +262,21 @@ object Diagnostics {
             )
         }
         prune(dir, target)
+        progress(Stage.DONE)
         return Done(target, runCatching { target.length() }.getOrDefault(0L), null)
     }
 
+    /** Where the next zip will be saved: the logs folder itself, beside the game. */
+    fun destination(context: Context): File = SharedStorage.logsDir(context)
+
     private fun directory(context: Context): File? {
-        // Beside the game, with the logs it was made from: an export the
-        // player means to send later must survive an uninstall. Exports
-        // from the app's own folders are migrated across.
-        val dir = File(SharedStorage.logsDir(context), DIR)
+        // In the logs folder itself, beside the game (beside the ISO in
+        // direct-ISO play): the player attaching it in a form or Discord
+        // looks where the logs are, not in a diagnostics subfolder.
+        // Older exports migrate across.
+        val dir = destination(context)
         if (!dir.isDirectory && !dir.mkdirs()) return null
+        SharedStorage.migrateDirContents(File(dir, DIR), dir)
         context.getExternalFilesDir(null)?.let {
             SharedStorage.migrateDirContents(File(it, DIR), dir)
         }
@@ -285,7 +305,7 @@ object Diagnostics {
         // Only one export runs at a time, so any .tmp here is from a process
         // that died mid-write.
         runCatching {
-            dir.listFiles { file -> file.isFile && file.name.endsWith(".zip.tmp") }
+            dir.listFiles { file -> file.isFile && BugReport.isDiagnosticsZip(file.name.removeSuffix(".tmp")) && file.name.endsWith(".zip.tmp") }
                 ?.forEach { it.delete() }
         }
     }
@@ -293,7 +313,7 @@ object Diagnostics {
     private fun prune(dir: File, keep: File) {
         val now = System.currentTimeMillis()
         val zips = runCatching {
-            dir.listFiles { file -> file.isFile && file.name.endsWith(".zip") }
+            dir.listFiles { file -> file.isFile && BugReport.isDiagnosticsZip(file.name) }
         }.getOrNull()?.sortedByDescending { it.lastModified() } ?: return
         zips.forEachIndexed { index, file ->
             if (file.absolutePath == keep.absolutePath) return@forEachIndexed
@@ -944,7 +964,9 @@ object Diagnostics {
 
     private fun folderStatus(game: File?): String = runCatching {
         when {
-            game == null -> "missing (no folder chosen)"
+            game == null -> "missing (no game chosen)"
+            game.isFile && game.name.endsWith(".iso", ignoreCase = true) ->
+                if (game.canRead()) "ok (disc image)" else "missing (disc image not readable; all-files access is off)"
             !game.isDirectory -> "missing (the chosen folder is not there)"
             !File(game, GameFolder.XEX).isFile -> "missing (no ${GameFolder.XEX})"
             !game.canRead() -> "missing (not readable; all-files access is off)"
@@ -1112,6 +1134,14 @@ object Diagnostics {
         } else {
             context.getString(R.string.diagnostics_failed, DiagnosticsReport.oneLine(text, 240))
         }
+    }
+
+    private fun deliverProgress(activity: Activity, onProgress: (Stage) -> Unit, stage: Stage) {
+        val run = Runnable {
+            if (!activity.isFinishing && !activity.isDestroyed) runCatching { onProgress(stage) }
+        }
+        val handler = mainHandler
+        if (handler == null) run.run() else handler.post(run)
     }
 
     /** The caller is gone: leave the answer where the next screen will look. */

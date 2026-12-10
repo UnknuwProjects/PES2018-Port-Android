@@ -37,6 +37,10 @@ object BugReport {
     /** The player's description as the report keeps it: trimmed and bounded. */
     fun cleanNote(raw: String): String = raw.trim().take(NOTE_MAX)
 
+    /** Only our own exports are pruned from the shared logs folder. */
+    fun isDiagnosticsZip(name: String): Boolean =
+        name.startsWith("pes2018-diagnostics-") && name.endsWith(".zip")
+
     /**
      * The text that travels with the zip through the share sheet, so a
      * report landing in a chat or an inbox says what it is before the
