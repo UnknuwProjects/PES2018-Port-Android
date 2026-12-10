@@ -42,7 +42,7 @@
     <string name="panel_report_send">1. Buat zip</string>
     <string name="panel_report_making">Membuat zip di %1$s…</string>
     <string name="panel_report_ready">Zip siap: %1$s (%2$s)\nTersimpan di: %3$s\nBerikutnya: lampirkan file persis ini di form atau Discord, atau bagikan lewat aplikasi.</string>
-    <string name="panel_report_steps">Caranya:\n1. Buat zip. File-nya tersimpan di folder logs di samping game (di samping ISO).\n2. Nama, ukuran, dan lokasi persisnya muncul di sini.\n3. Lampirkan file itu di form atau Discord, atau bagikan lewat aplikasi.</string>
+    <string name="panel_report_steps">Caranya:\n1. Buat zip. File-nya tersimpan di folder Download.\n2. Nama, ukuran, dan lokasi persisnya muncul di sini.\n3. Lampirkan file itu di form atau Discord, atau bagikan lewat aplikasi.</string>
     <string name="panel_report_share">Bagikan zip lewat aplikasi</string>
     <string name="panel_report_preview_text">Versi: %1$s\nHP: %2$s\nGame: %3$s\nFolder zip: %4$s</string>
     <string name="panel_report_game_none">belum dipilih</string>

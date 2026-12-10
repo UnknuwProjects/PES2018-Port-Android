@@ -42,7 +42,7 @@
     <string name="panel_report_send">1. Make the zip</string>
     <string name="panel_report_making">Making the zip in %1$s…</string>
     <string name="panel_report_ready">Zip ready: %1$s (%2$s)\nSaved at: %3$s\nNext: attach this exact file in the form or Discord, or share it with an app.</string>
-    <string name="panel_report_steps">How it works:\n1. Make the zip. It is saved in the logs folder beside the game (beside the ISO).\n2. Its exact name, size and location appear here.\n3. Attach that file in the form or Discord, or share it with an app.</string>
+    <string name="panel_report_steps">How it works:\n1. Make the zip. It is saved in the Download folder.\n2. Its exact name, size and location appear here.\n3. Attach that file in the form or Discord, or share it with an app.</string>
     <string name="panel_report_share">Share the zip with an app</string>
     <string name="panel_report_preview_text">Version: %1$s\nPhone: %2$s\nGame: %3$s\nZip folder: %4$s</string>
     <string name="panel_report_game_none">not chosen yet</string>

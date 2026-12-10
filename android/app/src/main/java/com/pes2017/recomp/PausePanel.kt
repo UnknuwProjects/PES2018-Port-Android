@@ -1095,19 +1095,7 @@ class PausePanel(
             reportProgress.progress = stage.percent
             reportStatus.text = activity.getString(
                 R.string.panel_report_progress,
-                activity.getString(
-                    when (stage) {
-                        Diagnostics.Stage.PREPARING -> R.string.panel_report_stage_preparing
-                        Diagnostics.Stage.GATHERING -> R.string.panel_report_stage_gathering
-                        Diagnostics.Stage.LOGS -> R.string.panel_report_stage_logs
-                        Diagnostics.Stage.CRASHES -> R.string.panel_report_stage_crashes
-                        Diagnostics.Stage.STATE -> R.string.panel_report_stage_state
-                        Diagnostics.Stage.LOGCAT -> R.string.panel_report_stage_logcat
-                        Diagnostics.Stage.REPORT -> R.string.panel_report_stage_report
-                        Diagnostics.Stage.FINISHING -> R.string.panel_report_stage_finishing
-                        Diagnostics.Stage.DONE -> R.string.panel_report_stage_done
-                    },
-                ),
+                Diagnostics.stageLabel(activity, stage),
                 stage.percent,
                 destination,
             )

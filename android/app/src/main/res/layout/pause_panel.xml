@@ -1297,6 +1297,8 @@
                 android:id="@+id/panel_page_report"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingBottom="16dp"
                 android:visibility="gone">
 
                 <LinearLayout
@@ -1304,7 +1306,8 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:paddingStart="2dp"
-                    android:paddingEnd="2dp">
+                    android:paddingEnd="2dp"
+                    android:paddingBottom="16dp">
 
                     <TextView
                         style="@style/PanelSection"

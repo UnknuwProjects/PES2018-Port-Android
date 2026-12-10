@@ -42,7 +42,7 @@
     <string name="panel_report_send">1. Criar o zip</string>
     <string name="panel_report_making">Criando o zip em %1$s…</string>
     <string name="panel_report_ready">Zip pronto: %1$s (%2$s)\nSalvo em: %3$s\nDepois: anexe este arquivo exato no formulário ou Discord, ou compartilhe com um app.</string>
-    <string name="panel_report_steps">Como funciona:\n1. Crie o zip. Ele é salvo na pasta logs ao lado do jogo (ao lado do ISO).\n2. Nome, tamanho e local exatos aparecem aqui.\n3. Anexe esse arquivo no formulário ou Discord, ou compartilhe com um app.</string>
+    <string name="panel_report_steps">Como funciona:\n1. Crie o zip. Ele é salvo na pasta Download.\n2. Nome, tamanho e local exatos aparecem aqui.\n3. Anexe esse arquivo no formulário ou Discord, ou compartilhe com um app.</string>
     <string name="panel_report_share">Compartilhar o zip com um app</string>
     <string name="panel_report_preview_text">Versão: %1$s\nCelular: %2$s\nJogo: %3$s\nPasta do zip: %4$s</string>
     <string name="panel_report_game_none">ainda não escolhido</string>

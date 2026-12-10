@@ -285,7 +285,9 @@ class PatchScanner(private val scratchDir: File) {
                                 ) { file, sha ->
                                     spooledCon = file
                                     spooledSha = sha
-                                }
+                                } ?: streamedVerdict(
+                                    entry, currentPrefix, inner, head, stream,
+                                )
                             }
 
                         for (result in classify(
@@ -878,8 +880,20 @@ class PatchScanner(private val scratchDir: File) {
                 }
                 fun fail(
                     reason: PatchContentDiagnostic,
-                ): Triple<PatchContentVerdict?, Int, PatchContentDiagnostic?> =
-                    Triple(null, variantOf(sample), reason)
+                ): Triple<PatchContentVerdict?, Int, PatchContentDiagnostic?> {
+                    // An oversized entry was never spooled; before
+                    // giving up on it, capture its table blocks as
+                    // they stream past (the closure falls back to
+                    // that when spooling does not apply).
+                    if (entry.file == null &&
+                        entry.size > MAX_TAIL_CAPTURE_ENTRY
+                    ) {
+                        spooledVerdict(inner)?.let {
+                            return Triple(it, variantOf(sample), null)
+                        }
+                    }
+                    return Triple(null, variantOf(sample), reason)
+                }
                 if (sample.size.toLong() >= inner.size) {
                     return fail(
                         PatchContentDiagnostic(
@@ -1102,6 +1116,92 @@ class PatchScanner(private val scratchDir: File) {
                 }
                 null
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Names a component in an entry too large to spool by capturing
+     * its contents-list blocks as the entry streams past, keeping
+     * only the table bytes. Only a CON holding this one component is
+     * read through: spending the stream must not starve a DpFileList,
+     * a save, or a second component sharing the package. A table the
+     * header cannot point at falls back to searching the component's
+     * tail window, and a small component is captured whole.
+     */
+    private fun streamedVerdict(
+        entry: PatchSourceEntry,
+        prefix: StfsPrefix,
+        inner: StfsEntry,
+        head: ByteArray,
+        stream: InputStream,
+    ): PatchContentVerdict? {
+        if (entry.file != null || entry.size <= MAX_TAIL_CAPTURE_ENTRY) {
+            return null
+        }
+        val files = prefix.entries.filter { !it.directory }
+        if (files.size != 1 || files[0].name != inner.name ||
+            files[0].start != inner.start
+        ) {
+            return null
+        }
+        return try {
+            val sampleHead = prefix.readInnerPartial(inner, CPK_HEADER_SAMPLE)
+            val info = CpkToc.headerInfo(sampleHead)
+            val ranges = ArrayList<LongRange>()
+            val kinds = ArrayList<String>()
+            fun addRange(offset: Long, size: Long, kind: String) {
+                if (offset >= 0 && size in 1..CpkToc.MAX_TOC_BYTES &&
+                    offset + size <= inner.size
+                ) {
+                    ranges.add(offset until offset + size)
+                    kinds.add(kind)
+                }
+            }
+            if (info != null) {
+                addRange(info.tocOffset, info.tocSize, "TOC ")
+                addRange(info.etocOffset, info.etocSize, "ETOC")
+            }
+            if (ranges.isEmpty()) {
+                if (inner.size <= MAX_TOC_SAMPLE) {
+                    ranges.add(0 until inner.size)
+                    kinds.add("WHOLE")
+                } else {
+                    val keep = minOf(
+                        inner.size,
+                        CpkToc.MAX_TOC_BYTES + 0x20,
+                    )
+                    ranges.add(inner.size - keep until inner.size)
+                    kinds.add("TAIL")
+                }
+            }
+            val captured = StreamedConCapture.capture(
+                prefix.layout,
+                prefix.header.allocatedBlocks,
+                entry.size,
+                inner,
+                ranges,
+                head,
+                stream,
+            ) ?: return null
+            for ((index, bytes) in captured.withIndex()) {
+                val filesInPack = when (kinds[index]) {
+                    "TOC " -> CpkToc.parseTocPacket(bytes)
+                        ?: CpkToc.searchPacket(bytes, "TOC ")
+                    "ETOC" -> CpkToc.parseEtoc(bytes)
+                        ?: CpkToc.searchPacket(bytes, "ETOC")
+                    "WHOLE" -> CpkToc.sample(bytes)
+                        ?: CpkToc.searchPacket(bytes, "TOC ")
+                        ?: CpkToc.searchPacket(bytes, "ETOC")
+                    else -> CpkToc.searchPacket(bytes, "TOC ")
+                        ?: CpkToc.searchPacket(bytes, "ETOC")
+                }
+                if (filesInPack != null) {
+                    return PatchContents.classifyPaths(filesInPack)
+                }
+            }
+            null
         } catch (_: Exception) {
             null
         }
@@ -1422,9 +1522,10 @@ class PatchScanner(private val scratchDir: File) {
         val location = CpkToc.tocLocation(head)
         val end = location?.let { it.first + it.second }
         if (location != null && location.first > MAX_TOC_SAMPLE) {
-            // A bounded loose pack in an archive is read through to
-            // its tail window, like a bounded CON component.
-            if (entrySize in 1..MAX_TAIL_CAPTURE_ENTRY &&
+            // A loose pack in an archive is read through to its tail
+            // window, however large it is: only the window is kept,
+            // so the bound is the table size, not the pack size.
+            if (entrySize > 0 &&
                 location.first + location.second <= entrySize
             ) {
                 val keep = entrySize - location.first
@@ -1449,10 +1550,11 @@ class PatchScanner(private val scratchDir: File) {
         var verdict = CpkToc.sample(sample)?.let {
             PatchContents.classifyPaths(it)
         }
-        if (verdict == null && entrySize in 1..MAX_TAIL_CAPTURE_ENTRY) {
-            // An unreadable table in a bounded loose pack: read it
-            // through, keeping head and tail windows, and search both
-            // for the packet wherever the builder wrote it.
+        if (verdict == null && entrySize > 0) {
+            // An unreadable table in a loose pack: read it through,
+            // keeping head and tail windows, and search both for the
+            // packet wherever the builder wrote it. Only the windows
+            // are kept, so pack size does not bound this.
             val keep = minOf(entrySize, CpkToc.MAX_TOC_BYTES + 0x20)
             val (tail, total) = readTail(stream, sample, keep)
             if (total == entrySize) {

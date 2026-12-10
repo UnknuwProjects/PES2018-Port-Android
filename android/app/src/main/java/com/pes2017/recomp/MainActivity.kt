@@ -11,6 +11,7 @@ import android.os.Environment
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -1266,8 +1267,26 @@ class MainActivity : LocalizedActivity() {
             textSize = 12f
         }
         val send = Button(this).apply { text = getString(R.string.panel_report_send) }
+        val share = Button(this).apply {
+            text = getString(R.string.panel_report_share)
+            isEnabled = false
+        }
         val form = Button(this).apply { text = getString(R.string.panel_report_form) }
         val discord = Button(this).apply { text = getString(R.string.panel_report_discord) }
+        val progress = ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal,
+        ).apply {
+            max = 100
+            visibility = android.view.View.GONE
+        }
+        var reportZip: java.io.File? = null
+        var reportNote = ""
+        share.setOnClickListener {
+            val zip = reportZip?.takeIf { it.isFile } ?: return@setOnClickListener
+            val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+            Diagnostics.share(this, zip, BugReport.shareText(reportNote, version, device))
+        }
         fun openReportLink(url: String) {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -1282,27 +1301,44 @@ class MainActivity : LocalizedActivity() {
             if (exporting) return@setOnClickListener
             exporting = true
             send.isEnabled = false
-            status.text = getString(R.string.panel_report_making)
+            share.isEnabled = false
+            progress.visibility = android.view.View.VISIBLE
+            progress.progress = 0
+            val destination = Diagnostics.destination(this).absolutePath
+            status.text = getString(R.string.panel_report_making, destination)
             val text = BugReport.cleanNote(note.text.toString())
-            Diagnostics.export(this, text) { done ->
+            Diagnostics.export(this, text, onProgress = { stage ->
+                progress.progress = stage.percent
+                status.text = getString(
+                    R.string.panel_report_progress,
+                    Diagnostics.stageLabel(this, stage),
+                    stage.percent,
+                    destination,
+                )
+            }) { done ->
                 runOnUiThread {
                     exporting = false
                     send.isEnabled = true
                     val zip = done.zip
                     if (zip == null) {
+                        progress.visibility = android.view.View.GONE
                         status.text = getString(
                             R.string.diagnostics_export_failed,
                             done.error ?: getString(R.string.unknown_reason),
                         )
                         return@runOnUiThread
                     }
+                    progress.progress = 100
+                    reportZip = zip
+                    reportNote = text
+                    share.isEnabled = true
                     val size = android.text.format.Formatter.formatFileSize(this, done.bytes)
                     status.text = getString(
-                        R.string.panel_report_ready, "${zip.name} ($size)",
-                    ) + "\n" + zip.absolutePath
-                    val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-                    val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
-                    Diagnostics.share(this, zip, BugReport.shareText(text, version, device))
+                        R.string.panel_report_ready,
+                        zip.name,
+                        size,
+                        zip.absolutePath,
+                    )
                 }
             }
         }
@@ -1316,8 +1352,10 @@ class MainActivity : LocalizedActivity() {
             })
             addView(note)
             addView(send)
+            addView(share)
             addView(form)
             addView(discord)
+            addView(progress)
             addView(status)
         }
         val scroll = ScrollView(this).apply { addView(column) }

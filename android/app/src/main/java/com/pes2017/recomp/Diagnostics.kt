@@ -57,6 +57,22 @@ object Diagnostics {
         LOGCAT(75), REPORT(88), FINISHING(96), DONE(100),
     }
 
+    /** The stage's name for the progress line, panel and launcher alike. */
+    fun stageLabel(context: Context, stage: Stage): String =
+        context.getString(
+            when (stage) {
+                Stage.PREPARING -> R.string.panel_report_stage_preparing
+                Stage.GATHERING -> R.string.panel_report_stage_gathering
+                Stage.LOGS -> R.string.panel_report_stage_logs
+                Stage.CRASHES -> R.string.panel_report_stage_crashes
+                Stage.STATE -> R.string.panel_report_stage_state
+                Stage.LOGCAT -> R.string.panel_report_stage_logcat
+                Stage.REPORT -> R.string.panel_report_stage_report
+                Stage.FINISHING -> R.string.panel_report_stage_finishing
+                Stage.DONE -> R.string.panel_report_stage_done
+            },
+        )
+
     private const val TAG = "PES17.Diagnostics"
     private const val DIR = "diagnostics"
     private const val LAST_EXPORT = "last-export.txt"
@@ -266,16 +282,44 @@ object Diagnostics {
         return Done(target, runCatching { target.length() }.getOrDefault(0L), null)
     }
 
-    /** Where the next zip will be saved: the logs folder itself, beside the game. */
-    fun destination(context: Context): File = SharedStorage.logsDir(context)
+    /**
+     * Where the next zip will be saved: the public Download folder,
+     * where the player attaching it in a form or Discord looks first
+     * and the file picker opens. The logs folder beside the game is
+     * the fallback when Download is not writable.
+     */
+    fun destination(context: Context): File {
+        val download = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_DOWNLOADS,
+        )
+        return if (download != null &&
+            (download.isDirectory || download.mkdirs()) &&
+            download.canWrite()
+        ) {
+            download
+        } else {
+            SharedStorage.logsDir(context)
+        }
+    }
 
     private fun directory(context: Context): File? {
-        // In the logs folder itself, beside the game (beside the ISO in
-        // direct-ISO play): the player attaching it in a form or Discord
-        // looks where the logs are, not in a diagnostics subfolder.
-        // Older exports migrate across.
+        // Older exports migrate across from the logs folder and the
+        // diagnostics subfolders earlier builds used.
         val dir = destination(context)
         if (!dir.isDirectory && !dir.mkdirs()) return null
+        val logs = SharedStorage.logsDir(context)
+        if (logs.absolutePath != dir.absolutePath) {
+            // Only our own earlier exports move; the logs themselves
+            // stay where the game writes them.
+            runCatching {
+                logs.listFiles { file ->
+                    file.isFile && BugReport.isDiagnosticsZip(file.name)
+                }?.forEach { zip ->
+                    val target = File(dir, zip.name)
+                    if (!target.exists()) zip.renameTo(target)
+                }
+            }
+        }
         SharedStorage.migrateDirContents(File(dir, DIR), dir)
         context.getExternalFilesDir(null)?.let {
             SharedStorage.migrateDirContents(File(it, DIR), dir)
