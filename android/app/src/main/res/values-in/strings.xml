@@ -480,8 +480,7 @@
     <string name="fsr_sharp">Level penajaman FSR: %1$.1f (0 = terkuat)</string>
     <string name="volume_section">Volume</string>
     <string name="volume_master">Volume utama: %1$d%%</string>
-    <string name="volume_music">Volume musik: %1$d%%</string>
-    <string name="volume_hint">Utama dan musik langsung berlaku. Efek, komentator, dan penonton mengikuti volume utama; game tidak memisahkannya.</string>
+    <string name="volume_hint">Utama langsung berlaku untuk semua suara game: musik, efek, komentator, dan penonton.</string>
     <string name="grade_section">Warna gambar</string>
     <string name="grade_brightness">Kecerahan: %1$s</string>
     <string name="grade_contrast">Kontras: %1$d%%</string>

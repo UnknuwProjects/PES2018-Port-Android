@@ -480,8 +480,7 @@
     <string name="fsr_sharp">Suavidad del enfoque FSR: %1$.1f (0 = más fuerte)</string>
     <string name="volume_section">Volumen</string>
     <string name="volume_master">Volumen principal: %1$d%%</string>
-    <string name="volume_music">Volumen de música: %1$d%%</string>
-    <string name="volume_hint">El principal y la música se aplican al instante. Los efectos, los comentarios y el público siguen el volumen principal; el juego no los separa.</string>
+    <string name="volume_hint">El principal se aplica al instante a todo el sonido del juego: música, efectos, comentarios y público.</string>
     <string name="grade_section">Color de la imagen</string>
     <string name="grade_brightness">Brillo: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

@@ -480,8 +480,7 @@
     <string name="fsr_sharp">Suavidade da nitidez FSR: %1$.1f (0 = mais forte)</string>
     <string name="volume_section">Volume</string>
     <string name="volume_master">Volume principal: %1$d%%</string>
-    <string name="volume_music">Volume da música: %1$d%%</string>
-    <string name="volume_hint">O principal e a música valem na hora. Efeitos, comentários e torcida seguem o volume principal; o jogo não os separa.</string>
+    <string name="volume_hint">O principal vale na hora para todo o som do jogo: música, efeitos, comentários e torcida.</string>
     <string name="grade_section">Cor da imagem</string>
     <string name="grade_brightness">Brilho: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

@@ -867,40 +867,18 @@ class PausePanel(
 
     // ---- volume (live, Graphics page) --------------------------------------
     //
-    // Master and music, stored and pushed as they move. There is no
-    // effects slider: device logs show the guest mixer only ever asks
-    // for the music category, so effects, commentary and crowd cannot
-    // be scaled apart from the master.
-
-    private fun volumeValue(index: Int): Int =
-        if (index == 0) prefs.volumeMaster else prefs.volumeMusic
-
-    private fun volumeLabelText(index: Int): String =
-        if (index == 0) {
-            activity.getString(R.string.volume_master, prefs.volumeMaster)
-        } else {
-            activity.getString(R.string.volume_music, prefs.volumeMusic)
-        }
+    // Master only, stored and pushed as it moves. Separate music and
+    // effects sliders were dropped: on device they did not change what
+    // the player hears, so all game sound follows the master.
 
     private fun bindVolume(panel: View) {
-        volumeBars = listOf(
-            panel.findViewById(R.id.panel_volume_master),
-            panel.findViewById(R.id.panel_volume_music),
-        )
-        volumeLabels = listOf(
-            panel.findViewById(R.id.panel_volume_master_label),
-            panel.findViewById(R.id.panel_volume_music_label),
-        )
-        volumeBars.forEachIndexed { index, bar ->
-            bindBar(bar) { progress ->
-                if (index == 0) {
-                    prefs.volumeMaster = progress
-                } else {
-                    prefs.volumeMusic = progress
-                }
-                volumeLabels[index].text = volumeLabelText(index)
-                host.panelVolumeChanged()
-            }
+        volumeBars = listOf(panel.findViewById(R.id.panel_volume_master))
+        volumeLabels = listOf(panel.findViewById(R.id.panel_volume_master_label))
+        bindBar(volumeBars[0]) { progress ->
+            prefs.volumeMaster = progress
+            volumeLabels[0].text =
+                activity.getString(R.string.volume_master, prefs.volumeMaster)
+            host.panelVolumeChanged()
         }
         panel.findViewById<Button>(R.id.panel_volume_reset).setOnClickListener {
             prefs.resetVolume()
@@ -913,10 +891,9 @@ class PausePanel(
     private fun refreshVolume() {
         val wasQuiet = quiet
         quiet = true
-        volumeBars.forEachIndexed { index, bar ->
-            bar.progress = volumeValue(index)
-            volumeLabels[index].text = volumeLabelText(index)
-        }
+        volumeBars[0].progress = prefs.volumeMaster
+        volumeLabels[0].text =
+            activity.getString(R.string.volume_master, prefs.volumeMaster)
         quiet = wasQuiet
     }
 

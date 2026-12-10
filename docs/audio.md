@@ -33,20 +33,19 @@ and the decoder still run.
 
 Two other imports matter to the mixer:
 
-- `XAudioGetVoiceCategoryVolume` reports the panel's live music slider for
-  category 1 and the effects slider for every other category
-  (`PES17_VOLUME_MUSIC` / `PES17_VOLUME_EFFECTS`, 0-100). Effects,
-  commentary and crowd are one mix by the time they reach the sink, so
-  they share that slider; the first ask per category is logged.
-- `XAudioGetVoiceCategoryVolumeChangeMask` reports every category changed on its
-  first call, and once more when a slider moves. Device logs (beta-b7975b5)
-  show the title never calls it, and only ever asks category 1, so a moved
-  music/effects slider cannot reach a track already playing; the panel hint
-  says so. The first ask per category and every later ask with a changed
-  gain are logged, which is how the next log proves whether the mixer
-  re-asks per track.
+- `XAudioGetVoiceCategoryVolume` reports the game's own level (100)
+  for every category, except category 1 (music) drops to zero while
+  the player's own music is ducking the soundtrack
+  (`PES17_OWN_MUSIC`). Separate music/effects panel sliders were
+  dropped: on device they did not change what the player hears. The
+  first ask per category and every later ask with a changed gain are
+  logged.
+- `XAudioGetVoiceCategoryVolumeChangeMask` reports every category
+  changed on its first call, and once more when own-music ducking
+  toggles. Device logs show the title never calls it.
 - The master slider (`PES17_VOLUME_MASTER`) scales the final mix in
-  `SubmitFrame`, before the sink.
+  `SubmitFrame`, before the sink, so it covers music, effects,
+  commentary and crowd together.
 
 The mixer also depends on kernel behaviour described in
 [runtime.md](runtime.md): it creates its mixing thread suspended and starts it
