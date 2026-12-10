@@ -46,6 +46,11 @@ int main()
     Check(tracker.Mask(60, 100) == 0xFFFFFFFFu, "music move reports all");
     Check(tracker.Mask(60, 100) == 0, "then steady again");
     Check(tracker.Mask(60, 30) == 0xFFFFFFFFu, "effects move reports all");
+    Check(CategoryGain(1, 100, 100, true) == 0.0f, "own music ducks soundtrack");
+    Check(CategoryGain(0, 100, 80, true) == Gain(80), "duck leaves effects");
+    Check(tracker.Mask(60, 30, true) == 0xFFFFFFFFu, "duck start reports all");
+    Check(tracker.Mask(60, 30, true) == 0, "duck steady reports nothing");
+    Check(tracker.Mask(60, 30, false) == 0xFFFFFFFFu, "duck end reports all");
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

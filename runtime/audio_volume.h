@@ -18,8 +18,12 @@ namespace audiovolume
     }
 
     inline float CategoryGain(uint32_t category, double musicPercent,
-                              double effectsPercent)
+                              double effectsPercent, bool duckMusic = false)
     {
+        // Own music playing ducks the title's soundtrack (category 1)
+        // outright, whatever the music slider says; the XMP status
+        // query alone only helps if the title polls it in time.
+        if (category == 1 && duckMusic) return 0.0f;
         return Gain(category == 1 ? musicPercent : effectsPercent);
     }
 
@@ -32,14 +36,18 @@ namespace audiovolume
         bool reported = false;
         double music = 100.0;
         double effects = 100.0;
+        bool duck = false;
 
-        uint32_t Mask(double musicPercent, double effectsPercent)
+        uint32_t Mask(double musicPercent, double effectsPercent,
+                      bool duckMusic = false)
         {
-            if (reported && musicPercent == music && effectsPercent == effects)
+            if (reported && musicPercent == music &&
+                effectsPercent == effects && duckMusic == duck)
                 return 0;
             reported = true;
             music = musicPercent;
             effects = effectsPercent;
+            duck = duckMusic;
             return 0xFFFFFFFFu;
         }
     };

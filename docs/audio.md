@@ -62,8 +62,9 @@ With no system/custom-music player, the runtime reports controller 0, unlocked
 and idle (0), leaving the title free to play its own soundtrack. The port's
 own music player (the panel/launcher Music page) sets the live
 `PES17_OWN_MUSIC` switch while a track plays and ducking is on; status then
-reports playing (1), so the title leaves its menu/stadium soundtrack out
-while effects and commentary keep playing.
+reports playing (1), and category 1's gain is forced to 0 through the
+change mask, so the soundtrack ducks at once even if the title does not
+poll the status in time, while effects and commentary keep playing.
 
 Returning success without writing these outputs makes the result depend on
 stale guest stack data: the title can suppress menu/stadium music even while
