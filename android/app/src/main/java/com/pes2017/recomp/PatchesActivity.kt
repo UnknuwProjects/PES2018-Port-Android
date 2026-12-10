@@ -456,12 +456,23 @@ class PatchesActivity : LocalizedActivity() {
         category: PatchContentCategory,
         verdict: PatchContentVerdict?,
     ): String {
-        if (category != PatchContentCategory.MIXED || verdict == null) return ""
-        return verdict.shares.take(3).joinToString(
-            separator = " · ",
-            prefix = "\n",
-        ) { (shareCategory, percent) ->
-            "${categoryLabel(shareCategory)} $percent%"
+        if (category == PatchContentCategory.MIXED && verdict != null) {
+            return verdict.shares.take(3).joinToString(
+                separator = " · ",
+                prefix = "\n",
+            ) { (shareCategory, percent) ->
+                "${categoryLabel(shareCategory)} $percent%"
+            }
+        }
+        if (category != PatchContentCategory.OTHER ||
+            verdict == null ||
+            verdict.unknownPrefixes.isEmpty()
+        ) {
+            return ""
+        }
+        // An unknown component names the inner paths it holds.
+        return "\n" + verdict.unknownPrefixes.joinToString(", ") {
+            "${it.first} ${it.second}%"
         }
     }
 

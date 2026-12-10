@@ -29,6 +29,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContentItem
 import com.pes2017.recomp.patch.PatchContentVerdict
 import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchPlan
@@ -783,7 +784,7 @@ class PatchImportActivity : LocalizedActivity() {
                         R.string.patch_import_component_toggle,
                         item.name,
                         gigabytes(item.size),
-                    ) + composition(item.category, item.verdict)
+                    ) + composition(item)
                     isChecked = true
                     minHeight = (48 * resources.displayMetrics.density).toInt()
                     setPadding(
@@ -838,17 +839,28 @@ class PatchImportActivity : LocalizedActivity() {
      * player sees what turning it off would also lose. A component with
      * one clear category needs no footnote: its group already says it.
      */
-    private fun composition(
-        category: PatchContentCategory,
-        verdict: PatchContentVerdict?,
-    ): String {
-        if (category != PatchContentCategory.MIXED || verdict == null) return ""
-        return verdict.shares.take(3).joinToString(
-            separator = " · ",
-            prefix = "\n",
-        ) { (shareCategory, percent) ->
-            "${categoryLabel(shareCategory)} $percent%"
+    private fun composition(item: PatchContentItem): String {
+        val verdict = item.verdict
+        if (item.category == PatchContentCategory.MIXED && verdict != null) {
+            return verdict.shares.take(3).joinToString(
+                separator = " · ",
+                prefix = "\n",
+            ) { (shareCategory, percent) ->
+                "${categoryLabel(shareCategory)} $percent%"
+            }
         }
+        if (item.category != PatchContentCategory.OTHER) return ""
+        // An unknown component names what was found inside it, or why
+        // its table could not be read, instead of a bare file name.
+        val detail = when {
+            verdict != null && verdict.unknownPrefixes.isNotEmpty() ->
+                verdict.unknownPrefixes.joinToString(", ") {
+                    "${it.first} ${it.second}%"
+                }
+            item.diagnostic != null -> item.diagnostic
+            else -> return ""
+        }
+        return "\n$detail"
     }
 
     private fun categoryLabel(category: PatchContentCategory): String = getString(

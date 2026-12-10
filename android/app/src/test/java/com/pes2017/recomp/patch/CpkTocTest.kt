@@ -260,6 +260,99 @@ class CpkTocTest {
         )
     }
 
+    /**
+     * The shapes the ELITTEE scan actually hit: a chained (not
+     * consecutive) CON whose TOC runs past the prefix, a TOC larger
+     * than the old 4 MB sample bound, and a component that only starts
+     * several MB into its CON. All three must still be named.
+     */
+    @Test
+    fun scannerNamesChainedHugeTocAndOffsetComponents() {
+        val root = "content/0000000000000000/4A3007D3/00000002"
+        val faceFiles = Array(3_000) {
+            "common/character0/model/character/face/real/$it/face.fmdl" to 1_000L
+        }
+        val chained = SyntheticStfs.build(
+            temp.newFile("con-chained"),
+            specs = listOf(
+                SyntheticStfs.Spec(
+                    "06-ELITTEE_SOOCCER.cpk",
+                    syntheticCpk(*faceFiles) + ByteArray(64_000),
+                    consecutive = false,
+                ),
+            ),
+        ).readBytes()
+        val hugeFiles = Array(90_000) {
+            "common/character0/model/character/uniform/team/$it/kit.bin" to 1_000L
+        }
+        val huge = SyntheticStfs.build(
+            temp.newFile("con-huge"),
+            specs = listOf(
+                SyntheticStfs.Spec(
+                    "07-ELITTEE_SOOCCER.cpk",
+                    syntheticCpk(*hugeFiles),
+                    consecutive = false,
+                ),
+            ),
+        ).readBytes()
+        val menu = syntheticCpk(
+            "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+        )
+        val offsetPair = SyntheticStfs.build(
+            temp.newFile("con-offset"),
+            specs = listOf(
+                SyntheticStfs.Spec(
+                    "08-ELITTEE_SOOCCER.cpk",
+                    syntheticCpk(
+                        "common/bg/model/bg/stadium/st001/bg.bin" to 900_000L,
+                    ) + ByteArray(5_000_000),
+                    consecutive = false,
+                ),
+                SyntheticStfs.Spec(
+                    "09-ELITTEE_SOOCCER.cpk",
+                    menu,
+                    consecutive = false,
+                ),
+            ),
+        ).readBytes()
+        val zip = File(temp.root, "content.zip")
+        ZipOutputStream(FileOutputStream(zip)).use { out ->
+            fun entry(path: String, bytes: ByteArray) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(bytes)
+                out.closeEntry()
+            }
+            entry("$root/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", chained)
+            entry("$root/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", huge)
+            entry("$root/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", offsetPair)
+            entry(
+                "DpFileList.bin",
+                SyntheticStfs.dpFileList(
+                    "06-ELITTEE_SOOCCER.cpk",
+                    "07-ELITTEE_SOOCCER.cpk",
+                    "08-ELITTEE_SOOCCER.cpk",
+                    "09-ELITTEE_SOOCCER.cpk",
+                ),
+            )
+        }
+        val plan = TestZipSource(zip, "content.zip").use { scanned ->
+            PatchScanner(temp.newFolder("scratch")).scan(scanned)
+        }
+        val items = PatchContents.items(plan).associateBy { it.name }
+        assertEquals(
+            PatchContentCategory.FACE,
+            items.getValue("06-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.KIT,
+            items.getValue("07-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.MENU,
+            items.getValue("09-ELITTEE_SOOCCER.cpk").category,
+        )
+    }
+
     @Test
     fun installedContentsSampleAndCacheTheVerdict() {
         val dir = temp.newFolder("patch")

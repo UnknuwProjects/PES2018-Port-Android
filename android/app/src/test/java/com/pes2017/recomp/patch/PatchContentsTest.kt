@@ -64,6 +64,49 @@ class PatchContentsTest {
     }
 
     @Test
+    fun stockLayoutPathsAndUnknownPrefixes() {
+        fun verdict(vararg files: Pair<String, Long>) =
+            PatchContents.classifyPaths(
+                files.map { CpkInnerFile(it.first, it.second) },
+            )!!
+        // dt15's symbol tree and dt12's demo tree are presentation.
+        assertEquals(
+            PatchContentCategory.LOGO,
+            verdict("common/render/symbol/emblem/e1.dds" to 100L).category,
+        )
+        assertEquals(
+            PatchContentCategory.CLUB_PLAYER,
+            verdict("common/render/symbol/player/player0.cpk" to 100L).category,
+        )
+        assertEquals(
+            PatchContentCategory.INTRO,
+            verdict("common/demo/fixdemo/goal/a.dds" to 100L).category,
+        )
+        assertEquals(
+            PatchContentCategory.MENU,
+            verdict("common/script/flow/Edit/Main/a.bin" to 100L).category,
+        )
+        // Half named, half not: mixed with composition, not unknown.
+        val mixed = verdict(
+            "common/menu/general/a.bin" to 50L,
+            "common/anime/FoxAnim/Body/a.bin" to 50L,
+        )
+        assertEquals(PatchContentCategory.MIXED, mixed.category)
+        assertEquals(
+            listOf("common/anime/foxanim" to 50),
+            mixed.unknownPrefixes,
+        )
+        // Nothing named: unknown, and the prefixes say what it holds.
+        val unknown = verdict(
+            "common/mob/audience_BB/motion/a.bin" to 90L,
+            "common/match/ai/team/a.bin" to 10L,
+        )
+        assertEquals(PatchContentCategory.OTHER, unknown.category)
+        assertEquals("common/mob/audience_bb", unknown.unknownPrefixes[0].first)
+        assertEquals(90, unknown.unknownPrefixes[0].second)
+    }
+
+    @Test
     fun serializedListRoundTrips() {
         val entries = DpFileListParser.parse(
             SyntheticStfs.dpFileList("kit.cpk", "intro.cpk"),

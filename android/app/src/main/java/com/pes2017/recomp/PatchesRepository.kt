@@ -282,7 +282,24 @@ object PatchesRepository {
             "PatchesRepository.init(context) was not called",
         )
         val scratch = File(context.cacheDir, "patch-scan")
-        return PatchScanner(scratch).scan(source, backupBytes)
+        val plan = PatchScanner(scratch).scan(source, backupBytes)
+        // The contents verdicts, one line per component, so a scan that
+        // leaves components unknown is diagnosable from the log alone:
+        // category, sampled inner prefixes, or the sampling failure.
+        for (cpk in plan.cpks) {
+            val verdict = cpk.verdict
+            EventLog.note(
+                context,
+                "patch.contents",
+                "name" to cpk.innerName,
+                "category" to (verdict?.category?.name ?: "UNSAMPLED"),
+                "shares" to (verdict?.encode() ?: ""),
+                "unknown" to (verdict?.unknownPrefixes
+                    ?.joinToString(",") { "${it.first}:${it.second}" } ?: ""),
+                "diagnostic" to (cpk.diagnostic ?: ""),
+            )
+        }
+        return plan
     }
 
     fun space(

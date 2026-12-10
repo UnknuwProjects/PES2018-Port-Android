@@ -46,14 +46,28 @@ enum class PatchContentCategory {
  */
 data class PatchContentVerdict(
     val shares: List<Pair<PatchContentCategory, Int>>,
+    /**
+     * The heaviest inner-path prefixes nothing could name, with their
+     * share of the component. Shown under an unknown component and
+     * logged, so the next pack that lands in OTHER says what it holds
+     * instead of leaving the player (and us) guessing.
+     */
+    val unknownPrefixes: List<Pair<String, Int>> = emptyList(),
 ) {
     val category: PatchContentCategory
         get() {
             val top = shares.firstOrNull() ?: return PatchContentCategory.OTHER
+            val known = shares
+                .filter { it.first != PatchContentCategory.OTHER }
+                .sumOf { it.second }
             return when {
-                top.first == PatchContentCategory.OTHER -> PatchContentCategory.OTHER
-                top.second >= DOMINANT_PERCENT -> top.first
-                else -> PatchContentCategory.MIXED
+                top.first != PatchContentCategory.OTHER &&
+                    top.second >= DOMINANT_PERCENT -> top.first
+                // Half the bytes named is a mixed pack with its
+                // composition shown, even when the unnamed half is the
+                // single largest share.
+                known >= 50 -> PatchContentCategory.MIXED
+                else -> PatchContentCategory.OTHER
             }
         }
 
@@ -94,6 +108,8 @@ data class PatchContentItem(
     val priority: Int?,
     /** Inner-file composition, when the CPK's table could be sampled. */
     val verdict: PatchContentVerdict? = null,
+    /** Why the table could not be sampled, when it could not. */
+    val diagnostic: String? = null,
 )
 
 object PatchContents {
@@ -145,6 +161,7 @@ object PatchContents {
             listed = cpk.listed,
             priority = cpk.priority,
             verdict = verdict,
+            diagnostic = cpk.diagnostic,
         )
     }
 
@@ -158,12 +175,21 @@ object PatchContents {
     fun classifyPaths(files: List<CpkInnerFile>): PatchContentVerdict? {
         if (files.isEmpty()) return null
         val weights = HashMap<PatchContentCategory, Long>()
+        val unknown = HashMap<String, Long>()
         var total = 0L
         for (file in files) {
             // A zero-size entry still votes, lightly, by count.
             val weight = maxOf(file.size, 1L)
             val category = categorizePath(file.path)
             weights[category] = (weights[category] ?: 0L) + weight
+            if (category == PatchContentCategory.OTHER) {
+                val prefix = file.path.lowercase(Locale.US)
+                    .replace('\\', '/').trim('/')
+                    .split('/').take(3).joinToString("/")
+                if (prefix.isNotEmpty()) {
+                    unknown[prefix] = (unknown[prefix] ?: 0L) + weight
+                }
+            }
             total += weight
         }
         if (total <= 0) return null
@@ -171,7 +197,13 @@ object PatchContents {
             .map { it.key to ((it.value * 100 + total / 2) / total).toInt() }
             .filter { it.second > 0 }
             .sortedByDescending { it.second }
-        return if (shares.isEmpty()) null else PatchContentVerdict(shares)
+        if (shares.isEmpty()) return null
+        val prefixes = unknown.entries
+            .map { it.key to ((it.value * 100 + total / 2) / total).toInt() }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(3)
+        return PatchContentVerdict(shares, prefixes)
     }
 
     /**
@@ -199,6 +231,13 @@ object PatchContents {
                 PatchContentCategory.INTRO
             // Competition wipes are the transition screens between menus.
             "/menu/fade/" in p -> PatchContentCategory.LOADING
+            // Entrance and cutscene presentation (dt12's fixdemo tree;
+            // its anime/mob subtrees are animation, not presentation).
+            "/demo/fixdemo" in p || "/demo/prop/" in p ->
+                PatchContentCategory.INTRO
+            // Menu flow scripts; the intro flow was claimed above.
+            "/script/flow/" in p || "/script/title" in p ->
+                PatchContentCategory.MENU
             "game2d" in p || "cmnpartshud" in p || "scoreboard" in p ||
                 "placar" in p || "/hud" in p ->
                 PatchContentCategory.HUD
@@ -210,6 +249,18 @@ object PatchContents {
                 PatchContentCategory.MENU
             "/uniform/badge" in p || "/badge/" in p || "/emblem" in p ||
                 "/symbol/flag" in p || "/symbol/emblem" in p ->
+                PatchContentCategory.LOGO
+            // dt15's render/symbol tree: emblems, flags, player icons.
+            "/render/symbol/player" in p ->
+                PatchContentCategory.CLUB_PLAYER
+            "/render/symbol/" in p -> PatchContentCategory.LOGO
+            "/thumbnail/edit_st" in p || "/thumbnail/stadium" in p ->
+                PatchContentCategory.STADIUM
+            "/thumbnail/spike" in p || "/thumbnail/boots" in p ->
+                PatchContentCategory.BALL_BOOTS
+            "/thumbnail/player" in p || "/thumbnail/face" in p ->
+                PatchContentCategory.FACE
+            "/thumbnail/team" in p || "/thumbnail/club" in p ->
                 PatchContentCategory.LOGO
             "/uniform/" in p || "shirt" in name || "pants" in name ||
                 "/thumbnail/edit_shirts" in p ->
@@ -228,7 +279,8 @@ object PatchContents {
             "/pesdb/" in p || "/etc/" in p ->
                 PatchContentCategory.DATABASE
             "/model/menu/" in p -> PatchContentCategory.MENU
-            "/character" in p || "/symbol/coach" in p ->
+            "/character/parts/" in p || "/symbol/coach" in p ||
+                "/character" in p ->
                 PatchContentCategory.FACE
             else -> PatchContentCategory.OTHER
         }

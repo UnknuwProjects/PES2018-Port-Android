@@ -242,13 +242,13 @@ class PatchScanner(private val scratchDir: File) {
 
                         // Sampling a CPK's table of contents may need more
                         // of this entry than the prefix holds. The stream
-                        // is sequential, so read on — bounded by
-                        // MAX_CON_TOC_SAMPLE, never the whole component.
-                        // head stays the entry's bytes so far, so a later
-                        // spool of head + stream is still exact.
+                        // is sequential, so read on — bounded by the
+                        // caller's wanted size under a hard cap, never the
+                        // whole component. head stays the entry's bytes so
+                        // far, so a later spool of head + stream is exact.
                         var currentPrefix = prefix
                         val extendPrefix: (Long) -> StfsPrefix = { wanted ->
-                            val cap = minOf(wanted, MAX_CON_TOC_SAMPLE.toLong())
+                            val cap = minOf(wanted, MAX_CON_SAMPLE.toLong())
                             while (head.size < cap) {
                                 val chunk = readUpTo(
                                     stream,
@@ -396,6 +396,26 @@ class PatchScanner(private val scratchDir: File) {
                         .joinToString(", ") { it.innerName } +
                     " (still extracted; the game may enumerate the folder)",
             )
+        }
+        // An unnamed component says why: the sampled inner prefixes
+        // when its table was read, the sampling failure when it was not.
+        // These warnings are the diagnostic the contents menu and the
+        // event log carry, so the next unknown pack is identifiable.
+        for (cpk in plannedCpks) {
+            val verdict = cpk.verdict
+            if (verdict != null &&
+                verdict.category != PatchContentCategory.OTHER
+            ) {
+                continue
+            }
+            val detail = when {
+                verdict != null && verdict.unknownPrefixes.isNotEmpty() ->
+                    "inner files: " + verdict.unknownPrefixes
+                        .joinToString(", ") { "${it.first} ${it.second}%" }
+                cpk.diagnostic != null -> cpk.diagnostic
+                else -> "contents not sampled"
+            }
+            warnings.add("${cpk.innerName}: category unknown ($detail)")
         }
         if (list != null &&
             list.entries.zipWithNext().any { (a, b) -> a.priority <= b.priority }
@@ -695,7 +715,7 @@ class PatchScanner(private val scratchDir: File) {
         }
         // Even a component starting past the prefix can be sampled: the
         // bounded extension reads the entry on to its table.
-        val (verdict, sampledVariant) =
+        val (verdict, sampledVariant, diagnostic) =
             conVerdict(prefix, entry, inner, extendPrefix)
         if (variant < 0) variant = sampledVariant
         return Classification.Cpk(
@@ -709,6 +729,7 @@ class PatchScanner(private val scratchDir: File) {
                 consecutive = inner.consecutive,
                 variant = variant,
                 verdict = verdict,
+                diagnostic = diagnostic,
             ),
         )
     }
@@ -732,9 +753,18 @@ class PatchScanner(private val scratchDir: File) {
         entry: PatchSourceEntry,
         inner: StfsEntry,
         extendPrefix: (Long) -> StfsPrefix,
-    ): Pair<PatchContentVerdict?, Int> {
+    ): Triple<PatchContentVerdict?, Int, String?> {
         try {
             var current = prefix
+            // The component's own place in the CON: a table bound that
+            // ignores it refuses every component starting a few MB in,
+            // however small its table is.
+            val componentOffset = current.layout.offset(inner.start)
+            val conBound = minOf(
+                MAX_CON_SAMPLE.toLong(),
+                componentOffset + MAX_TOC_SAMPLE +
+                    MAX_TOC_SAMPLE / STFS_PER_TABLE + PREFIX_BYTES,
+            )
             var sample = current.readInnerPartial(
                 inner,
                 minOf(inner.size, MAX_TOC_SAMPLE.toLong()).toInt(),
@@ -749,46 +779,81 @@ class PatchScanner(private val scratchDir: File) {
                     )
                 }
                 CpkToc.sample(sample)?.let {
-                    return PatchContents.classifyPaths(it) to variantOf(sample)
+                    return Triple(
+                        PatchContents.classifyPaths(it),
+                        variantOf(sample),
+                        null,
+                    )
                 }
-                if (sample.size.toLong() >= inner.size) return null to variantOf(sample)
+                fun fail(reason: String): Triple<PatchContentVerdict?, Int, String?> =
+                    Triple(null, variantOf(sample), reason)
+                if (sample.size.toLong() >= inner.size) {
+                    return fail("table of contents unreadable")
+                }
                 val end = CpkToc.tocEnd(sample)
-                if (end != null && (end <= sample.size || end > MAX_TOC_SAMPLE)) {
-                    return null to variantOf(sample)
+                if (end != null && end <= sample.size) {
+                    return fail("table of contents unreadable")
+                }
+                if (end != null && end > MAX_TOC_SAMPLE) {
+                    return fail(
+                        "table of contents is ${end / 1024} KB, past the " +
+                            "${MAX_TOC_SAMPLE / 1024 / 1024} MB sample bound",
+                    )
                 }
                 if (end == null && sample.size >= CPK_HEADER_SAMPLE) {
-                    return null to variantOf(sample)
+                    return fail("no readable CPK header in the sampled bytes")
+                }
+                if (componentOffset >= MAX_CON_SAMPLE) {
+                    return fail(
+                        "component starts ${componentOffset / 1024 / 1024} MB " +
+                            "into its package, past the sample bound",
+                    )
                 }
                 // CON bytes that would cover the table (or, before the
-                // header is in hand, the component's first blocks).
+                // header is in hand, the component's first blocks). A
+                // chained component's later blocks are only known from
+                // hash tables further in, so it grows in chunks.
                 val wanted = when {
                     end != null && inner.consecutive -> {
                         val lastBlock = inner.start +
                             ((end - 1) / STFS_BLOCK_SIZE).toInt()
                         current.layout.offset(lastBlock) + STFS_BLOCK_SIZE
                     }
-                    end != null ->
-                        minOf(
-                            MAX_CON_TOC_SAMPLE.toLong(),
-                            current.prefixSize + EXTEND_CHUNK,
-                        )
+                    end != null -> minOf(
+                        conBound,
+                        current.prefixSize + EXTEND_CHUNK,
+                    )
                     inner.consecutive ->
                         current.layout.offset(inner.start) + 2L * STFS_BLOCK_SIZE
-                    else -> return null to variantOf(sample)
+                    else -> minOf(
+                        conBound,
+                        current.prefixSize + EXTEND_CHUNK,
+                    )
                 }
-                if (wanted > MAX_CON_TOC_SAMPLE || wanted <= current.prefixSize) {
-                    return null to variantOf(sample)
+                if (wanted > conBound) {
+                    return fail(
+                        "table of contents runs past the sample bound " +
+                            "(component at ${componentOffset / 1024} KB in its package)",
+                    )
+                }
+                if (wanted <= current.prefixSize) {
+                    return fail("table of contents unreadable")
                 }
                 val grown = extendPrefix(wanted)
-                if (grown.prefixSize <= current.prefixSize) return null to variantOf(sample)
+                if (grown.prefixSize <= current.prefixSize) {
+                    return fail("package ended before the table of contents")
+                }
                 current = grown
                 sample = current.readInnerPartial(
                     inner,
-                    minOf(inner.size, MAX_TOC_SAMPLE.toLong()).toInt(),
+                    minOf(
+                        inner.size,
+                        (end ?: MAX_TOC_SAMPLE.toLong()),
+                    ).toInt(),
                 )
             }
-        } catch (_: StfsException) {
-            return null to -1
+        } catch (e: StfsException) {
+            return Triple(null, -1, "package table unreadable: ${e.message}")
         }
     }
 
@@ -1117,14 +1182,22 @@ class PatchScanner(private val scratchDir: File) {
         const val PREFIX_BYTES = 0x20000
         const val OUTSIDE_HEAD = 0x400
 
-        /** Most head bytes read to sample one CPK's table of contents. */
-        const val MAX_TOC_SAMPLE = 4 * 1024 * 1024
+        /**
+         * Most inner bytes read to sample one CPK's table of contents.
+         * A face or kit pack with tens of thousands of inner files has
+         * a table of several MB; 4 MB left most of a real pack unnamed.
+         */
+        const val MAX_TOC_SAMPLE = 16 * 1024 * 1024
 
-        /** Most CON bytes held while sampling one inner CPK's table. */
-        const val MAX_CON_TOC_SAMPLE = MAX_TOC_SAMPLE + PREFIX_BYTES
+        /**
+         * Hard cap on CON bytes held while sampling one component,
+         * wherever in the package it starts. Sequential archive reads
+         * make this a decompression bound, not just a memory one.
+         */
+        const val MAX_CON_SAMPLE = 64 * 1024 * 1024
 
         /** Entry bytes read at a time when the block chain is unknown. */
-        const val EXTEND_CHUNK = 256 * 1024
+        const val EXTEND_CHUNK = 1024 * 1024
 
         /** Inner bytes that always cover a CPK header packet. */
         const val CPK_HEADER_SAMPLE = 0x8000
@@ -1180,6 +1253,7 @@ class PatchScanner(private val scratchDir: File) {
         val listed: Boolean = false,
         val priority: Int? = null,
         val verdict: PatchContentVerdict? = null,
+        val diagnostic: String? = null,
     ) {
         fun toPlanned(listed: Boolean, priority: Int?): PlannedCpk = PlannedCpk(
             innerName = innerName,
@@ -1194,6 +1268,7 @@ class PatchScanner(private val scratchDir: File) {
             listed = listed,
             loose = loose,
             verdict = verdict,
+            diagnostic = diagnostic,
         )
     }
 

@@ -52,6 +52,8 @@ data class PlannedCpk(
      * the contents menu then falls back to the file name.
      */
     val verdict: PatchContentVerdict? = null,
+    /** Why the table could not be sampled, when it could not. */
+    val diagnostic: String? = null,
 )
 
 data class PlannedDpFileList(
