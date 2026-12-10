@@ -108,4 +108,30 @@ class StreamedConCaptureTest {
         val range = (2L * 0x1000) until (3L * 0x1000)
         assertNull(capture(con, listOf(range)))
     }
+
+    @Test
+    fun stoppedCaptureReturnsNullInsteadOfReadingThrough() {
+        val data = payload(100)
+        val con = SyntheticStfs.build(
+            File(folder.root, "con-stop"),
+            specs = listOf(SyntheticStfs.Spec("01-TEST.cpk", data)),
+        )
+        val bytes = con.readBytes()
+        val prefix = StfsPrefix.parse(bytes.copyOf(minOf(bytes.size, 0x20000)))
+        val inner = prefix.entries.first { !it.directory }
+        val headSize = minOf(bytes.size, 0x20000)
+        val range = (99L * 0x1000) until (100L * 0x1000)
+        assertNull(
+            StreamedConCapture.capture(
+                prefix.layout,
+                prefix.header.allocatedBlocks,
+                bytes.size.toLong(),
+                inner,
+                listOf(range),
+                bytes.copyOf(headSize),
+                ByteArrayInputStream(bytes, headSize, bytes.size - headSize),
+                shouldContinue = { false },
+            ),
+        )
+    }
 }

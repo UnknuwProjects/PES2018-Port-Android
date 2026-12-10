@@ -634,6 +634,7 @@
     <string name="patch_import_password_skip">NO PASSWORD</string>
     <string name="patch_import_scanning">SCANNING THE SOURCE…</string>
     <string name="patch_import_scanning_hint">Looking for the data pack, the edit save and the files that belong to neither.</string>
+    <string name="patch_import_scanning_file">%1$s — %2$d%% · %3$d files checked · %4$s read</string>
     <string name="patch_import_ready">READY TO INSTALL</string>
     <string name="patch_import_summary_source">%1$s · %2$s</string>
     <string name="patch_import_focus">Replacing %1$s · backup policy: %2$s</string>

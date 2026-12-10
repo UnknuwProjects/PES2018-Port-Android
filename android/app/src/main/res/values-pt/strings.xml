@@ -628,6 +628,7 @@
     <string name="patch_import_password_skip">SEM SENHA</string>
     <string name="patch_import_scanning">ESCANEANDO A ORIGEM…</string>
     <string name="patch_import_scanning_hint">Procurando o pacote de dados, o save de edição e os arquivos que não pertencem a nenhum dos dois.</string>
+    <string name="patch_import_scanning_file">%1$s — %2$d%% · %3$d arquivos verificados · %4$s lidos</string>
     <string name="patch_import_ready">PRONTO PARA INSTALAR</string>
     <string name="patch_import_summary_source">%1$s · %2$s</string>
     <string name="patch_import_focus">Substituindo %1$s · política de backup: %2$s</string>

@@ -24,10 +24,155 @@ import java.util.UUID
  * The scanner is JVM-testable: it only knows [PatchSource] and [StfsPackage],
  * not Android or libarchive.
  */
-class PatchScanner(private val scratchDir: File) {
+/**
+ * Lets the caller stop a scan that is reading a multi-gigabyte
+ * archive through just to name patch contents. Checked between
+ * entries and inside every long read, so cancel lands promptly
+ * instead of after the current entry finishes decompressing.
+ */
+class PatchScanControl {
+    @Volatile
+    var cancelled: Boolean = false
+        private set
+
+    fun cancel() {
+        cancelled = true
+    }
+}
+
+/**
+ * One progress tick: the entry being read, how far through it the
+ * scan is, and the running totals. An archive's uncompressed total
+ * is not known until its last entry, so the percent is per entry;
+ * [entriesDone] and [bytesRead] carry the overall sense of motion.
+ */
+data class PatchScanProgress(
+    val entryName: String,
+    val entryPercent: Int,
+    val entriesDone: Int,
+    val bytesRead: Long,
+)
+
+class PatchScanner(
+    private val scratchDir: File,
+    private val onProgress: ((PatchScanProgress) -> Unit)? = null,
+    private val control: PatchScanControl? = null,
+    private val deepBudgetMs: Long = DEEP_BUDGET_MS,
+) {
 
     /** Thumbnails captured by the verdict sample currently running. */
     private var lastThumbnails: List<CpkThumbnail> = emptyList()
+
+    private var entriesDone = 0
+    private var bytesRead = 0L
+    private var deepDeadlineMs = 0L
+    private var budgetWarned = false
+    private var activeWarnings: MutableList<String>? = null
+
+    private fun checkCancelled() {
+        if (control?.cancelled == true) {
+            throw PatchScanException(
+                PatchScanFailure.CANCELLED,
+                "scan cancelled",
+            )
+        }
+    }
+
+    /**
+     * Reading an entry through to its end just to name its contents
+     * (streamed capture, tail window, verdict spool) shares one
+     * time budget for the whole scan. A 14 GB pack names most of
+     * itself well inside it on a fast phone; on a slow one the
+     * budget stops the naming, not the scan — the remaining
+     * components stay honestly unnamed until installed, where
+     * seeking names them without decompressing anything.
+     */
+    private fun deepAllowed(): Boolean {
+        checkCancelled()
+        val now = System.currentTimeMillis()
+        if (deepBudgetMs <= 0L) {
+            if (!budgetWarned) {
+                budgetWarned = true
+                activeWarnings?.add(
+                    "naming patch contents skipped to keep the scan " +
+                        "bounded; components still unnamed are named " +
+                        "after install",
+                )
+            }
+            return false
+        }
+        if (deepDeadlineMs == 0L) {
+            deepDeadlineMs = now + deepBudgetMs
+            return true
+        }
+        if (now < deepDeadlineMs) return true
+        if (!budgetWarned) {
+            budgetWarned = true
+            activeWarnings?.add(
+                "naming patch contents stopped after " +
+                    "${deepBudgetMs / 1000}s to keep the scan bounded; " +
+                    "components still unnamed are named after install",
+            )
+        }
+        return false
+    }
+
+    private fun deepContinue(): Boolean =
+        control?.cancelled != true &&
+            (deepDeadlineMs == 0L ||
+                System.currentTimeMillis() < deepDeadlineMs)
+
+    /** Counts bytes as they pass and reports throttled progress. */
+    private inner class CountingStream(
+        private val inner: InputStream,
+        private val entry: PatchSourceEntry,
+    ) : InputStream() {
+        private var entryBytes = 0L
+        private var lastReported = 0L
+
+        private fun counted(read: Int): Int {
+            if (read > 0) {
+                entryBytes += read
+                bytesRead += read
+                if (entryBytes - lastReported >= PROGRESS_STEP_BYTES) {
+                    lastReported = entryBytes
+                    report(entry, entryBytes)
+                }
+            }
+            return read
+        }
+
+        override fun read(): Int {
+            val value = inner.read()
+            if (value >= 0) counted(1)
+            return value
+        }
+
+        override fun read(buffer: ByteArray): Int =
+            counted(inner.read(buffer))
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            counted(inner.read(buffer, offset, length))
+
+        override fun close() = inner.close()
+    }
+
+    private fun report(entry: PatchSourceEntry, entryBytes: Long) {
+        val callback = onProgress ?: return
+        val percent = if (entry.size > 0) {
+            (entryBytes * 100 / entry.size).toInt().coerceIn(0, 100)
+        } else {
+            0
+        }
+        callback(
+            PatchScanProgress(
+                entryName = entry.path.substringAfterLast('/'),
+                entryPercent = percent,
+                entriesDone = entriesDone,
+                bytesRead = bytesRead,
+            ),
+        )
+    }
 
 
     fun scan(source: PatchSource, backupBytes: Long = 0L): PatchPlan {
@@ -36,6 +181,7 @@ class PatchScanner(private val scratchDir: File) {
         val saves = ArrayList<SaveCandidate>()
         val skipped = ArrayList<SkippedItem>()
         val warnings = ArrayList<String>()
+        activeWarnings = warnings
         var dpFileList: DpCandidate? = null
         var packages = 0
         var titlePackages = 0
@@ -44,8 +190,10 @@ class PatchScanner(private val scratchDir: File) {
             val session = source.openSession()
             try {
                 while (true) {
+                    checkCancelled()
                     val entry = session.next() ?: break
                     if (entry.isDirectory) continue
+                    report(entry, 0)
                     val insideTitle = inTitleTree(entry.path)
                     val entryName = entry.path.substringAfterLast('/')
                     val ext = entryName.substringAfterLast('.', "").lowercase(Locale.US)
@@ -54,7 +202,7 @@ class PatchScanner(private val scratchDir: File) {
                         continue
                     }
 
-                    val stream = try {
+                    val rawStream = try {
                         session.open()
                     } catch (e: PatchSourceException) {
                         if (insideTitle || ext.isEmpty() || ext == "cpk" || ext == "bin") {
@@ -63,6 +211,7 @@ class PatchScanner(private val scratchDir: File) {
                         skipped.add(SkippedItem(entry.path, entry.size, "unreadable: ${e.message}"))
                         continue
                     }
+                    val stream: InputStream = CountingStream(rawStream, entry)
                     var head: ByteArray
                     try {
                         val looseDp = entryName.equals("DpFileList.bin", ignoreCase = true)
@@ -372,6 +521,7 @@ class PatchScanner(private val scratchDir: File) {
                     } finally {
                         runCatching { stream.close() }
                     }
+                    entriesDone++
                 }
             } finally {
                 session.close()
@@ -1054,6 +1204,11 @@ class PatchScanner(private val scratchDir: File) {
         ) {
             return null
         }
+        if (entry.file == null && alreadySpooled == null &&
+            !deepAllowed()
+        ) {
+            return null
+        }
         return try {
             val conFile = entry.file ?: alreadySpooled ?: run {
                 val (file, sha) = spool(
@@ -1151,6 +1306,7 @@ class PatchScanner(private val scratchDir: File) {
         if (entry.file != null || entry.size <= MAX_TAIL_CAPTURE_ENTRY) {
             return null
         }
+        if (!deepAllowed()) return null
         val files = prefix.entries.filter { !it.directory }
         if (files.size != 1 || files[0].name != inner.name ||
             files[0].start != inner.start
@@ -1195,6 +1351,7 @@ class PatchScanner(private val scratchDir: File) {
                 ranges,
                 head,
                 stream,
+                shouldContinue = ::deepContinue,
             ) ?: return null
             for ((index, bytes) in captured.withIndex()) {
                 val filesInPack = when (kinds[index]) {
@@ -1424,6 +1581,7 @@ class PatchScanner(private val scratchDir: File) {
                 var total = head.size.toLong()
                 val buffer = ByteArray(COPY_BUFFER)
                 while (true) {
+                    checkCancelled()
                     val read = stream.read(buffer)
                     if (read <= 0) break
                     total += read
@@ -1536,7 +1694,7 @@ class PatchScanner(private val scratchDir: File) {
             // A loose pack in an archive is read through to its tail
             // window, however large it is: only the window is kept,
             // so the bound is the table size, not the pack size.
-            if (entrySize > 0 &&
+            if (entrySize > 0 && deepAllowed() &&
                 location.first + location.second <= entrySize
             ) {
                 val keep = entrySize - location.first
@@ -1561,7 +1719,7 @@ class PatchScanner(private val scratchDir: File) {
         var verdict = CpkToc.sample(sample)?.let {
             PatchContents.classifyPaths(it)
         }
-        if (verdict == null && entrySize > 0) {
+        if (verdict == null && entrySize > 0 && deepAllowed()) {
             // An unreadable table in a loose pack: read it through,
             // keeping head and tail windows, and search both for the
             // packet wherever the builder wrote it. Only the windows
@@ -1599,6 +1757,7 @@ class PatchScanner(private val scratchDir: File) {
         var total = head.size.toLong()
         val buffer = ByteArray(COPY_BUFFER)
         while (true) {
+            if (!deepContinue()) break
             val read = stream.read(buffer)
             if (read <= 0) break
             window.write(buffer, 0, read)
@@ -1674,6 +1833,10 @@ class PatchScanner(private val scratchDir: File) {
             "mp3", "wav", "pdf", "html", "htm", "url", "nfo", "ini", "log",
         )
         const val COPY_BUFFER = 64 * 1024
+        const val PROGRESS_STEP_BYTES = 2L * 1024 * 1024
+
+        /** Total deep-read naming budget per scan; see deepAllowed. */
+        const val DEEP_BUDGET_MS = 90_000L
         const val CT_PROFILE = 0x10000L
         const val CT_CACHE = 0x40000L
         const val CT_TITLE_UPDATE = 0xB0000L

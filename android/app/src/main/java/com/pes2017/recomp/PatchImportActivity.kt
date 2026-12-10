@@ -34,6 +34,7 @@ import com.pes2017.recomp.patch.PatchContentItem
 import com.pes2017.recomp.patch.PatchContentVerdict
 import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchPlan
+import com.pes2017.recomp.patch.PatchScanControl
 import com.pes2017.recomp.patch.PatchScanException
 import com.pes2017.recomp.patch.PatchScanFailure
 import com.pes2017.recomp.patch.PatchSourceKind
@@ -102,6 +103,9 @@ class PatchImportActivity : LocalizedActivity() {
 
     private lateinit var stepPick: View
     private lateinit var stepScanning: View
+    private lateinit var scanProgress: ProgressBar
+    private lateinit var scanFile: TextView
+    private var scanControl: PatchScanControl? = null
     private lateinit var stepSummary: View
     private lateinit var stepInstall: View
     private lateinit var stepResult: View
@@ -305,6 +309,8 @@ class PatchImportActivity : LocalizedActivity() {
 
         stepPick = findViewById(R.id.step_pick)
         stepScanning = findViewById(R.id.step_scanning)
+        scanProgress = findViewById(R.id.scan_progress)
+        scanFile = findViewById(R.id.scan_file)
         stepSummary = findViewById(R.id.step_summary)
         stepInstall = findViewById(R.id.step_install)
         stepResult = findViewById(R.id.step_result)
@@ -335,6 +341,9 @@ class PatchImportActivity : LocalizedActivity() {
         findViewById<Button>(R.id.pick_folder).setOnClickListener { folderPick.launch(null) }
         findViewById<Button>(R.id.pick_multipart).setOnClickListener { folderPick.launch(null) }
         findViewById<Button>(R.id.import_cancel_pick).setOnClickListener { finish() }
+        findViewById<Button>(R.id.scan_cancel).setOnClickListener {
+            scanControl?.cancel()
+        }
         findViewById<Button>(R.id.summary_cancel).setOnClickListener { finish() }
         findViewById<Button>(R.id.install_stop).setOnClickListener { confirmCancelInstall() }
         findViewById<Button>(R.id.result_done).setOnClickListener { finish() }
@@ -602,6 +611,10 @@ class PatchImportActivity : LocalizedActivity() {
         sourceSpec = spec
         sourceText.text = getString(R.string.patch_import_source, spec.displayName)
         showStep(Step.SCANNING)
+        scanProgress.progress = 0
+        scanFile.text = ""
+        val control = PatchScanControl()
+        scanControl = control
         val token = ++scanToken
         thread(name = "patch-scan", isDaemon = true) {
             try {
@@ -614,6 +627,26 @@ class PatchImportActivity : LocalizedActivity() {
                         source,
                         spec.password,
                         PatchesRepository.backupBytes(InstallSelection(true, true, true), this),
+                        onProgress = { progress ->
+                            runOnUiThread {
+                                if (token != scanToken || isFinishing) {
+                                    return@runOnUiThread
+                                }
+                                scanProgress.progress =
+                                    progress.entryPercent
+                                scanFile.text = getString(
+                                    R.string.patch_import_scanning_file,
+                                    progress.entryName,
+                                    progress.entryPercent,
+                                    progress.entriesDone,
+                                    Formatter.formatShortFileSize(
+                                        this,
+                                        progress.bytesRead,
+                                    ),
+                                )
+                            }
+                        },
+                        control = control,
                     )
                 } finally {
                     runCatching { source.close() }
@@ -626,7 +659,9 @@ class PatchImportActivity : LocalizedActivity() {
             } catch (e: PatchScanException) {
                 runOnUiThread {
                     if (token != scanToken || isFinishing) return@runOnUiThread
-                    if (e.failure == PatchScanFailure.PASSWORD) {
+                    if (e.failure == PatchScanFailure.CANCELLED) {
+                        showStep(Step.PICK)
+                    } else if (e.failure == PatchScanFailure.PASSWORD) {
                         askPassword(spec.displayName, allowNoPassword = false) { password ->
                             if (password == null) {
                                 // Cancelling the password must not leave the

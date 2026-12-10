@@ -19,6 +19,7 @@ enum class PatchScanFailure {
     MISSING_PART,
     UNSUPPORTED,
     IO,
+    CANCELLED,
 }
 
 class PatchScanException(

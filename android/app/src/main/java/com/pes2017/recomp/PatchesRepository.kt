@@ -7,6 +7,8 @@ import com.pes2017.recomp.patch.DpFileListParser
 import com.pes2017.recomp.patch.InstalledContentItem
 import com.pes2017.recomp.patch.InstalledPatchContents
 import com.pes2017.recomp.patch.PatchPlan
+import com.pes2017.recomp.patch.PatchScanControl
+import com.pes2017.recomp.patch.PatchScanProgress
 import com.pes2017.recomp.patch.PatchScanner
 import com.pes2017.recomp.patch.PatchSource
 import com.pes2017.recomp.patch.PatchesDashboard
@@ -450,12 +452,15 @@ object PatchesRepository {
         source: PatchSource,
         password: String? = null,
         backupBytes: Long = 0L,
+        onProgress: ((PatchScanProgress) -> Unit)? = null,
+        control: PatchScanControl? = null,
     ): PatchPlan {
         val context = appContext ?: throw IllegalStateException(
             "PatchesRepository.init(context) was not called",
         )
         val scratch = File(context.cacheDir, "patch-scan")
-        val plan = PatchScanner(scratch).scan(source, backupBytes)
+        val plan = PatchScanner(scratch, onProgress, control)
+            .scan(source, backupBytes)
         // The contents verdicts, one line per component, so a scan that
         // leaves components unknown is diagnosable from the log alone:
         // category, sampled inner prefixes, or the sampling failure.

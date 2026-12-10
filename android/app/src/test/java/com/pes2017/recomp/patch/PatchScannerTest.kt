@@ -259,6 +259,41 @@ class PatchScannerTest {
         assertTrue(plan.warnings.any { it.contains("extra.cpk") })
     }
 
+    @Test
+    fun scanReportsProgressAndHonoursCancel() {
+        val cpkCon = SyntheticStfs.build(
+            temp.newFile("cpk-progress"),
+            specs = listOf(
+                SyntheticStfs.Spec("test.cpk", SyntheticStfs.cpkPayload(0x300)),
+            ),
+        ).readBytes()
+        val zip = zip("$titleRoot/TEST.cpk" to cpkCon)
+        val ticks = ArrayList<PatchScanProgress>()
+        TestZipSource(zip).use { source ->
+            PatchScanner(
+                temp.newFolder("scratch-progress"),
+                onProgress = { ticks.add(it) },
+            ).scan(source)
+        }
+        assertTrue(ticks.isNotEmpty())
+        assertEquals("TEST.cpk", ticks.first().entryName)
+        assertTrue(ticks.all { it.entryPercent in 0..100 })
+
+        val control = PatchScanControl()
+        control.cancel()
+        try {
+            TestZipSource(zip).use { source ->
+                PatchScanner(
+                    temp.newFolder("scratch-cancel"),
+                    control = control,
+                ).scan(source)
+            }
+            fail("cancelled scan must not produce a plan")
+        } catch (e: PatchScanException) {
+            assertEquals(PatchScanFailure.CANCELLED, e.failure)
+        }
+    }
+
     private fun expectFailure(failure: PatchScanFailure, zip: File) {
         try {
             TestZipSource(zip).use { source ->

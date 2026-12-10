@@ -40,6 +40,7 @@ internal object StreamedConCapture {
         ranges: List<LongRange>,
         head: ByteArray,
         stream: InputStream,
+        shouldContinue: () -> Boolean = { true },
     ): List<ByteArray>? {
         if (ranges.isEmpty() || inner.blocks <= 0) return null
         val wanted = ranges.map { range ->
@@ -62,8 +63,15 @@ internal object StreamedConCapture {
         }
         var missing = wanted.sumOf { it.size }
 
-        // Next-block pointers parsed from level-0 tables as they pass.
-        val pointers = HashMap<Int, Int>()
+        // Next-block pointers parsed from level-0 tables as they
+        // pass. Arrays, not maps: a multi-gigabyte component has
+        // hundreds of thousands of blocks, and hashing every one of
+        // them costs more than the capture itself.
+        val pointerCount = maxOf(
+            allocatedBlocks,
+            inner.start.toLong() + inner.blocks,
+        ).coerceIn(0, STFS_MAX_BLOCK + 1L)
+        val pointers = IntArray(pointerCount.toInt()) { -1 }
         val tableRanges = ArrayList<Pair<Long, Int>>() // offset to first block
         if (!inner.consecutive) {
             var groupStart = 0L
@@ -84,14 +92,18 @@ internal object StreamedConCapture {
         // wanted one still have to be walked to learn the chain.
         var logical = 0
         var physical = inner.start
-        val seen = HashSet<Int>()
+        val seen = BooleanArray(pointers.size)
 
         var position = 0L
-        val buffer = ByteArray(64 * 1024)
+        val buffer = ByteArray(1024 * 1024)
 
         // Feeds one chunk at [position]; returns false when capture
         // has become impossible.
-        fun feed(chunk: ByteArray, length: Int): Boolean {
+        fun feed(
+            chunk: ByteArray,
+            offset: Int,
+            length: Int,
+        ): Boolean {
             val chunkStart = position
             val chunkEnd = position + length
 
@@ -103,11 +115,14 @@ internal object StreamedConCapture {
                 val (tableOffset, firstBlock) = tableRanges[nextTable]
                 if (tableOffset + STFS_BLOCK_SIZE > chunkEnd) break
                 if (tableOffset >= chunkStart) {
-                    val at = (tableOffset - chunkStart).toInt()
+                    val at = offset + (tableOffset - chunkStart).toInt()
                     for (i in 0 until STFS_PER_TABLE) {
                         val entryAt = at + i * 0x18
-                        if (entryAt + 0x18 > length) break
-                        pointers[firstBlock + i] = be24(chunk, entryAt + 0x15)
+                        if (entryAt + 0x18 > offset + length) break
+                        val block = firstBlock + i
+                        if (block < pointers.size) {
+                            pointers[block] = be24(chunk, entryAt + 0x15)
+                        }
                     }
                 }
                 nextTable++
@@ -122,10 +137,13 @@ internal object StreamedConCapture {
                     return false
                 }
                 if (blockOffset >= chunkEnd) break
-                if (!seen.add(physical)) return false
+                if (physical !in seen.indices || seen[physical]) {
+                    return false
+                }
+                seen[physical] = true
                 val rangeIndexes = blockRanges[logical]
                 if (rangeIndexes != null) {
-                    val inChunk = (blockOffset - chunkStart).toInt()
+                    val inChunk = offset + (blockOffset - chunkStart).toInt()
                     for (index in rangeIndexes) {
                         val range = ranges[index]
                         val from = maxOf(
@@ -139,7 +157,9 @@ internal object StreamedConCapture {
                         val src = inChunk + (from % STFS_BLOCK_SIZE).toInt()
                         val dst = (from - range.first).toInt()
                         val count = (to - from + 1).toInt()
-                        if (src < 0 || src + count > length) return false
+                        if (src < offset || src + count > offset + length) {
+                            return false
+                        }
                         chunk.copyInto(wanted[index], dst, src, src + count)
                         missing -= count
                     }
@@ -149,7 +169,7 @@ internal object StreamedConCapture {
                 physical = if (inner.consecutive) {
                     physical + 1
                 } else {
-                    val next = pointers[physical] ?: return false
+                    val next = pointers.getOrElse(physical) { -1 }
                     if (next == STFS_MAX_BLOCK || next < 0 ||
                         next > STFS_MAX_BLOCK
                     ) {
@@ -168,24 +188,37 @@ internal object StreamedConCapture {
         // the same path: it is the entry's first bytes.
         var carry = ByteArray(0)
         fun feedAll(bytes: ByteArray, length: Int): Boolean {
-            var data = if (carry.isEmpty()) {
-                bytes.copyOf(length)
-            } else {
-                carry + bytes.copyOf(length)
+            var offset = 0
+            var left = length
+            if (carry.isNotEmpty()) {
+                val fill = minOf(STFS_BLOCK_SIZE - carry.size, left)
+                carry += bytes.copyOfRange(0, fill)
+                offset += fill
+                left -= fill
+                if (carry.size == STFS_BLOCK_SIZE) {
+                    if (!feed(carry, 0, carry.size)) return false
+                    position += carry.size
+                    carry = ByteArray(0)
+                    if (missing == 0) return true
+                }
             }
-            while (data.size >= STFS_BLOCK_SIZE) {
-                val whole = data.size / STFS_BLOCK_SIZE * STFS_BLOCK_SIZE
-                if (!feed(data, whole)) return false
+            val whole = left / STFS_BLOCK_SIZE * STFS_BLOCK_SIZE
+            if (whole > 0) {
+                if (!feed(bytes, offset, whole)) return false
                 position += whole
+                offset += whole
+                left -= whole
                 if (missing == 0) return true
-                data = data.copyOfRange(whole, data.size)
             }
-            carry = data
+            if (left > 0) {
+                carry = bytes.copyOfRange(offset, offset + left)
+            }
             return true
         }
 
         if (!feedAll(head, head.size)) return null
         while (missing > 0) {
+            if (!shouldContinue()) return null
             val read = stream.read(buffer)
             if (read <= 0) break
             if (!feedAll(buffer, read)) return null
@@ -193,7 +226,7 @@ internal object StreamedConCapture {
         // A final partial block still carries the component's tail
         // bytes when the entry ends inside it.
         if (missing > 0 && carry.isNotEmpty()) {
-            if (!feed(carry, carry.size)) return null
+            if (!feed(carry, 0, carry.size)) return null
         }
         return if (missing == 0) wanted else null
     }
