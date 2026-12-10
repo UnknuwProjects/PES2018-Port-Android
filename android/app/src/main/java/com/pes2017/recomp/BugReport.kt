@@ -10,7 +10,8 @@ package com.pes2017.recomp
  * player sends it with whatever app they already have; the form is
  * the other door, for a player with no chat or mail app to send
  * from -- it asks for the Google account every Android phone
- * already carries, because its file upload requires a sign-in.
+ * already carries, because its file upload requires a sign-in. The
+ * Discord channel is the third door, for a player already there.
  */
 object BugReport {
 
@@ -19,6 +20,10 @@ object BugReport {
 
     /** The report form; the zip made here is attached there. */
     const val FORM_URL = "https://forms.gle/rLKKX66cTXe9xGQV9"
+
+    /** The Discord bug channel; the zip made here attaches there. */
+    const val DISCORD_URL =
+        "https://discord.com/channels/1572940290283667466/1573336660379304096"
 
     /** A description is a sentence or two, not a second log file. */
     const val NOTE_MAX = 1000

@@ -53,6 +53,14 @@ class BugReportTest {
     }
 
     @Test
+    fun discordIsTheBugChannel() {
+        assertEquals(
+            "https://discord.com/channels/1572940290283667466/1573336660379304096",
+            BugReport.DISCORD_URL,
+        )
+    }
+
+    @Test
     fun noSettingsSaysSo() {
         assertEquals("(no settings stored)\n", BugReport.settingsText(emptyMap<String, Any>()))
     }

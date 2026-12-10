@@ -178,6 +178,7 @@ class PausePanel(
     private lateinit var reportPreview: TextView
     private lateinit var reportSend: Button
     private lateinit var reportForm: Button
+    private lateinit var reportDiscord: Button
     private lateinit var reportStatus: TextView
     private var reportBusy = false
 
@@ -1025,28 +1026,31 @@ class PausePanel(
     // The zip is the launcher's diagnostics export, made here so a bug
     // seen in a match is reported from the match, logs still warm. It
     // leaves through the system share sheet -- the chat, mail or drive
-    // app the player already has -- or through the report form, for a
+    // app the player already has -- through the report form, for a
     // player with none of those: the form's file upload asks for the
-    // Google account the phone already carries.
+    // Google account the phone already carries -- or in the Discord
+    // bug channel, for a player already there.
 
     private fun bindReport(panel: View) {
         reportNote = panel.findViewById(R.id.panel_report_note)
         reportPreview = panel.findViewById(R.id.panel_report_preview_text)
         reportSend = panel.findViewById(R.id.panel_report_send)
         reportForm = panel.findViewById(R.id.panel_report_form)
+        reportDiscord = panel.findViewById(R.id.panel_report_discord)
         reportStatus = panel.findViewById(R.id.panel_report_status)
         reportSend.setOnClickListener { sendReport() }
-        reportForm.setOnClickListener { openReportForm() }
+        reportForm.setOnClickListener { openReportLink(BugReport.FORM_URL) }
+        reportDiscord.setOnClickListener { openReportLink(BugReport.DISCORD_URL) }
     }
 
-    /** The report form in the browser; the zip made here attaches there. */
-    private fun openReportForm() {
+    /** A report door in its app or the browser; the zip attaches there. */
+    private fun openReportLink(url: String) {
         try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BugReport.FORM_URL)))
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Throwable) {
-            // A phone with no browser to open it: the share sheet above
+            // A phone with nothing to open it: the share sheet above
             // still sends the zip.
-            reportStatus.text = BugReport.FORM_URL
+            reportStatus.text = url
         }
     }
 

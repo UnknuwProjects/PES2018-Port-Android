@@ -43,7 +43,8 @@
     <string name="panel_report_making">Making the zip…</string>
     <string name="panel_report_ready">Zip ready: %1$s. Pick the app to send it with.</string>
     <string name="panel_report_form">Open the bug report form</string>
-    <string name="panel_report_form_hint">No chat or mail app to send from? Make the zip first, then open the form and attach the zip from the logs folder beside the game. The form asks you to sign in with your Google account.</string>
+    <string name="panel_report_discord">Report on Discord</string>
+    <string name="panel_report_form_hint">Make the zip first, then attach it in the form or the Discord bug channel from the logs folder beside the game. The form asks you to sign in with your Google account.</string>
     <string name="panel_tab_testing">Testing</string>
     <string name="panel_saver">Performance saver</string>
     <string name="panel_saver_hint">The scene at 60%, both adaptive scales on, frame generation at 30 fps, quality-first scaling with adaptive sharpening and every shader compiled at boot: a lower picture, traded for a steadier frame rate.</string>
