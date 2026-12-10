@@ -73,7 +73,7 @@
             android:paddingStart="10dp"
             android:paddingEnd="16dp">
 
-            <!-- Landscape is one screen: seven entries share the height left
+            <!-- Landscape is one screen: eight entries share the height left
                  under the header and above the 26dp strip. On a 360dp-tall
                  screen that is under 48dp per row, and tighter when the system
                  font grows. Accepted as it is: the column stays on one screen,
@@ -112,6 +112,11 @@
                     android:id="@+id/log"
                     style="@style/MenuEntry"
                     android:text="@string/view_log" />
+
+                <Button
+                    android:id="@+id/report_bug"
+                    style="@style/MenuEntry"
+                    android:text="@string/panel_report_title" />
 
                 <Button
                     android:id="@+id/check_update"

@@ -210,6 +210,14 @@ class MainActivity : LocalizedActivity() {
             showDetail(getString(R.string.view_log), "")
             showLog()
         }
+        findViewById<Button>(R.id.report_bug).setOnClickListener {
+            select(it as Button)
+            showDetail(
+                getString(R.string.panel_report_title),
+                getString(R.string.panel_report_included),
+            )
+            showBugReport()
+        }
         quitButton.setOnClickListener {
             select(quitButton)
             finishAndRemoveTask()
@@ -1167,6 +1175,86 @@ class MainActivity : LocalizedActivity() {
             .setPositiveButton(R.string.close) { _, _ -> Trail.forgetCrash(this) }
             .setNeutralButton(R.string.share) { _, _ -> share(crash) }
             .setNegativeButton(R.string.diagnostics_export) { _, _ -> exportReport(title, null) }
+            .show()
+    }
+
+    /**
+     * Report a bug from the launcher, the pause panel's flow without
+     * the match: one zip of the logs, settings and device facts,
+     * sent through the share sheet, attached in the report form, or
+     * attached in the Discord bug channel. A bug that keeps the game
+     * from starting is reported from here, where the logs still are.
+     */
+    private fun showBugReport() {
+        val note = EditText(this).apply {
+            hint = getString(R.string.diagnostics_note_hint)
+            setText(lastCrashLine())
+            maxLines = 3
+        }
+        val status = TextView(this).apply {
+            text = getString(R.string.panel_report_form_hint)
+            textSize = 12f
+        }
+        val send = Button(this).apply { text = getString(R.string.panel_report_send) }
+        val form = Button(this).apply { text = getString(R.string.panel_report_form) }
+        val discord = Button(this).apply { text = getString(R.string.panel_report_discord) }
+        fun openReportLink(url: String) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Throwable) {
+                // Nothing to open it with: the address itself, to copy.
+                status.text = url
+            }
+        }
+        form.setOnClickListener { openReportLink(BugReport.FORM_URL) }
+        discord.setOnClickListener { openReportLink(BugReport.DISCORD_URL) }
+        send.setOnClickListener {
+            if (exporting) return@setOnClickListener
+            exporting = true
+            send.isEnabled = false
+            status.text = getString(R.string.panel_report_making)
+            val text = BugReport.cleanNote(note.text.toString())
+            Diagnostics.export(this, text) { done ->
+                runOnUiThread {
+                    exporting = false
+                    send.isEnabled = true
+                    val zip = done.zip
+                    if (zip == null) {
+                        status.text = getString(
+                            R.string.diagnostics_export_failed,
+                            done.error ?: getString(R.string.unknown_reason),
+                        )
+                        return@runOnUiThread
+                    }
+                    val size = android.text.format.Formatter.formatFileSize(this, done.bytes)
+                    status.text = getString(
+                        R.string.panel_report_ready, "${zip.name} ($size)",
+                    ) + "\n" + zip.absolutePath
+                    val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                    val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+                    Diagnostics.share(this, zip, BugReport.shareText(text, version, device))
+                }
+            }
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 8)
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.panel_report_included) + "\n\n" +
+                    getString(R.string.panel_report_privacy)
+                textSize = 13f
+            })
+            addView(note)
+            addView(send)
+            addView(form)
+            addView(discord)
+            addView(status)
+        }
+        val scroll = ScrollView(this).apply { addView(column) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.panel_report_title)
+            .setView(scroll)
+            .setPositiveButton(R.string.close, null)
             .show()
     }
 

@@ -102,6 +102,11 @@
                     android:text="@string/view_log" />
 
                 <Button
+                    android:id="@+id/report_bug"
+                    style="@style/MenuEntryRow"
+                    android:text="@string/panel_report_title" />
+
+                <Button
                     android:id="@+id/check_update"
                     style="@style/MenuEntryRow"
                     android:text="@string/check_for_updates" />
