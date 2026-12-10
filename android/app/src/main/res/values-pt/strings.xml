@@ -60,6 +60,9 @@
     <string name="panel_report_stage_report">Escrevendo o relatório</string>
     <string name="panel_report_stage_finishing">Finalizando o zip</string>
     <string name="panel_report_stage_done">Pronto</string>
+    <string name="panel_report_channel">Zip de relatório de bug</string>
+    <string name="panel_report_notification_title">Relatório de bug do PES 2018</string>
+    <string name="panel_report_notification_progress">%1$s — %2$d%%</string>
     <string name="panel_report_form">Abrir o formulário de bug</string>
     <string name="panel_report_discord">Relatar no Discord</string>
     <string name="panel_report_form_hint">Anexe o zip exato nomeado acima. O formulário pede login com a sua conta Google.</string>

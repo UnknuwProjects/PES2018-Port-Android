@@ -1,14 +1,21 @@
 package com.pes2017.recomp
 
+import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.pes2017.recomp.DiagnosticsReport.Entry
 import com.pes2017.recomp.DiagnosticsReport.Status
@@ -45,6 +52,11 @@ import java.util.zip.ZipOutputStream
  * A second tap while the first export is writing is refused rather than
  * started: two streams writing two zips in one folder is how the file the
  * share sheet opens is the half-written one.
+ *
+ * The progress also goes to a system notification, written in the same
+ * main-thread step as the screen's bar so the two percentages cannot
+ * drift apart, and cancelled the moment the export finishes or fails:
+ * the ready screen never sits beside a leftover progress entry.
  */
 object Diagnostics {
 
@@ -74,6 +86,12 @@ object Diagnostics {
         )
 
     private const val TAG = "PES17.Diagnostics"
+    private const val CHANNEL = "pes17-bug-report"
+
+    // Next to the patch scan/install ids, so each progress entry can be
+    // removed without touching another's.
+    internal const val NOTIFICATION_ID = 0x5043
+    private const val REQUEST_NOTIFICATIONS = 72
     private const val DIR = "diagnostics"
     private const val LAST_EXPORT = "last-export.txt"
 
@@ -118,6 +136,9 @@ object Diagnostics {
 
     private val busy = AtomicBoolean(false)
 
+    /** Whether an export is writing in this process right now. */
+    val running: Boolean get() = busy.get()
+
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "diagnostics-export").apply { isDaemon = true }
     }
@@ -137,13 +158,18 @@ object Diagnostics {
      */
     fun export(activity: Activity, note: String, onProgress: (Stage) -> Unit = {}, onDone: (Done) -> Unit) {
         if (!busy.compareAndSet(false, true)) {
+            // The running export owns the notification; this refusal must
+            // not take it out of the shade.
             deliver(
                 activity,
                 onDone,
                 Done(null, 0, activity.applicationContext.getString(R.string.diagnostics_running)),
+                dismissNotification = false,
             )
             return
         }
+        requestNotificationPermission(activity)
+        showProgressNotification(activity, Stage.PREPARING, 0)
         val context = activity.applicationContext
         worker.execute {
             val result = try {
@@ -1230,17 +1256,107 @@ object Diagnostics {
         }
     }
 
+    /**
+     * The zip's progress in the shade, for a player who steps away while
+     * it writes. Low importance and alert-once: it is a progress bar, not
+     * news. Tapping it returns to the screen that started the export.
+     */
+    private fun showProgressNotification(activity: Activity, stage: Stage, percent: Int) {
+        runCatching {
+            val manager =
+                activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL,
+                    activity.getString(R.string.panel_report_channel),
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
+            )
+            val open = PendingIntent.getActivity(
+                activity,
+                4,
+                Intent(activity, activity.javaClass)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val text = activity.getString(
+                R.string.panel_report_notification_progress,
+                stageLabel(activity, stage),
+                percent,
+            )
+            manager.notify(
+                NOTIFICATION_ID,
+                Notification.Builder(activity, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle(activity.getString(R.string.panel_report_notification_title))
+                    .setContentText(text)
+                    .setStyle(Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(open)
+                    .setProgress(100, percent.coerceIn(0, 100), false)
+                    .setOnlyAlertOnce(true)
+                    .setOngoing(true)
+                    .setShowWhen(false)
+                    .build(),
+            )
+        }
+    }
+
+    private fun dismissProgressNotification(context: Context) {
+        runCatching {
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    /**
+     * Android 13 and later show no notification without this grant. Asked
+     * when the player first makes a zip, like the patch importer asks;
+     * the export runs either way, and a grant mid-export lets the next
+     * stage's update appear.
+     */
+    private fun requestNotificationPermission(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                activity.requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIFICATIONS,
+                )
+            }
+        }
+    }
+
     private fun deliverProgress(activity: Activity, onProgress: (Stage) -> Unit, stage: Stage) {
         val run = Runnable {
+            // Screen first, notification in the same main-thread step:
+            // neither can show a stage the other has not. The finished
+            // stage removes the notification instead of posting 100% --
+            // done means gone, the same moment the bar goes.
             if (!activity.isFinishing && !activity.isDestroyed) runCatching { onProgress(stage) }
+            if (stage == Stage.DONE) {
+                dismissProgressNotification(activity)
+            } else {
+                showProgressNotification(activity, stage, stage.percent)
+            }
         }
         val handler = mainHandler
         if (handler == null) run.run() else handler.post(run)
     }
 
     /** The caller is gone: leave the answer where the next screen will look. */
-    private fun deliver(activity: Activity, onDone: (Done) -> Unit, result: Done) {
+    private fun deliver(
+        activity: Activity,
+        onDone: (Done) -> Unit,
+        result: Done,
+        dismissNotification: Boolean = true,
+    ) {
         val run = Runnable {
+            // Before the result reaches any screen, success or failure:
+            // no finished export leaves a progress entry behind.
+            if (dismissNotification) dismissProgressNotification(activity)
             if (activity.isFinishing || activity.isDestroyed) {
                 remember(activity, result)
             } else {

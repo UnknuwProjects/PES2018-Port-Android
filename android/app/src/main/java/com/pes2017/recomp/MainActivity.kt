@@ -321,7 +321,7 @@ class MainActivity : LocalizedActivity() {
     override fun onResume() {
         super.onResume()
         recoverPatchesIfIdle()
-        dismissStalePatchNotifications()
+        dismissStaleProgressNotifications()
         refresh()
         refreshDetail()
         schedulePatchGatePoll()
@@ -341,16 +341,20 @@ class MainActivity : LocalizedActivity() {
         }
     }
 
-    // A patch progress notification with no patch work behind it is stale
-    // (the service was stopped or the process died under it): opening the
-    // launcher clears it instead of leaving it in the shade over the game.
-    private fun dismissStalePatchNotifications() {
+    // A progress notification with no work behind it is stale (the service
+    // was stopped or the process died under it): opening the launcher
+    // clears it instead of leaving it in the shade over the game. A bug
+    // zip still writing in the game's process reposts at its next stage.
+    private fun dismissStaleProgressNotifications() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (!PatchScanService.runningNow) {
             runCatching { manager.cancel(PatchScanService.NOTIFICATION_ID) }
         }
         if (!PatchInstallService.runningNow) {
             runCatching { manager.cancel(PatchInstallService.NOTIFICATION_ID) }
+        }
+        if (!Diagnostics.running) {
+            runCatching { manager.cancel(Diagnostics.NOTIFICATION_ID) }
         }
     }
 

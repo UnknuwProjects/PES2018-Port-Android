@@ -60,6 +60,9 @@
     <string name="panel_report_stage_report">Escribiendo el informe</string>
     <string name="panel_report_stage_finishing">Terminando el zip</string>
     <string name="panel_report_stage_done">Listo</string>
+    <string name="panel_report_channel">Zip de informe de error</string>
+    <string name="panel_report_notification_title">Informe de error de PES 2018</string>
+    <string name="panel_report_notification_progress">%1$s — %2$d%%</string>
     <string name="panel_report_form">Abrir el formulario de errores</string>
     <string name="panel_report_discord">Informar en Discord</string>
     <string name="panel_report_form_hint">Adjunta el zip exacto nombrado arriba. El formulario pide iniciar sesión con tu cuenta de Google.</string>
