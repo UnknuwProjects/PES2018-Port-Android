@@ -42,6 +42,8 @@
     <string name="panel_report_send">Crear el zip y enviarlo</string>
     <string name="panel_report_making">Creando el zip…</string>
     <string name="panel_report_ready">Zip listo: %1$s. Elige la app para enviarlo.</string>
+    <string name="panel_report_form">Abrir el formulario de errores</string>
+    <string name="panel_report_form_hint">¿Sin app de chat o correo para enviarlo? Crea primero el zip, luego abre el formulario y adjunta el zip desde la carpeta logs junto al juego. El formulario pide iniciar sesión con tu cuenta de Google.</string>
     <string name="panel_tab_testing">Pruebas</string>
     <string name="panel_saver">Ahorro de rendimiento</string>
     <string name="panel_saver_hint">La escena al 60%, las dos escalas adaptativas activadas, la generación de fotogramas a 30 fps, la resolución dinámica con prioridad en calidad con enfoque adaptativo y todos los shaders compilados al arrancar: una imagen más baja a cambio de una velocidad de fotogramas más estable.</string>

@@ -6,14 +6,19 @@ package com.pes2017.recomp
  *
  * Pure on purpose, like [Scrub]'s rules: the panel gathers the facts,
  * this shapes them, and a plain JVM test can hold the shaping to
- * account. Nothing here names a chat account or needs one -- the zip
- * leaves through the system share sheet, so the player sends it with
- * whatever app they already have.
+ * account. The zip leaves through the system share sheet, so the
+ * player sends it with whatever app they already have; the form is
+ * the other door, for a player with no chat or mail app to send
+ * from -- it asks for the Google account every Android phone
+ * already carries, because its file upload requires a sign-in.
  */
 object BugReport {
 
     /** Where a report with an account can be filed; the zip attaches there too. */
     const val ISSUES_URL = "https://github.com/UnknuwProjects/PES2018-Port-Android/issues"
+
+    /** The report form; the zip made here is attached there. */
+    const val FORM_URL = "https://forms.gle/rLKKX66cTXe9xGQV9"
 
     /** A description is a sentence or two, not a second log file. */
     const val NOTE_MAX = 1000

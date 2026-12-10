@@ -42,6 +42,8 @@
     <string name="panel_report_send">Buat zip dan kirim</string>
     <string name="panel_report_making">Membuat zip…</string>
     <string name="panel_report_ready">Zip siap: %1$s. Pilih aplikasi untuk mengirimnya.</string>
+    <string name="panel_report_form">Buka form lapor bug</string>
+    <string name="panel_report_form_hint">Tidak punya aplikasi chat atau email untuk mengirim? Buat zip-nya dulu, lalu buka form dan lampirkan zip dari folder logs di samping game. Form-nya meminta login akun Google.</string>
     <string name="panel_tab_testing">Pengujian</string>
     <string name="panel_saver">Mode hemat performa</string>
     <string name="panel_saver_hint">Skala render 60%, kedua skala adaptif aktif, frame generation di 30 fps, resolusi dinamis prioritas kualitas dengan penajaman adaptif, dan semua shader dikompilasi saat game dimulai: gambar lebih rendah demi frame rate yang lebih stabil.</string>

@@ -1,6 +1,8 @@
 package com.pes2017.recomp
 
+import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -175,6 +177,7 @@ class PausePanel(
     private lateinit var reportNote: EditText
     private lateinit var reportPreview: TextView
     private lateinit var reportSend: Button
+    private lateinit var reportForm: Button
     private lateinit var reportStatus: TextView
     private var reportBusy = false
 
@@ -1021,16 +1024,30 @@ class PausePanel(
     //
     // The zip is the launcher's diagnostics export, made here so a bug
     // seen in a match is reported from the match, logs still warm. It
-    // leaves through the system share sheet: the player sends it with
-    // the chat, mail or drive app they already have, and no account of
-    // ours -- or a new one of theirs -- is asked for.
+    // leaves through the system share sheet -- the chat, mail or drive
+    // app the player already has -- or through the report form, for a
+    // player with none of those: the form's file upload asks for the
+    // Google account the phone already carries.
 
     private fun bindReport(panel: View) {
         reportNote = panel.findViewById(R.id.panel_report_note)
         reportPreview = panel.findViewById(R.id.panel_report_preview_text)
         reportSend = panel.findViewById(R.id.panel_report_send)
+        reportForm = panel.findViewById(R.id.panel_report_form)
         reportStatus = panel.findViewById(R.id.panel_report_status)
         reportSend.setOnClickListener { sendReport() }
+        reportForm.setOnClickListener { openReportForm() }
+    }
+
+    /** The report form in the browser; the zip made here attaches there. */
+    private fun openReportForm() {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BugReport.FORM_URL)))
+        } catch (_: Throwable) {
+            // A phone with no browser to open it: the share sheet above
+            // still sends the zip.
+            reportStatus.text = BugReport.FORM_URL
+        }
     }
 
     /** The report text as it will be sent, paths and names already out. */

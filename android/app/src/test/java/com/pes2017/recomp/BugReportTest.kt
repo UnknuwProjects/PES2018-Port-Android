@@ -48,6 +48,11 @@ class BugReportTest {
     }
 
     @Test
+    fun theFormIsTheReportForm() {
+        assertEquals("https://forms.gle/rLKKX66cTXe9xGQV9", BugReport.FORM_URL)
+    }
+
+    @Test
     fun noSettingsSaysSo() {
         assertEquals("(no settings stored)\n", BugReport.settingsText(emptyMap<String, Any>()))
     }
