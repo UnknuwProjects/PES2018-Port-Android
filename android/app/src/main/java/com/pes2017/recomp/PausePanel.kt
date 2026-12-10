@@ -90,6 +90,9 @@ class PausePanel(
         /** A camera-mod slider moved; the match camera follows at once. */
         fun panelCameraModChanged()
 
+        /** A volume slider moved; the sound follows at once. */
+        fun panelVolumeChanged()
+
         /** Play a macro, or stop the one playing (developer tools). */
         fun panelMacroPressed()
 
@@ -187,6 +190,8 @@ class PausePanel(
     private lateinit var reportProgress: ProgressBar
     private var reportBusy = false
 
+    private lateinit var volumeBars: List<SeekBar>
+    private lateinit var volumeLabels: List<TextView>
     private lateinit var cameraFreeSwitch: SwitchCompat
     private lateinit var cameraBars: List<SeekBar>
     private lateinit var cameraLabels: List<TextView>
@@ -777,6 +782,7 @@ class PausePanel(
 
         bindGrade(panel)
         bindCamera(panel)
+        bindVolume(panel)
     }
 
     // ---- colour grade (live, Graphics page) --------------------------------
@@ -933,6 +939,64 @@ class PausePanel(
         quiet = wasQuiet
     }
 
+    // ---- volume (live, Graphics page) --------------------------------------
+    //
+    // Master, music and effects, stored and pushed as they move.
+    // Effects is the game's other sound together: commentary, crowd
+    // and effects reach the output as one mix.
+
+    private fun volumeValue(index: Int): Int = when (index) {
+        0 -> prefs.volumeMaster
+        1 -> prefs.volumeMusic
+        else -> prefs.volumeEffects
+    }
+
+    private fun volumeLabelText(index: Int): String = when (index) {
+        0 -> activity.getString(R.string.volume_master, prefs.volumeMaster)
+        1 -> activity.getString(R.string.volume_music, prefs.volumeMusic)
+        else -> activity.getString(R.string.volume_effects, prefs.volumeEffects)
+    }
+
+    private fun bindVolume(panel: View) {
+        volumeBars = listOf(
+            panel.findViewById(R.id.panel_volume_master),
+            panel.findViewById(R.id.panel_volume_music),
+            panel.findViewById(R.id.panel_volume_effects),
+        )
+        volumeLabels = listOf(
+            panel.findViewById(R.id.panel_volume_master_label),
+            panel.findViewById(R.id.panel_volume_music_label),
+            panel.findViewById(R.id.panel_volume_effects_label),
+        )
+        volumeBars.forEachIndexed { index, bar ->
+            bindBar(bar) { progress ->
+                when (index) {
+                    0 -> prefs.volumeMaster = progress
+                    1 -> prefs.volumeMusic = progress
+                    else -> prefs.volumeEffects = progress
+                }
+                volumeLabels[index].text = volumeLabelText(index)
+                host.panelVolumeChanged()
+            }
+        }
+        panel.findViewById<Button>(R.id.panel_volume_reset).setOnClickListener {
+            prefs.resetVolume()
+            refreshVolume()
+            host.panelVolumeChanged()
+        }
+        refreshVolume()
+    }
+
+    private fun refreshVolume() {
+        val wasQuiet = quiet
+        quiet = true
+        volumeBars.forEachIndexed { index, bar ->
+            bar.progress = volumeValue(index)
+            volumeLabels[index].text = volumeLabelText(index)
+        }
+        quiet = wasQuiet
+    }
+
     /** Live widgets read the stored values again each time the panel opens. */
     private fun refreshLive(panel: View) {
         quiet = true
@@ -949,6 +1013,7 @@ class PausePanel(
         macro.setText(if (Macro.playing) R.string.macro_stop_play else R.string.macro_play)
         quiet = false
         refreshGrade()
+        refreshVolume()
 
         // The driver in use, named the way the driver screen names it.
         val current = panel.findViewById<TextView>(R.id.panel_driver_current)

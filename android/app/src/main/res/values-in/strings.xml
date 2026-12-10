@@ -425,6 +425,11 @@
     <string name="camera_angle">Sudut kamera: %1$s</string>
     <string name="camera_free">Kamera bebas</string>
     <string name="camera_hint">Kamera bebas: stik kiri bergerak, stik kanan melihat, RT naik, LT turun. Pemain tidak bergerak selama free camera aktif; nonaktifkan untuk kembali ke kamera game.</string>
+    <string name="volume_section">Volume</string>
+    <string name="volume_master">Volume utama: %1$d%%</string>
+    <string name="volume_music">Volume musik: %1$d%%</string>
+    <string name="volume_effects">Volume efek: %1$d%%</string>
+    <string name="volume_hint">Efek mencakup suara game selain musik jadi satu — efek, komentator, dan penonton. Perubahan langsung berlaku.</string>
     <string name="grade_section">Warna gambar</string>
     <string name="grade_brightness">Kecerahan: %1$s</string>
     <string name="grade_contrast">Kontras: %1$d%%</string>

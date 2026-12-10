@@ -8,6 +8,7 @@
 // machines advance inside it and a silent run must still finish its sounds.
 #include <ppc_recomp_shared.h>
 #include "audio.h"
+#include "../audio_volume.h"
 #include "../diagnostics.h"
 #include "../env.h"
 #include "../guest.h"
@@ -76,6 +77,14 @@ namespace
     SDL_AudioStream* g_stream = nullptr;
     std::mutex g_streamLock;
 #endif
+
+    // The panel's master slider, live: scales the final mix as it is
+    // handed to the sink. 100 leaves every sample untouched.
+    float MasterGain()
+    {
+        static env::LiveValue& master = env::Live("PES17_VOLUME_MASTER");
+        return audiovolume::Gain(env::LiveReal(master, 100.0));
+    }
 
     // PES17_NO_AUDIO=1: no playback device; the mixer and the decoder still run.
     bool OutputDisabled()
@@ -287,12 +296,14 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
         // the same conversion the SDL path makes; the sink folds them down.
         const uint32_t* in = reinterpret_cast<const uint32_t*>(guest::Base() + samplesGuestAddress);
         alignas(16) float out[kFrameFloats];
+        const float gain = MasterGain();
         for (uint32_t s = 0; s < kSamplesPerChannel; s++)
             for (uint32_t c = 0; c < kChannels; c++)
             {
                 uint32_t bits; std::memcpy(&bits, &in[c * kSamplesPerChannel + s], 4);
                 bits = __builtin_bswap32(bits);
-                std::memcpy(&out[s * kChannels + c], &bits, 4);
+                float sample; std::memcpy(&sample, &bits, 4);
+                out[s * kChannels + c] = sample * gain;
             }
         android::audio::Write(out, kSamplesPerChannel);
     }
@@ -307,12 +318,14 @@ void apu::audio::SubmitFrame(uint32_t handle, uint32_t samplesGuestAddress)
     // Six planes of 256 big-endian floats to interleaved host floats.
     const uint32_t* in = reinterpret_cast<const uint32_t*>(guest::Base() + samplesGuestAddress);
     alignas(16) float out[kFrameFloats];
+    const float gain = MasterGain();
     for (uint32_t s = 0; s < kSamplesPerChannel; s++)
         for (uint32_t c = 0; c < kChannels; c++)
         {
             uint32_t bits; std::memcpy(&bits, &in[c * kSamplesPerChannel + s], 4);
             bits = __builtin_bswap32(bits);
-            std::memcpy(&out[s * kChannels + c], &bits, 4);
+            float sample; std::memcpy(&sample, &bits, 4);
+            out[s * kChannels + c] = sample * gain;
         }
     if (!SDL_PutAudioStreamData(g_stream, out, int(kFrameBytes)))
     {

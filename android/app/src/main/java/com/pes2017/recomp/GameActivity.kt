@@ -808,6 +808,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         pushColorGrade()
         pushCameraMod()
+        pushVolume()
         // For trying other caps without a rebuild: a number in files/fps_limit
         // (adb shell "echo 40 > /sdcard/Android/data/com.unknuw.pes2018.unofficial/files/fps_limit") wins over the switch.
         val fpsOverride = try {
@@ -1069,6 +1070,16 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     override fun panelColorGradeChanged() = pushColorGrade()
 
     override fun panelCameraModChanged() = pushCameraMod()
+
+    override fun panelVolumeChanged() = pushVolume()
+
+    /** The stored volume into the runtime's live switches. */
+    private fun pushVolume() {
+        if (!NativeBridge.isLoaded()) return
+        NativeBridge.nativeSetOption("PES17_VOLUME_MASTER", prefs.volumeMaster.toString())
+        NativeBridge.nativeSetOption("PES17_VOLUME_MUSIC", prefs.volumeMusic.toString())
+        NativeBridge.nativeSetOption("PES17_VOLUME_EFFECTS", prefs.volumeEffects.toString())
+    }
 
     /** The stored camera mod into the runtime's live switches. */
     private fun pushCameraMod() {

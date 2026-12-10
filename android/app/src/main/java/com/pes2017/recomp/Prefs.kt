@@ -377,6 +377,32 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_CAMERA_ANGLE, 0).coerceIn(-100, 100)
         set(value) = store.edit().putInt(KEY_CAMERA_ANGLE, value.coerceIn(-100, 100)).apply()
 
+    /**
+     * Panel volume, live: master scales the final mix, music and
+     * effects go through the guest mixer's voice categories.
+     * 100 is the game's own level.
+     */
+    var volumeMaster: Int
+        get() = store.getInt(KEY_VOLUME_MASTER, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_VOLUME_MASTER, value.coerceIn(0, 100)).apply()
+
+    var volumeMusic: Int
+        get() = store.getInt(KEY_VOLUME_MUSIC, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_VOLUME_MUSIC, value.coerceIn(0, 100)).apply()
+
+    var volumeEffects: Int
+        get() = store.getInt(KEY_VOLUME_EFFECTS, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_VOLUME_EFFECTS, value.coerceIn(0, 100)).apply()
+
+    /** The volume section's BAWAAN button: the game's own levels. */
+    fun resetVolume() {
+        store.edit()
+            .putInt(KEY_VOLUME_MASTER, 100)
+            .putInt(KEY_VOLUME_MUSIC, 100)
+            .putInt(KEY_VOLUME_EFFECTS, 100)
+            .apply()
+    }
+
     /** Free camera: fly the match camera with the sticks, live. */
     var cameraFree: Boolean
         get() = store.getBoolean(KEY_CAMERA_FREE, false)
@@ -760,6 +786,9 @@ class Prefs(context: Context) {
         private const val KEY_CAMERA_FOV = "cameraFov"
         private const val KEY_CAMERA_ANGLE = "cameraAngle"
         private const val KEY_CAMERA_FREE = "cameraFree"
+        private const val KEY_VOLUME_MASTER = "volumeMaster"
+        private const val KEY_VOLUME_MUSIC = "volumeMusic"
+        private const val KEY_VOLUME_EFFECTS = "volumeEffects"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
         private const val KEY_FORCE_60 = "force60Fps"

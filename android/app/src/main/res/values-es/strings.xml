@@ -425,6 +425,11 @@
     <string name="camera_angle">Ángulo de cámara: %1$s</string>
     <string name="camera_free">Cámara libre</string>
     <string name="camera_hint">Cámara libre: el stick izquierdo mueve, el derecho mira, los gatillos suben y bajan. Tu jugador se queda quieto mientras vuela; apágala y la cámara del juego vuelve al instante.</string>
+    <string name="volume_section">Volumen</string>
+    <string name="volume_master">Volumen principal: %1$d%%</string>
+    <string name="volume_music">Volumen de música: %1$d%%</string>
+    <string name="volume_effects">Volumen de efectos: %1$d%%</string>
+    <string name="volume_hint">Efectos cubre el sonido del juego que no es música en conjunto: efectos, comentaristas y público. Los cambios se aplican al instante.</string>
     <string name="grade_section">Color de la imagen</string>
     <string name="grade_brightness">Brillo: %1$s</string>
     <string name="grade_contrast">Contraste: %1$d%%</string>

@@ -431,6 +431,11 @@
     <string name="camera_angle">Camera angle: %1$s</string>
     <string name="camera_free">Free camera</string>
     <string name="camera_hint">Free camera: left stick moves, right stick looks, triggers rise and sink. Your player stands still while it flies; switch it off and the game camera returns at once.</string>
+    <string name="volume_section">Volume</string>
+    <string name="volume_master">Master volume: %1$d%%</string>
+    <string name="volume_music">Music volume: %1$d%%</string>
+    <string name="volume_effects">Effects volume: %1$d%%</string>
+    <string name="volume_hint">Effects covers the game sound other than music together — effects, commentary and crowd. Changes apply at once.</string>
     <string name="grade_section">Colour grade</string>
     <string name="grade_brightness">Brightness: %1$s</string>
     <string name="grade_contrast">Contrast: %1$d%%</string>

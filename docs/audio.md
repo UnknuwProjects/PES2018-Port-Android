@@ -33,11 +33,17 @@ and the decoder still run.
 
 Two other imports matter to the mixer:
 
-- `XAudioGetVoiceCategoryVolume` reports full volume, since there is no
-  dashboard.
+- `XAudioGetVoiceCategoryVolume` reports the panel's live music slider for
+  category 1 and the effects slider for every other category
+  (`PES17_VOLUME_MUSIC` / `PES17_VOLUME_EFFECTS`, 0-100). Effects,
+  commentary and crowd are one mix by the time they reach the sink, so
+  they share that slider; the first ask per category is logged.
 - `XAudioGetVoiceCategoryVolumeChangeMask` reports every category changed on its
-  first call. The mixer only fetches a category's volume when told it changed,
-  and its object starts zeroed, so otherwise every voice stays at volume 0.
+  first call, and once more when a slider moves. The mixer only fetches a
+  category's volume when told it changed, and its object starts zeroed, so
+  otherwise every voice stays at volume 0.
+- The master slider (`PES17_VOLUME_MASTER`) scales the final mix in
+  `SubmitFrame`, before the sink.
 
 The mixer also depends on kernel behaviour described in
 [runtime.md](runtime.md): it creates its mixing thread suspended and starts it

@@ -8,6 +8,8 @@
 #include "../log.h"
 #include "../apu/audio.h"
 #include "../apu/xma.h"
+#include "../audio_volume.h"
+#include "../env.h"
 #include <atomic>
 #include <cstdlib>
 #include "trace.h"
@@ -42,20 +44,36 @@ PPC_FUNC(__imp__XAudioSubmitRenderDriverFrame)
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 
-// The dashboard's per-category volumes; there is no dashboard, so full.
+// The dashboard's per-category volumes, from the panel's live sliders:
+// category 1 is music, the rest is the game's other sound together.
 PPC_FUNC(__imp__XAudioGetVoiceCategoryVolume)
 {
-    if (auto* out = GuestPtr<be<float>>(ctx.r4.u32)) *out = 1.0f;
+    static env::LiveValue& music = env::Live("PES17_VOLUME_MUSIC");
+    static env::LiveValue& effects = env::Live("PES17_VOLUME_EFFECTS");
+    const uint32_t category = ctx.r3.u32;
+    const float gain = audiovolume::CategoryGain(
+        category, env::LiveReal(music, 100.0), env::LiveReal(effects, 100.0));
+    // One line per category the title actually asks about, so a log
+    // shows which categories this title uses.
+    static std::atomic<uint32_t> seen{ 0 };
+    if (category < 32 && !(seen.fetch_or(1u << category) & (1u << category)))
+        LOGI("audio: voice category %u first asked, gain %.2f", category, gain);
+    if (auto* out = GuestPtr<be<float>>(ctx.r4.u32)) *out = gain;
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 
 // The mixer only fetches a category's volume when this says it changed, and
 // its object starts out zeroed, so the first query has to report every
 // category changed or every voice is scaled by zero for the whole run.
+// A moved panel slider reports every category changed once more.
 PPC_FUNC(__imp__XAudioGetVoiceCategoryVolumeChangeMask)
 {
-    static std::atomic<uint32_t> queries{ 0 };
-    if (auto* out = GuestPtr<be32>(ctx.r4.u32)) *out = queries++ == 0 ? 0xFFFFFFFFu : 0;
+    static env::LiveValue& music = env::Live("PES17_VOLUME_MUSIC");
+    static env::LiveValue& effects = env::Live("PES17_VOLUME_EFFECTS");
+    static audiovolume::ChangeTracker tracker;
+    if (auto* out = GuestPtr<be32>(ctx.r4.u32))
+        *out = tracker.Mask(env::LiveReal(music, 100.0),
+                            env::LiveReal(effects, 100.0));
     ctx.r3.u64 = X_ERROR_SUCCESS;
 }
 

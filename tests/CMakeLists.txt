@@ -311,6 +311,14 @@ add_executable(camera-mod-test
 target_include_directories(camera-mod-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME camera-mod COMMAND camera-mod-test)
 
+# ---- panel volume -----------------------------------------------------------
+# Master/music/effects gains and the category change mask
+# (runtime/audio_volume.h). Header-only.
+add_executable(audio-volume-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/audio_volume_test.cpp")
+target_include_directories(audio-volume-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME audio-volume COMMAND audio-volume-test)
+
 # ---- live panel settings -----------------------------------------------------
 # The switch registry a mid-match panel change travels through (runtime/env.h):
 # seeded from the environment, unset apart from off, updated in place.
