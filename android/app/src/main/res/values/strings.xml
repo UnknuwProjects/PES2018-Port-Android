@@ -232,7 +232,7 @@
     <string name="update_title">Update available: %1$s</string>
     <string name="update_message">This install is build %1$d, the release carries build %2$d.\n\nOpen the release page and install the APK over this one — no uninstall, no data loss.</string>
     <string name="update_download">Download &amp; install</string>
-    <string name="update_downloading">Downloading update…</string>
+    <string name="update_downloading">Downloading update to the Download folder…</string>
     <string name="update_notification_title">PES 2018 update</string>
     <string name="update_notification_desc">Downloading the APK</string>
     <string name="update_failed">The download failed. Open the release page instead.</string>

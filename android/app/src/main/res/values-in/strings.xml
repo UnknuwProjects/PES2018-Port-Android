@@ -226,7 +226,7 @@
     <string name="update_title">Update tersedia: %1$s</string>
     <string name="update_message">Versi terinstal build %1$d, versi rilis build %2$d.\n\nBuka halaman rilis dan instal APK baru menimpa versi ini — tanpa uninstall, tanpa kehilangan data.</string>
     <string name="update_download">Unduh &amp; instal</string>
-    <string name="update_downloading">Mengunduh update…</string>
+    <string name="update_downloading">Mengunduh update ke folder Download…</string>
     <string name="update_notification_title">Update PES 2018</string>
     <string name="update_notification_desc">Mengunduh APK</string>
     <string name="update_failed">Unduhan gagal. Buka halaman rilis saja.</string>

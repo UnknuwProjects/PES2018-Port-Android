@@ -137,6 +137,7 @@ class MainActivity : LocalizedActivity() {
             pendingDownloadName = savedInstanceState.getString(STATE_DOWNLOAD_NAME) ?: ""
             hasAutoLaunched = savedInstanceState.getBoolean(STATE_AUTO_LAUNCHED, false)
         }
+        cleanupOldUpdateApks()
         relaunchRequested = QuickGraphics.takeRelaunch(intent, prefs)
         // The performance preset this phone starts from, once (DeviceProfile).
         try { DeviceProfile.ensurePreset(this, prefs) } catch (_: Throwable) {}
@@ -324,6 +325,10 @@ class MainActivity : LocalizedActivity() {
         // The download can finish while this activity is not listening (a
         // killed process loses the broadcast): ask the manager directly.
         reconcilePendingDownload()
+        // Back from the installer: if the update went in, its APK is a
+        // leftover now and goes; if it was cancelled, it is still newer
+        // than the installed build and stays.
+        cleanupOldUpdateApks()
         // Back from the "install unknown apps" screen: the download the player
         // already asked for starts now, with the hash to verify it against.
         val waiting = pendingUpdateUrl
@@ -989,6 +994,7 @@ class MainActivity : LocalizedActivity() {
         false
     }
 
+    @Suppress("DEPRECATION")
     private fun startUpdateDownload(apkUrl: String, tag: String, sha256: String) {
         if (!isReleaseDownload(apkUrl)) {
             openPage(RELEASES_PAGE)
@@ -996,19 +1002,27 @@ class MainActivity : LocalizedActivity() {
         }
         try {
             val name = "PES2018-recomp-" + sanitizedTag(tag) + ".apk"
-            // The manager refuses a destination that exists, so a retry of the
-            // same version first drops the file the last attempt left.
-            try {
-                File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name).delete()
-            } catch (_: Throwable) {
+            // A fresh download replaces every older update file, in the
+            // public Download folder and in the app folder older builds
+            // used. The manager also refuses a destination that exists,
+            // so a retry of the same version needs this anyway.
+            for (dir in updateApkDirs()) {
+                dir.listFiles()?.forEach { file ->
+                    if (UpdateApkFiles.shouldDeleteBeforeDownload(file.name)) {
+                        runCatching { file.delete() }
+                    }
+                }
             }
+            removeLegacyUpdateDirIfEmpty()
             val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             val request = DownloadManager.Request(Uri.parse(apkUrl))
                 .setTitle(getString(R.string.update_notification_title))
                 .setDescription(getString(R.string.update_notification_desc))
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+                // The public Download folder, where the player can see the
+                // file and delete it, not the app's hidden files folder.
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                 .setAllowedOverMetered(true)
             pendingInstallId = manager.enqueue(request)
             pendingUpdateSha = sha256
@@ -1118,9 +1132,61 @@ class MainActivity : LocalizedActivity() {
         } catch (_: Throwable) {
         }
         if (pendingDownloadName.isEmpty()) return
-        try {
-            File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), pendingDownloadName).delete()
-        } catch (_: Throwable) {
+        for (dir in updateApkDirs()) {
+            runCatching { File(dir, pendingDownloadName).delete() }
+        }
+        removeLegacyUpdateDirIfEmpty()
+    }
+
+    /** Where update APKs live: public Download, and the old app folder. */
+    @Suppress("DEPRECATION")
+    private fun updateApkDirs(): List<File> = listOfNotNull(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        legacyUpdateDir(),
+    )
+
+    /**
+     * The app folder older builds downloaded into, named without creating
+     * it: getExternalFilesDir(DIRECTORY_DOWNLOADS) would make the folder
+     * again on every sweep, and the point is that it goes away.
+     */
+    private fun legacyUpdateDir(): File? =
+        getExternalFilesDir(null)?.let { File(it, Environment.DIRECTORY_DOWNLOADS) }
+
+    /** The old app Download folder, once nothing is left in it. */
+    private fun removeLegacyUpdateDirIfEmpty() {
+        val dir = legacyUpdateDir() ?: return
+        if (dir.isDirectory && dir.listFiles().isNullOrEmpty()) {
+            runCatching { dir.delete() }
+        }
+    }
+
+    /**
+     * On opening, drop update APKs the installed build has caught up with,
+     * from the public Download folder and from the app folder older builds
+     * downloaded into. A file newer than the installed build is still
+     * waiting for its install and is kept, as is the download in flight.
+     */
+    private fun cleanupOldUpdateApks() {
+        val pending = pendingDownloadName
+        thread(name = "update-cleanup", isDaemon = true) {
+            try {
+                val info = packageManager.getPackageInfo(packageName, 0)
+                val installed = info.versionName ?: ""
+                for (dir in updateApkDirs()) {
+                    dir.listFiles()?.forEach { file ->
+                        if (UpdateApkFiles.shouldDeleteOnOpen(
+                                file.name, file.lastModified(), installed,
+                                info.lastUpdateTime, pending,
+                            )
+                        ) {
+                            runCatching { file.delete() }
+                        }
+                    }
+                }
+                removeLegacyUpdateDirIfEmpty()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -1136,6 +1202,10 @@ class MainActivity : LocalizedActivity() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(intent)
+            // The installer has it now. Clearing the name lets the sweep on
+            // the next resume delete the file once this build is the
+            // installed one, and keep it if the install was cancelled.
+            pendingDownloadName = ""
         } catch (_: Throwable) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.update_failed)

@@ -226,7 +226,7 @@
     <string name="update_title">Atualização disponível: %1$s</string>
     <string name="update_message">Esta instalação é a build %1$d, e o lançamento traz a build %2$d.\n\nAbra a página do lançamento e instale o APK por cima deste — sem desinstalar, sem perder dados.</string>
     <string name="update_download">Baixar e instalar</string>
-    <string name="update_downloading">Baixando a atualização…</string>
+    <string name="update_downloading">Baixando a atualização para a pasta Download…</string>
     <string name="update_notification_title">Atualização do PES 2018</string>
     <string name="update_notification_desc">Baixando o APK</string>
     <string name="update_failed">O download falhou. Abra a página do lançamento.</string>
