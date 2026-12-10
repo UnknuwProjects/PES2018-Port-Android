@@ -422,6 +422,7 @@ namespace replayprobe
     // lines below can, in one run.
     void NoteState(const LockGate& gate)
     {
+        match::Demo().store(gate.demo, std::memory_order_relaxed);
         static std::mutex mutex;
         static std::atomic<uint32_t> lastMode{ 0xDEADDEADu },
             lastPhase{ 0xDEADDEADu }, lastOwner{ 0xDEADDEADu };

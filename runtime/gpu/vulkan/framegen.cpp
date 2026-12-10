@@ -25,6 +25,7 @@ void vk::framegen::Destroy(VkDevice) {}
 #include "util.h"
 #include "../../env.h"
 #include "../../log.h"
+#include "../../match_state.h"
 #ifdef PES17_ANDROID
 #include "../../android/android.h"
 #endif
@@ -359,6 +360,10 @@ bool vk::framegen::Wanted(uint32_t limit, double displayPeriodNs)
     static env::LiveValue& askedValue = env::Live("PES17_FRAMEGEN");
     const bool asked = env::LiveFlag(askedValue);
     if (!asked || (g.tried && !g.ready)) return false;
+    // A replay/demo stretch is watched, not played, and its close-ups
+    // are the heaviest frames in the match: no made frame there, the
+    // real frames at their own rate (match_state.h Demo).
+    if (match::Demo().load(std::memory_order_relaxed)) return false;
 #ifdef PES17_ANDROID
     // `files/framegen_off`: live, looked at twice a second, for A/B runs.
     static std::atomic<uint32_t> looked{ 0 };
