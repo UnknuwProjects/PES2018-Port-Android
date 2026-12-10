@@ -376,6 +376,97 @@ class CpkTocTest {
         )
     }
 
+    /**
+     * A contents list written last is unreachable from the head of a
+     * sequential archive entry, but a bounded entry can be read
+     * through to the tail window the table sits in — in a CON and
+     * loose alike. That names most numbered components before
+     * install; only the multi-gigabyte ones wait for the installed
+     * screen's seek.
+     */
+    @Test
+    fun scannerNamesTocAtEndComponentsFromTheTail() {
+        val root = "content/0000000000000000/4A3007D3/00000002"
+        val menu = syntheticCpk(
+            "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+            tocAtEnd = true,
+        )
+        val kit = syntheticCpk(
+            "common/character0/model/character/uniform/team/1/kit.bin" to 900_000L,
+            tocAtEnd = true,
+        )
+        val con = SyntheticStfs.build(
+            temp.newFile("con-tail"),
+            specs = listOf(SyntheticStfs.Spec("31-ELITTEE_SOOCCER.cpk", menu)),
+        ).readBytes()
+        val zip = File(temp.root, "content.zip")
+        ZipOutputStream(FileOutputStream(zip)).use { out ->
+            fun entry(path: String, bytes: ByteArray) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(bytes)
+                out.closeEntry()
+            }
+            entry("$root/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", con)
+            entry("35-ELITTEE_SOOCCER.cpk", kit)
+            entry(
+                "DpFileList.bin",
+                SyntheticStfs.dpFileList(
+                    "31-ELITTEE_SOOCCER.cpk", "35-ELITTEE_SOOCCER.cpk",
+                ),
+            )
+        }
+        val plan = TestZipSource(zip, "content.zip").use { scanned ->
+            PatchScanner(temp.newFolder("scratch")).scan(scanned)
+        }
+        val items = PatchContents.items(plan).associateBy { it.name }
+        assertEquals(
+            PatchContentCategory.MENU,
+            items.getValue("31-ELITTEE_SOOCCER.cpk").category,
+        )
+        assertEquals(
+            PatchContentCategory.KIT,
+            items.getValue("35-ELITTEE_SOOCCER.cpk").category,
+        )
+    }
+
+    @Test
+    fun stockDtCodesNameTheirReplacement() {
+        assertEquals(
+            PatchContentCategory.KIT,
+            PatchContents.categorize("dt34_x36.cpk"),
+        )
+        assertEquals(
+            PatchContentCategory.MENU,
+            PatchContents.categorize("dt11_x36.cpk"),
+        )
+        assertEquals(
+            PatchContentCategory.LANGUAGE,
+            PatchContents.categorize("dt20_eng_x36.cpk"),
+        )
+        // dt15's render tree spans categories; it stays unnamed.
+        assertEquals(
+            PatchContentCategory.OTHER,
+            PatchContents.categorize("dt15_x36.cpk"),
+        )
+    }
+
+    @Test
+    fun etocDirectoryRowsNameThePack() {
+        val table = utfTable(
+            listOf(Triple("LocalDir", 0xA, 0x50)),
+            listOf(
+                listOf<Any>("common/character0/model/character/uniform/team/1"),
+                listOf<Any>("common/character0/model/character/uniform/team/2"),
+                listOf<Any>("common/menu/general"),
+            ),
+        )
+        val files = CpkToc.parseEtoc(packet("ETOC", table))
+        assertEquals(
+            PatchContentCategory.KIT,
+            PatchContents.classifyPaths(files!!)?.category,
+        )
+    }
+
     @Test
     fun bareEmblemPngSizesAreLogos() {
         val verdict = PatchContents.classifyPaths(

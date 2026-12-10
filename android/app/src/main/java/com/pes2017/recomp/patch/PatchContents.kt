@@ -337,11 +337,13 @@ object PatchContents {
 
     fun categorize(fileName: String): PatchContentCategory {
         val name = fold(fileName.removeSuffix(".cpk").removeSuffix(".CPK"))
-        // The language packs are the one dt-code family this port knows
-        // first-hand: dt20_<lang> is the game text, dt17 the system text.
-        if (name.startsWith("dt20") || name.startsWith("dt17")) {
-            return PatchContentCategory.LANGUAGE
-        }
+        // The stock dt packs were read first-hand from the disc: each
+        // code's own table says what it holds (dt11 menu, dt30 stadium,
+        // dt34/35 kits, dt40/42 music...), and a patch CPK named for
+        // the pack it replaces inherits that meaning. Codes whose
+        // contents span categories (dt12 demo/anime, dt15 render) or
+        // were never read are left unnamed rather than guessed.
+        DT_CATEGORIES[name.substringBefore(' ')]?.let { return it }
         return when {
             name.hasAny(
                 "scoreboard", "placar", "hud", "replay", "broadcast", "tvlogo",
@@ -406,6 +408,23 @@ object PatchContents {
     }
 
     private val EMBLEM_PNG = Regex("""(16|32|48|64|96|128|256)\.png""")
+
+    /** Stock dt pack codes whose contents were read from the disc. */
+    private val DT_CATEGORIES = mapOf(
+        "dt00" to PatchContentCategory.INTRO,
+        "dt10" to PatchContentCategory.DATABASE,
+        "dt11" to PatchContentCategory.MENU,
+        "dt17" to PatchContentCategory.LANGUAGE,
+        "dt20" to PatchContentCategory.LANGUAGE,
+        "dt30" to PatchContentCategory.STADIUM,
+        "dt32" to PatchContentCategory.FACE,
+        "dt33" to PatchContentCategory.BALL_BOOTS,
+        "dt34" to PatchContentCategory.KIT,
+        "dt35" to PatchContentCategory.KIT,
+        "dt36" to PatchContentCategory.FACE,
+        "dt40" to PatchContentCategory.MUSIC,
+        "dt42" to PatchContentCategory.MUSIC,
+    )
 
     /** Lowercase, accents stripped, separators collapsed to one space. */
     private fun fold(raw: String): String {

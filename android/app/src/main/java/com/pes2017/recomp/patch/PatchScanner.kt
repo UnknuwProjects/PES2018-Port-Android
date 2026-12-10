@@ -76,7 +76,7 @@ class PatchScanner(private val scratchDir: File) {
                             ) {
                                 titlePackages++
                                 val (looseVerdict, looseDiagnostic) =
-                                    looseVerdict(head, stream, entry.file)
+                                    looseVerdict(head, stream, entry.file, entry.size)
                                 val candidate = CpkCandidate(
                                     innerName = entryName.trim(),
                                     sourcePath = entry.path,
@@ -266,7 +266,21 @@ class PatchScanner(private val scratchDir: File) {
                             currentPrefix
                         }
 
-                        for (result in classify(prefix, entry, warnings, extendPrefix)) {
+                        // A contents list written at the end of a CPK
+                        // cannot be reached from the head of a sequential
+                        // entry without reading the entry through. For a
+                        // bounded entry that read is cheap and the rest
+                        // would be skipped anyway, so keep only the tail
+                        // window the table sits in. head is untouched;
+                        // the caller only offers this when nothing else
+                        // in the package needs the stream afterwards.
+                        val captureTail: (Long) -> Pair<ByteArray, Long> = { keep ->
+                            readTail(stream, head, keep)
+                        }
+
+                        for (result in classify(
+                            prefix, entry, warnings, extendPrefix, captureTail,
+                        )) {
                             when (result) {
                                 is Classification.Cpk -> addCpk(cpks, result.candidate, warnings)
 
@@ -545,6 +559,7 @@ class PatchScanner(private val scratchDir: File) {
         entry: PatchSourceEntry,
         warnings: MutableList<String>,
         extendPrefix: (Long) -> StfsPrefix,
+        captureTail: (Long) -> Pair<ByteArray, Long>,
     ): List<Classification> {
         val header = prefix.header
         val path = entry.path
@@ -589,7 +604,15 @@ class PatchScanner(private val scratchDir: File) {
                     results.add(dpCandidate(prefix, entry, inner))
 
                 innerName.lowercase(Locale.US).endsWith(".cpk") ->
-                    cpkCandidate(prefix, entry, inner, warnings, extendPrefix)
+                    cpkCandidate(
+                        prefix, entry, inner, warnings, extendPrefix,
+                        // Reading the entry through to its tail spends
+                        // the stream; only a package holding this one
+                        // component has nothing else to spend it on.
+                        captureTail.takeIf {
+                            prefix.entries.count { !it.directory } == 1
+                        },
+                    )
                         ?.let { results.add(it) }
 
                 innerName.equals("data.bin", ignoreCase = true) && inner.size > 0 -> {
@@ -685,6 +708,7 @@ class PatchScanner(private val scratchDir: File) {
         inner: StfsEntry,
         warnings: MutableList<String>,
         extendPrefix: (Long) -> StfsPrefix,
+        captureTail: ((Long) -> Pair<ByteArray, Long>)?,
     ): Classification? {
         val innerName = inner.name.trim()
         if (!isSafePatchFileName(innerName)) {
@@ -719,7 +743,7 @@ class PatchScanner(private val scratchDir: File) {
         // Even a component starting past the prefix can be sampled: the
         // bounded extension reads the entry on to its table.
         val (verdict, sampledVariant, diagnostic) =
-            conVerdict(prefix, entry, inner, extendPrefix)
+            conVerdict(prefix, entry, inner, extendPrefix, captureTail)
         if (variant < 0) variant = sampledVariant
         return Classification.Cpk(
             CpkCandidate(
@@ -756,6 +780,7 @@ class PatchScanner(private val scratchDir: File) {
         entry: PatchSourceEntry,
         inner: StfsEntry,
         extendPrefix: (Long) -> StfsPrefix,
+        captureTail: ((Long) -> Pair<ByteArray, Long>)?,
     ): Triple<PatchContentVerdict?, Int, PatchContentDiagnostic?> {
         try {
             var current = prefix
@@ -808,6 +833,14 @@ class PatchScanner(private val scratchDir: File) {
                 val location = CpkToc.tocLocation(sample)
                 val end = location?.let { it.first + it.second }
                 if (location != null && location.first > MAX_TOC_SAMPLE) {
+                    // Bounded entries are read through to the tail
+                    // window the table sits in; a multi-gigabyte one
+                    // is not decompressed just to name it, and the
+                    // installed screen seeks to the table instead.
+                    tailVerdict(current, entry, inner, location, captureTail)
+                        ?.let {
+                            return Triple(it, variantOf(sample), null)
+                        }
                     return fail(
                         PatchContentDiagnostic(
                             PatchContentDiagnostic.Kind.TOC_AT_END,
@@ -908,6 +941,41 @@ class PatchScanner(private val scratchDir: File) {
                 ),
             )
         }
+    }
+
+    /**
+     * Names a component whose contents list sits at its end, by reading
+     * a bounded entry through and keeping the tail window the table
+     * occupies. Consecutive blocks only: their package offsets are
+     * computable, a chained component's tail blocks are not known
+     * without the hash tables in between.
+     */
+    private fun tailVerdict(
+        prefix: StfsPrefix,
+        entry: PatchSourceEntry,
+        inner: StfsEntry,
+        location: Pair<Long, Long>,
+        captureTail: ((Long) -> Pair<ByteArray, Long>)?,
+    ): PatchContentVerdict? {
+        if (captureTail == null || !inner.consecutive) return null
+        if (entry.size <= 0 || entry.size > MAX_TAIL_CAPTURE_ENTRY) return null
+        val (tocOffset, tocSize) = location
+        if (tocOffset + tocSize > inner.size) return null
+        val firstBlock = inner.start + (tocOffset / STFS_BLOCK_SIZE).toInt()
+        val lastBlock = inner.start + ((tocOffset + tocSize - 1) / STFS_BLOCK_SIZE).toInt()
+        val conStart = prefix.layout.offset(firstBlock) + tocOffset % STFS_BLOCK_SIZE
+        val conEnd = prefix.layout.offset(lastBlock) +
+            (tocOffset + tocSize - 1) % STFS_BLOCK_SIZE + 1
+        if (conEnd > entry.size) return null
+        val keep = entry.size - conStart
+        if (keep <= 0 || keep > CpkToc.MAX_TOC_BYTES + STFS_BLOCK_SIZE * 2) return null
+        val (tail, total) = captureTail(keep)
+        // The window only lines up when the entry was exactly as long
+        // as its header claimed.
+        if (total != entry.size || tail.size.toLong() < keep) return null
+        val packet = tail.copyOfRange(0, (conEnd - conStart).toInt())
+        return CpkToc.parseTocPacket(packet)
+            ?.let { PatchContents.classifyPaths(it) }
     }
 
     private fun variantOf(sample: ByteArray): Int =
@@ -1212,6 +1280,7 @@ class PatchScanner(private val scratchDir: File) {
         head: ByteArray,
         stream: InputStream,
         file: java.io.File?,
+        entrySize: Long,
     ): Pair<PatchContentVerdict?, PatchContentDiagnostic?> {
         // A loose file on disk can be seeked, so a contents list
         // written at the end of the pack is read directly.
@@ -1224,6 +1293,22 @@ class PatchScanner(private val scratchDir: File) {
         val location = CpkToc.tocLocation(head)
         val end = location?.let { it.first + it.second }
         if (location != null && location.first > MAX_TOC_SAMPLE) {
+            // A bounded loose pack in an archive is read through to
+            // its tail window, like a bounded CON component.
+            if (entrySize in 1..MAX_TAIL_CAPTURE_ENTRY &&
+                location.first + location.second <= entrySize
+            ) {
+                val keep = entrySize - location.first
+                if (keep <= CpkToc.MAX_TOC_BYTES + STFS_BLOCK_SIZE) {
+                    val (tail, total) = readTail(stream, head, keep)
+                    if (total == entrySize && tail.size.toLong() >= keep) {
+                        val verdict = CpkToc.parseTocPacket(
+                            tail.copyOfRange(0, location.second.toInt()),
+                        )?.let { PatchContents.classifyPaths(it) }
+                        if (verdict != null) return verdict to null
+                    }
+                }
+            }
             return null to PatchContentDiagnostic(
                 PatchContentDiagnostic.Kind.TOC_AT_END,
                 arg = location.second / 1024,
@@ -1238,6 +1323,42 @@ class PatchScanner(private val scratchDir: File) {
         } else {
             null
         }
+    }
+
+    /**
+     * Reads [stream] to its end, keeping only the last [keep] bytes
+     * (seeded with [head], already read). Returns the tail window and
+     * the entry's total length, so the caller can line the window up
+     * against offsets from the entry's start.
+     */
+    private fun readTail(
+        stream: InputStream,
+        head: ByteArray,
+        keep: Long,
+    ): Pair<ByteArray, Long> {
+        val window = ByteArrayOutputStream()
+        window.write(head)
+        var total = head.size.toLong()
+        val buffer = ByteArray(COPY_BUFFER)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            window.write(buffer, 0, read)
+            total += read
+            // Trim in chunks so a long entry does not copy per read.
+            if (window.size() > keep + COPY_BUFFER * 4) {
+                val bytes = window.toByteArray()
+                window.reset()
+                window.write(bytes, (bytes.size - keep).toInt(), keep.toInt())
+            }
+        }
+        val bytes = window.toByteArray()
+        val tail = if (bytes.size > keep) {
+            bytes.copyOfRange((bytes.size - keep).toInt(), bytes.size)
+        } else {
+            bytes
+        }
+        return tail to total
     }
 
     private fun readUpTo(input: InputStream, limit: Int): ByteArray {
@@ -1277,6 +1398,14 @@ class PatchScanner(private val scratchDir: File) {
 
         /** Inner bytes that always cover a CPK header packet. */
         const val CPK_HEADER_SAMPLE = 0x8000
+
+        /**
+         * Largest entry read through to capture a contents list at its
+         * end. Most numbered components are far below this; the few
+         * multi-gigabyte ones stay honestly unnamed until installed,
+         * where seeking names them without decompressing anything.
+         */
+        const val MAX_TAIL_CAPTURE_ENTRY = 256L * 1024 * 1024
         const val TITLE_FIELD_END = 0x364
         const val MAX_SAVE_CON = 128L * 1024 * 1024
         const val MAX_DP_BYTES = 1024 * 1024
