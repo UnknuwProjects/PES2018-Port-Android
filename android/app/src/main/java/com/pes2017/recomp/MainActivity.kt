@@ -1,6 +1,7 @@
 package com.pes2017.recomp
 
 import android.app.DownloadManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -320,6 +321,7 @@ class MainActivity : LocalizedActivity() {
     override fun onResume() {
         super.onResume()
         recoverPatchesIfIdle()
+        dismissStalePatchNotifications()
         refresh()
         refreshDetail()
         schedulePatchGatePoll()
@@ -336,6 +338,19 @@ class MainActivity : LocalizedActivity() {
         if (waiting != null && packageManager.canRequestPackageInstalls()) {
             pendingUpdateUrl = null
             startUpdateDownload(waiting, pendingUpdateTag, pendingUpdateSha)
+        }
+    }
+
+    // A patch progress notification with no patch work behind it is stale
+    // (the service was stopped or the process died under it): opening the
+    // launcher clears it instead of leaving it in the shade over the game.
+    private fun dismissStalePatchNotifications() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!PatchScanService.runningNow) {
+            runCatching { manager.cancel(PatchScanService.NOTIFICATION_ID) }
+        }
+        if (!PatchInstallService.runningNow) {
+            runCatching { manager.cancel(PatchInstallService.NOTIFICATION_ID) }
         }
     }
 

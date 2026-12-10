@@ -110,6 +110,11 @@ class PatchScanService : Service() {
                 notify(getString(R.string.patch_scan_stopping), lastNotificationPercent, true)
             } else if (holdingResult) {
                 consume()
+            } else {
+                // Nothing behind this cancel: do not stay started, and take
+                // any stale progress entry out of the shade with us.
+                removeProgressNotification()
+                runCatching { stopSelf() }
             }
             return START_NOT_STICKY
         }
@@ -216,7 +221,14 @@ class PatchScanService : Service() {
         runCatching { stopSelf() }
     }
 
+    override fun onTimeout(startId: Int) {
+        control?.cancel()
+        removeProgressNotification()
+        runCatching { stopSelf() }
+    }
+
     override fun onDestroy() {
+        removeProgressNotification()
         control?.cancel()
         main.removeCallbacks(holdTimeout)
         holdingResult = false

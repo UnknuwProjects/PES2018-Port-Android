@@ -202,7 +202,15 @@ class PatchInstallService : Service() {
         if (intent?.action == ACTION_CANCEL) {
             cancelled.set(true)
             scanControl?.cancel()
-            if (running) notify(getString(R.string.patch_install_stopping), lastNotificationPercent, true)
+            if (running) {
+                notify(getString(R.string.patch_install_stopping), lastNotificationPercent, true)
+            } else if (!working) {
+                // Nothing behind this cancel: do not stay started, and take
+                // any stale progress entry out of the shade with us.
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                cancelNotification()
+                runCatching { stopSelf() }
+            }
             return START_NOT_STICKY
         }
         if (running) {
@@ -566,6 +574,7 @@ class PatchInstallService : Service() {
         // If the worker already reported, running is false and this is a no-op.
         // Otherwise publish what the files say, never the last percentage.
         publishStop(getString(R.string.patch_install_stopped_unexpectedly))
+        cancelNotification()
         cancelled.set(true)
         running = false
         runningNow = false
