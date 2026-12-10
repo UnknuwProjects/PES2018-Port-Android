@@ -63,26 +63,7 @@ panjang, jadi baca angkanya bareng pengaturannya. HP yang dilaporkan tanpa
 log belum masuk daftar: kirim log lewat menu **Lapor Bug** di game dan
 HP-mu bisa ditambahkan di sini dengan angka nyata.
 
-#### 🟢 Kecepatan penuh
-
-- **HP tester · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
-  Driver Turnip, pengaturan kustom: resolusi internal 2x, skala render
-  100%, MSAA aktif.
-- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
-  Pertandingan Exhibition; driver dan pengaturannya tidak tercatat.
-
-#### 🟡 HP pengembangnya sendiri — satu HP, tiga pengaturan
-
-**Xiaomi 22101316G · Mali-G68 MC4.** Ini bukan tiga HP; ini HP kelas
-menengah yang sama diukur tiga cara, dan justru karena itu angkanya beda:
-
-- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) Driver bawaan HP, skala render tetap 50%,
-  main lama.
-- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) Driver MaliSX2, preset Sedang, batas 30 FPS
-  dengan frame generation.
-- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *median, frame asli* — driver bawaan HP, skala
-  render 63% dengan resolusi dinamis, penonton mati, batas 30 FPS dengan
-  frame generation.
+![Performa di HP nyata: HP tester Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, Xiaomi 22101316G Mali-G68 milik pengembang 53-61, 25-30 dan median 27 FPS tergantung pengaturan](docs/performance-id.png)
 
 Frame generation menyisipkan frame buatan di antara frame asli, jadi batas
 30 dengan frame generation terasa lebih halus dari jumlah frame aslinya

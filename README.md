@@ -62,26 +62,7 @@ result together with its setup. A phone reported without a log is not
 listed yet: send one through the in-game **Bug Report** menu and it can be
 added here with real numbers.
 
-#### 🟢 Full speed
-
-- **Tester phone · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
-  Turnip driver, custom setup: 2x internal resolution, scene scale 100%,
-  MSAA on.
-- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
-  Exhibition match; driver and settings were not recorded.
-
-#### 🟡 The developer's own phone — one phone, three setups
-
-**Xiaomi 22101316G · Mali-G68 MC4.** These are not three phones; it is the
-same mid-range phone measured three ways, which is exactly why the numbers
-differ:
-
-- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) System driver, scene scale fixed at 50%,
-  long session.
-- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) MaliSX2 driver, Medium preset, 30 FPS limit
-  with frame generation.
-- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *median, real frames* — system driver, scene 63%
-  with dynamic resolution, crowd off, 30 FPS limit with frame generation.
+![Performance on real phones: tester phone Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, developer's Xiaomi 22101316G Mali-G68 53-61, 25-30 and 27 median FPS depending on setup](docs/performance-en.png)
 
 Frame generation inserts made frames between the real ones, so a capped
 30 with frame generation feels smoother than the real-frame count alone.

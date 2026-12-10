@@ -69,27 +69,7 @@ partida longa, então leia cada número junto com a configuração dele. Um
 celular relatado sem log ainda não entra na lista: envie um pelo menu
 **Reportar bug** do jogo e ele pode ser adicionado aqui com números reais.
 
-#### 🟢 Velocidade total
-
-- **Celular de teste · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
-  Driver Turnip, ajustes personalizados: resolução interna 2x, escala da
-  cena 100%, MSAA ligado.
-- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
-  Partida Exhibition; o driver e os ajustes não foram registrados.
-
-#### 🟡 O celular do próprio desenvolvedor — um celular, três ajustes
-
-**Xiaomi 22101316G · Mali-G68 MC4.** Não são três celulares; é o mesmo
-celular intermediário medido de três maneiras, e é por isso que os números
-mudam:
-
-- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) Driver do sistema, escala da cena fixa em
-  50%, sessão longa.
-- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) Driver MaliSX2, predefinição Média, limite de
-  30 FPS com geração de quadros.
-- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *mediana, quadros reais* — driver do sistema,
-  cena 63% com resolução dinâmica, torcida desligada, limite de 30 FPS com
-  geração de quadros.
+![Desempenho em celulares reais: celular de teste Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, Xiaomi 22101316G Mali-G68 do desenvolvedor 53-61, 25-30 e mediana de 27 FPS conforme a configuração](docs/performance-pt.png)
 
 A geração de quadros insere quadros criados entre os reais, então um
 limite de 30 com geração parece mais suave do que a contagem de quadros

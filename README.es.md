@@ -69,27 +69,7 @@ configuración. Un teléfono reportado sin registro aún no aparece: envía
 uno desde el menú **Reporte de errores** del juego y podrá añadirse aquí
 con números reales.
 
-#### 🟢 Velocidad completa
-
-- **Teléfono de prueba · Adreno 830** ![FPS 60-61](https://img.shields.io/badge/FPS-60--61-brightgreen?style=flat-square)
-  Controlador Turnip, ajustes personalizados: resolución interna 2x,
-  escala de escena 100%, MSAA activado.
-- **Xiaomi 14T Pro · Mali-G720** ![FPS 60](https://img.shields.io/badge/FPS-60-brightgreen?style=flat-square)
-  Partido Exhibition; el controlador y los ajustes no quedaron registrados.
-
-#### 🟡 El teléfono del propio desarrollador: un teléfono, tres ajustes
-
-**Xiaomi 22101316G · Mali-G68 MC4.** No son tres teléfonos; es el mismo
-teléfono de gama media medido de tres maneras, y por eso los números
-difieren:
-
-- ![FPS 53-61](https://img.shields.io/badge/FPS-53--61-yellowgreen?style=flat-square) Controlador del sistema, escala de escena
-  fija al 50%, sesión larga.
-- ![FPS 25-30](https://img.shields.io/badge/FPS-25--30-yellow?style=flat-square) Controlador MaliSX2, preajuste Medio, límite de
-  30 FPS con generación de fotogramas.
-- ![FPS 27](https://img.shields.io/badge/FPS-27-orange?style=flat-square) *mediana, fotogramas reales* — controlador del
-  sistema, escena 63% con resolución dinámica, público desactivado, límite
-  de 30 FPS con generación de fotogramas.
+![Rendimiento en móviles reales: móvil de prueba Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, Xiaomi 22101316G Mali-G68 del desarrollador 53-61, 25-30 y mediana de 27 FPS según la configuración](docs/performance-es.png)
 
 La generación de fotogramas inserta fotogramas creados entre los reales,
 así que un límite de 30 con generación se siente más suave que el conteo
