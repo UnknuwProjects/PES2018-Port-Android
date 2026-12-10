@@ -639,6 +639,14 @@ Se você escolher apagar, a ISO só é removida depois que o jogo extraído é c
     <string name="patch_category_language">IDIOMA E TEXTO</string>
     <string name="patch_category_mixed">CONTEÚDO MISTO</string>
     <string name="patch_category_other">NÃO RECONHECIDO</string>
+    <string name="patch_contents_toc_at_end">A lista de conteúdos (%1$d KB) fica no fim do arquivo; a categoria é lida depois de instalado</string>
+    <string name="patch_contents_toc_too_big">A lista de conteúdos tem %1$d KB, grande demais para ler antes de instalar</string>
+    <string name="patch_contents_toc_unreadable">Não foi possível ler a lista de conteúdos</string>
+    <string name="patch_contents_no_header">Nenhum cabeçalho CPK legível nos bytes amostrados</string>
+    <string name="patch_contents_package_ended">O pacote terminou antes da lista de conteúdos</string>
+    <string name="patch_contents_component_far">O componente começa a %1$d MB dentro do pacote, além do limite de amostragem</string>
+    <string name="patch_contents_package_table">Não foi possível ler a tabela do pacote</string>
+    <string name="patch_contents_not_sampled">Conteúdos não amostrados</string>
     <string name="patch_import_copy_move_title">Copiar ou mover o arquivo do patch?</string>
     <string name="patch_import_copy_move_body">Copiar mantém %1$s onde está. Mover apaga o arquivo (%2$s) depois que a instalação estiver verificada e terminada, liberando esse espaço; se a instalação falhar ou for interrompida, o arquivo é mantido. Mover não reduz o espaço de pico acima, porque as duas cópias existem até a instalação terminar.</string>
     <string name="patch_import_move_partial">Alguns componentes estão desmarcados e só vivem dentro do arquivo do patch, então ele é mantido. Copiar instala os componentes marcados e deixa o arquivo onde está.</string>

@@ -29,6 +29,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContentDiagnostic
 import com.pes2017.recomp.patch.PatchContentItem
 import com.pes2017.recomp.patch.PatchContentVerdict
 import com.pes2017.recomp.patch.PatchContents
@@ -857,11 +858,38 @@ class PatchImportActivity : LocalizedActivity() {
                 verdict.unknownPrefixes.joinToString(", ") {
                     "${it.first} ${it.second}%"
                 }
-            item.diagnostic != null -> item.diagnostic
+            item.diagnostic != null -> diagnosticText(item.diagnostic)
             else -> return ""
         }
         return "\n$detail"
     }
+
+    /** A sampling failure in the player's language, never raw English. */
+    private fun diagnosticText(diagnostic: PatchContentDiagnostic): String =
+        when (diagnostic.kind) {
+            PatchContentDiagnostic.Kind.TOC_AT_END -> getString(
+                R.string.patch_contents_toc_at_end,
+                diagnostic.arg,
+            )
+            PatchContentDiagnostic.Kind.TOC_TOO_BIG -> getString(
+                R.string.patch_contents_toc_too_big,
+                diagnostic.arg,
+            )
+            PatchContentDiagnostic.Kind.TOC_UNREADABLE ->
+                getString(R.string.patch_contents_toc_unreadable)
+            PatchContentDiagnostic.Kind.NO_HEADER ->
+                getString(R.string.patch_contents_no_header)
+            PatchContentDiagnostic.Kind.PACKAGE_ENDED ->
+                getString(R.string.patch_contents_package_ended)
+            PatchContentDiagnostic.Kind.COMPONENT_FAR -> getString(
+                R.string.patch_contents_component_far,
+                diagnostic.arg,
+            )
+            PatchContentDiagnostic.Kind.PACKAGE_TABLE ->
+                getString(R.string.patch_contents_package_table)
+            PatchContentDiagnostic.Kind.NOT_SAMPLED ->
+                getString(R.string.patch_contents_not_sampled)
+        }
 
     private fun categoryLabel(category: PatchContentCategory): String = getString(
         when (category) {

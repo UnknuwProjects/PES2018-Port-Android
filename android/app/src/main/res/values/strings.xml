@@ -645,6 +645,14 @@ If you choose delete, the ISO is removed only after the extracted game is checke
     <string name="patch_category_language">LANGUAGE &amp; TEXT</string>
     <string name="patch_category_mixed">MIXED CONTENTS</string>
     <string name="patch_category_other">NOT RECOGNIZED</string>
+    <string name="patch_contents_toc_at_end">Contents list (%1$d KB) sits at the end of the file; its category is read once installed</string>
+    <string name="patch_contents_toc_too_big">Contents list is %1$d KB, too large to sample before installing</string>
+    <string name="patch_contents_toc_unreadable">Contents list could not be read</string>
+    <string name="patch_contents_no_header">No readable CPK header in the sampled bytes</string>
+    <string name="patch_contents_package_ended">Package ended before the contents list</string>
+    <string name="patch_contents_component_far">Component starts %1$d MB into its package, past the sample bound</string>
+    <string name="patch_contents_package_table">Package table could not be read</string>
+    <string name="patch_contents_not_sampled">Contents not sampled</string>
     <string name="patch_import_copy_move_title">Copy or move the patch file?</string>
     <string name="patch_import_copy_move_body">Copy keeps %1$s where it is. Move deletes it (%2$s) after the install is verified and finished, freeing that space; if the install fails or is stopped, the file is kept. Move does not lower the peak space above, because both copies exist until the install ends.</string>
     <string name="patch_import_move_partial">Some components are unticked, and they live only inside the patch file, so it is kept. Copy installs the ticked components and leaves the file where it is.</string>

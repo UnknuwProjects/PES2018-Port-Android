@@ -354,6 +354,40 @@ class CpkTocTest {
     }
 
     @Test
+    fun tocAtEndIsLocatedByOffsetAndReadBySeeking() {
+        val cpk = syntheticCpk(
+            "common/menu/general/topModeSelect_tex/tile.bin" to 900_000L,
+            tocAtEnd = true,
+        )
+        val head = cpk.copyOf(0x8000)
+        val (offset, size) = CpkToc.tocLocation(head)!!
+        // The table is small; only its offset is large. Reporting the
+        // end as the table size was the absurd-gigabytes diagnostic.
+        assertTrue(offset > 16L * 1024 * 1024)
+        assertTrue(size < 64 * 1024)
+        assertNull(CpkToc.sample(head))
+        val file = temp.newFile("31-ELITTEE_SOOCCER.cpk")
+        file.writeBytes(cpk)
+        val files = CpkToc.sample(file)
+        assertEquals(1, files?.size)
+        assertEquals(
+            PatchContentCategory.MENU,
+            PatchContents.classifyPaths(files!!)?.category,
+        )
+    }
+
+    @Test
+    fun bareEmblemPngSizesAreLogos() {
+        val verdict = PatchContents.classifyPaths(
+            listOf(
+                CpkInnerFile("64.png", 69_000),
+                CpkInnerFile("32.png", 31_000),
+            ),
+        )
+        assertEquals(PatchContentCategory.LOGO, verdict?.category)
+    }
+
+    @Test
     fun installedContentsSampleAndCacheTheVerdict() {
         val dir = temp.newFolder("patch")
         File(dir, "01-ELITTEE_SOOCCER.cpk").writeBytes(
@@ -391,7 +425,10 @@ class CpkTocTest {
 
     // ---- a synthetic CRI CPK: header packet, TOC packet, padding -------
 
-    private fun syntheticCpk(vararg files: Pair<String, Long>): ByteArray {
+    private fun syntheticCpk(
+        vararg files: Pair<String, Long>,
+        tocAtEnd: Boolean = false,
+    ): ByteArray {
         val tocRows = files.map { (path, size) ->
             listOf<Any>(
                 path.substringBeforeLast('/', ""),
@@ -410,7 +447,10 @@ class CpkTocTest {
             tocRows,
         )
         val tocPacket = packet("TOC ", tocTable)
-        val tocOffset = 2048L
+        // Community builders write the contents list last, after the
+        // content: the offset lands near the end of the pack while the
+        // table itself stays small.
+        val tocOffset = if (tocAtEnd) 20_000_000L else 2048L
         val headerTable = utfTable(
             listOf(
                 Triple("TocOffset", 6, 0x50),

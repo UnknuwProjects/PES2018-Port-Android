@@ -296,7 +296,7 @@ object PatchesRepository {
                 "shares" to (verdict?.encode() ?: ""),
                 "unknown" to (verdict?.unknownPrefixes
                     ?.joinToString(",") { "${it.first}:${it.second}" } ?: ""),
-                "diagnostic" to (cpk.diagnostic ?: ""),
+                "diagnostic" to (cpk.diagnostic?.logText() ?: ""),
             )
         }
         return plan

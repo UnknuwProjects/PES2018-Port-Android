@@ -36,9 +36,21 @@ object CpkToc {
      * than [MAX_TOC_BYTES] (not worth sampling).
      */
     fun tocEnd(head: ByteArray): Long? {
-        val (tocOffset, tocSize) = header(head) ?: return null
-        if (tocSize <= 0 || tocSize > MAX_TOC_BYTES) return null
+        val (tocOffset, tocSize) = tocLocation(head) ?: return null
         return tocOffset + tocSize
+    }
+
+    /**
+     * Where the TOC sits and how large it is, when the header reads.
+     * Community builders often write the TOC last, after the content,
+     * so the offset can sit near the end of a multi-gigabyte pack while
+     * the table itself is small; the two numbers must not be confused
+     * (an end offset reported as a table size reads as gigabytes).
+     */
+    fun tocLocation(head: ByteArray): Pair<Long, Long>? {
+        val (tocOffset, tocSize) = header(head) ?: return null
+        if (tocOffset < 0 || tocSize <= 0 || tocSize > MAX_TOC_BYTES) return null
+        return tocOffset to tocSize
     }
 
     /**
@@ -46,11 +58,31 @@ object CpkToc {
      * TOC sits past the sampled bytes or does not parse.
      */
     fun sample(head: ByteArray): List<CpkInnerFile>? {
-        val (tocOffset, tocSize) = header(head) ?: return null
-        if (tocSize <= 0 || tocSize > MAX_TOC_BYTES) return null
-        if (tocOffset < 0 || tocOffset + tocSize > head.size) return null
-        return parseToc(head.copyOfRange(tocOffset.toInt(), (tocOffset + tocSize).toInt()))
+        val (tocOffset, tocSize) = tocLocation(head) ?: return null
+        if (tocOffset + tocSize <= head.size) {
+            parseToc(head.copyOfRange(tocOffset.toInt(), (tocOffset + tocSize).toInt()))
+                ?.let { return it }
+        }
+        // Some builders zero TocOffset or point it at the content; the
+        // TOC packet then sits right after the header packet. Find it
+        // by its magic instead of trusting the offset blindly.
+        val packet = findTocPacket(head) ?: return null
+        val end = minOf(head.size.toLong(), packet + tocSize + PACKET_HEADER)
+        if (end - packet < 0x20) return null
+        return parseToc(head.copyOfRange(packet.toInt(), end.toInt()))
     }
+
+    /** Offset of a `TOC ` packet in the sampled head, if one is there. */
+    private fun findTocPacket(head: ByteArray): Long? {
+        var at = 0x200
+        while (at + 4 <= head.size && at <= 0x10000) {
+            if (String(head, at, 4, Charsets.ISO_8859_1) == "TOC ") return at.toLong()
+            at += 0x200
+        }
+        return null
+    }
+
+    private const val PACKET_HEADER = 0x10L
 
     /**
      * The inner files of an installed CPK, by seeking straight to its TOC.
@@ -80,12 +112,19 @@ object CpkToc {
     private fun header(head: ByteArray): Pair<Long, Long>? {
         if (head.size < 0x20) return null
         if (String(head, 0, 4, Charsets.ISO_8859_1) != "CPK ") return null
-        val rows = utfRows(head, HEADER_UTF_OFFSET) ?: return null
-        val row = rows.firstOrNull() ?: return null
-        val tocOffset = row["TocOffset"] as? Long ?: return null
-        val tocSize = row["TocSize"] as? Long ?: return null
-        return tocOffset to tocSize
+        // The packet header is sixteen bytes in CRI's layout; some
+        // builders pad it differently, so try the plausible @UTF
+        // placements and take the first that names a TOC.
+        for (base in UTF_BASES) {
+            val row = utfRows(head, base)?.firstOrNull() ?: continue
+            val tocOffset = row["TocOffset"] as? Long ?: continue
+            val tocSize = row["TocSize"] as? Long ?: continue
+            if (tocOffset >= 0 && tocSize > 0) return tocOffset to tocSize
+        }
+        return null
     }
+
+    private val UTF_BASES = intArrayOf(0x10, 0x20, 0x08, 0x18, 0x28, 0x30, 0x38)
 
     private const val HEADER_UTF_OFFSET = 0x10
 
@@ -93,7 +132,12 @@ object CpkToc {
     private fun parseToc(packet: ByteArray): List<CpkInnerFile>? {
         if (packet.size < 0x20) return null
         if (String(packet, 0, 4, Charsets.ISO_8859_1) != "TOC ") return null
-        val rows = utfRows(packet, HEADER_UTF_OFFSET) ?: return null
+        var rows: List<Map<String, Any>>? = null
+        for (base in UTF_BASES) {
+            rows = utfRows(packet, base)
+            if (rows != null) break
+        }
+        if (rows == null) return null
         val files = ArrayList<CpkInnerFile>(rows.size)
         for (row in rows) {
             val name = row["FileName"] as? String ?: continue
@@ -123,10 +167,15 @@ object CpkToc {
             unmask(table, base)
             if (!isUtfMagic(table, base)) return null
         }
-        val size = be32(table, base + 4) ?: return null
-        // The table body follows the size field; it must fit the sample.
+        val declared = be32(table, base + 4) ?: return null
+        // The table body follows the size field. Some builders count
+        // the magic and size fields in the declared size, overshooting
+        // the packet by a few bytes; clamp to what was sampled and let
+        // the column/row bounds below judge the rest.
         val t = base + 8
-        if (size < 24 || t + size > table.size) return null
+        if (declared < 24) return null
+        val size = minOf(declared, (table.size - t).toLong())
+        if (size < 24) return null
         val rowsOff = be16(table, t + 2) ?: return null
         val strOff = be32(table, t + 4) ?: return null
         val dataOff = be32(table, t + 8) ?: return null
@@ -218,6 +267,9 @@ object CpkToc {
             6, 7 -> bytes(8)?.let { it to at + 8 }
             8 -> bytes(4)?.let {
                 java.lang.Float.intBitsToFloat(it.toInt()).toDouble() to at + 4
+            }
+            9 -> bytes(8)?.let {
+                java.lang.Double.longBitsToDouble(it) to at + 8
             }
             0xA -> {
                 val offset = bytes(4) ?: return null

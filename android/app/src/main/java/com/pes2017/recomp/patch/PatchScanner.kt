@@ -75,6 +75,8 @@ class PatchScanner(private val scratchDir: File) {
                                 isSafePatchFileName(entryName.trim())
                             ) {
                                 titlePackages++
+                                val (looseVerdict, looseDiagnostic) =
+                                    looseVerdict(head, stream, entry.file)
                                 val candidate = CpkCandidate(
                                     innerName = entryName.trim(),
                                     sourcePath = entry.path,
@@ -85,7 +87,8 @@ class PatchScanner(private val scratchDir: File) {
                                     consecutive = true,
                                     variant = if (head.size > 4) head[4].toInt() and 0xFF else 0,
                                     loose = true,
-                                    verdict = looseVerdict(head, stream),
+                                    verdict = looseVerdict,
+                                    diagnostic = looseDiagnostic,
                                 )
                                 addCpk(cpks, candidate, warnings)
                                 continue
@@ -412,7 +415,7 @@ class PatchScanner(private val scratchDir: File) {
                 verdict != null && verdict.unknownPrefixes.isNotEmpty() ->
                     "inner files: " + verdict.unknownPrefixes
                         .joinToString(", ") { "${it.first} ${it.second}%" }
-                cpk.diagnostic != null -> cpk.diagnostic
+                cpk.diagnostic != null -> cpk.diagnostic.logText()
                 else -> "contents not sampled"
             }
             warnings.add("${cpk.innerName}: category unknown ($detail)")
@@ -753,7 +756,7 @@ class PatchScanner(private val scratchDir: File) {
         entry: PatchSourceEntry,
         inner: StfsEntry,
         extendPrefix: (Long) -> StfsPrefix,
-    ): Triple<PatchContentVerdict?, Int, String?> {
+    ): Triple<PatchContentVerdict?, Int, PatchContentDiagnostic?> {
         try {
             var current = prefix
             // The component's own place in the CON: a table bound that
@@ -785,28 +788,61 @@ class PatchScanner(private val scratchDir: File) {
                         null,
                     )
                 }
-                fun fail(reason: String): Triple<PatchContentVerdict?, Int, String?> =
+                fun fail(
+                    reason: PatchContentDiagnostic,
+                ): Triple<PatchContentVerdict?, Int, PatchContentDiagnostic?> =
                     Triple(null, variantOf(sample), reason)
                 if (sample.size.toLong() >= inner.size) {
-                    return fail("table of contents unreadable")
+                    return fail(
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.TOC_UNREADABLE,
+                        ),
+                    )
                 }
-                val end = CpkToc.tocEnd(sample)
+                // Offset and size are different facts: builders that
+                // write the contents list last put its offset near the
+                // end of a multi-gigabyte pack while the list itself
+                // is small. That list cannot be reached by reading the
+                // head of a sequential archive entry, but the installed
+                // screen seeks straight to it, so say exactly that.
+                val location = CpkToc.tocLocation(sample)
+                val end = location?.let { it.first + it.second }
+                if (location != null && location.first > MAX_TOC_SAMPLE) {
+                    return fail(
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.TOC_AT_END,
+                            arg = location.second / 1024,
+                        ),
+                    )
+                }
                 if (end != null && end <= sample.size) {
-                    return fail("table of contents unreadable")
+                    return fail(
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.TOC_UNREADABLE,
+                        ),
+                    )
                 }
                 if (end != null && end > MAX_TOC_SAMPLE) {
                     return fail(
-                        "table of contents is ${end / 1024} KB, past the " +
-                            "${MAX_TOC_SAMPLE / 1024 / 1024} MB sample bound",
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.TOC_TOO_BIG,
+                            arg = (location?.second ?: end) / 1024,
+                        ),
                     )
                 }
                 if (end == null && sample.size >= CPK_HEADER_SAMPLE) {
-                    return fail("no readable CPK header in the sampled bytes")
+                    return fail(
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.NO_HEADER,
+                        ),
+                    )
                 }
                 if (componentOffset >= MAX_CON_SAMPLE) {
                     return fail(
-                        "component starts ${componentOffset / 1024 / 1024} MB " +
-                            "into its package, past the sample bound",
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.COMPONENT_FAR,
+                            arg = componentOffset / 1024 / 1024,
+                        ),
                     )
                 }
                 // CON bytes that would cover the table (or, before the
@@ -832,16 +868,26 @@ class PatchScanner(private val scratchDir: File) {
                 }
                 if (wanted > conBound) {
                     return fail(
-                        "table of contents runs past the sample bound " +
-                            "(component at ${componentOffset / 1024} KB in its package)",
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.COMPONENT_FAR,
+                            arg = componentOffset / 1024 / 1024,
+                        ),
                     )
                 }
                 if (wanted <= current.prefixSize) {
-                    return fail("table of contents unreadable")
+                    return fail(
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.TOC_UNREADABLE,
+                        ),
+                    )
                 }
                 val grown = extendPrefix(wanted)
                 if (grown.prefixSize <= current.prefixSize) {
-                    return fail("package ended before the table of contents")
+                    return fail(
+                        PatchContentDiagnostic(
+                            PatchContentDiagnostic.Kind.PACKAGE_ENDED,
+                        ),
+                    )
                 }
                 current = grown
                 sample = current.readInnerPartial(
@@ -853,7 +899,14 @@ class PatchScanner(private val scratchDir: File) {
                 )
             }
         } catch (e: StfsException) {
-            return Triple(null, -1, "package table unreadable: ${e.message}")
+            return Triple(
+                null,
+                -1,
+                PatchContentDiagnostic(
+                    PatchContentDiagnostic.Kind.PACKAGE_TABLE,
+                    detail = e.message,
+                ),
+            )
         }
     }
 
@@ -1155,13 +1208,36 @@ class PatchScanner(private val scratchDir: File) {
      * never turns into extracting it. The stream is sequential and the
      * rest of the entry is skipped either way.
      */
-    private fun looseVerdict(head: ByteArray, stream: InputStream): PatchContentVerdict? {
+    private fun looseVerdict(
+        head: ByteArray,
+        stream: InputStream,
+        file: java.io.File?,
+    ): Pair<PatchContentVerdict?, PatchContentDiagnostic?> {
+        // A loose file on disk can be seeked, so a contents list
+        // written at the end of the pack is read directly.
+        if (file != null) {
+            CpkToc.sample(file)?.let {
+                return PatchContents.classifyPaths(it) to null
+            }
+        }
         var sample = head
-        val end = CpkToc.tocEnd(head)
+        val location = CpkToc.tocLocation(head)
+        val end = location?.let { it.first + it.second }
+        if (location != null && location.first > MAX_TOC_SAMPLE) {
+            return null to PatchContentDiagnostic(
+                PatchContentDiagnostic.Kind.TOC_AT_END,
+                arg = location.second / 1024,
+            )
+        }
         if (end != null && end > head.size && end <= MAX_TOC_SAMPLE) {
             sample = head + readUpTo(stream, (end - head.size).toInt())
         }
-        return CpkToc.sample(sample)?.let { PatchContents.classifyPaths(it) }
+        val verdict = CpkToc.sample(sample)?.let { PatchContents.classifyPaths(it) }
+        return verdict to if (verdict == null) {
+            PatchContentDiagnostic(PatchContentDiagnostic.Kind.TOC_UNREADABLE)
+        } else {
+            null
+        }
     }
 
     private fun readUpTo(input: InputStream, limit: Int): ByteArray {
@@ -1253,7 +1329,7 @@ class PatchScanner(private val scratchDir: File) {
         val listed: Boolean = false,
         val priority: Int? = null,
         val verdict: PatchContentVerdict? = null,
-        val diagnostic: String? = null,
+        val diagnostic: PatchContentDiagnostic? = null,
     ) {
         fun toPlanned(listed: Boolean, priority: Int?): PlannedCpk = PlannedCpk(
             innerName = innerName,

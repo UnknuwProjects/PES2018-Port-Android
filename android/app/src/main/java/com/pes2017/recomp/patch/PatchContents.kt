@@ -109,8 +109,47 @@ data class PatchContentItem(
     /** Inner-file composition, when the CPK's table could be sampled. */
     val verdict: PatchContentVerdict? = null,
     /** Why the table could not be sampled, when it could not. */
-    val diagnostic: String? = null,
+    val diagnostic: PatchContentDiagnostic? = null,
 )
+
+/**
+ * Why a component's contents could not be named from its table.
+ * Structured so the menu shows it in the player's language; [logText]
+ * is the English line the warnings and event log carry.
+ */
+data class PatchContentDiagnostic(
+    val kind: Kind,
+    val arg: Long = 0,
+    val detail: String? = null,
+) {
+    enum class Kind {
+        /** TOC written after the content, near the end of the file. */
+        TOC_AT_END,
+        /** TOC itself larger than the sample bound. */
+        TOC_TOO_BIG,
+        TOC_UNREADABLE,
+        NO_HEADER,
+        PACKAGE_ENDED,
+        COMPONENT_FAR,
+        PACKAGE_TABLE,
+        NOT_SAMPLED,
+    }
+
+    fun logText(): String = when (kind) {
+        Kind.TOC_AT_END ->
+            "contents list (${arg} KB) sits at the end of the file; " +
+                "its category is read once installed"
+        Kind.TOC_TOO_BIG ->
+            "contents list is ${arg} KB, past the sample bound"
+        Kind.TOC_UNREADABLE -> "contents list unreadable"
+        Kind.NO_HEADER -> "no readable CPK header in the sampled bytes"
+        Kind.PACKAGE_ENDED -> "package ended before the contents list"
+        Kind.COMPONENT_FAR ->
+            "component starts ${arg} MB into its package, past the sample bound"
+        Kind.PACKAGE_TABLE -> "package table unreadable: $detail"
+        Kind.NOT_SAMPLED -> "contents not sampled"
+    }
+}
 
 object PatchContents {
 
@@ -247,6 +286,9 @@ object PatchContents {
                 PatchContentCategory.MUSIC
             "/menu/" in p || p.startsWith("menu/") ->
                 PatchContentCategory.MENU
+            // Bare emblem sizes at the pack root (`64.png`, `32.png`):
+            // team-logo packs ship exactly those two sizes per club.
+            name.matches(EMBLEM_PNG) -> PatchContentCategory.LOGO
             "/uniform/badge" in p || "/badge/" in p || "/emblem" in p ||
                 "/symbol/flag" in p || "/symbol/emblem" in p ->
                 PatchContentCategory.LOGO
@@ -362,6 +404,8 @@ object PatchContents {
             else -> PatchContentCategory.OTHER
         }
     }
+
+    private val EMBLEM_PNG = Regex("""(16|32|48|64|96|128|256)\.png""")
 
     /** Lowercase, accents stripped, separators collapsed to one space. */
     private fun fold(raw: String): String {

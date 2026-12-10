@@ -639,6 +639,14 @@ Si eliges borrar, la ISO se elimina solo después de comprobar el juego extraíd
     <string name="patch_category_language">IDIOMA Y TEXTO</string>
     <string name="patch_category_mixed">CONTENIDO MIXTO</string>
     <string name="patch_category_other">NO RECONOCIDO</string>
+    <string name="patch_contents_toc_at_end">La lista de contenidos (%1$d KB) está al final del archivo; su categoría se lee una vez instalado</string>
+    <string name="patch_contents_toc_too_big">La lista de contenidos es de %1$d KB, demasiado grande para leerla antes de instalar</string>
+    <string name="patch_contents_toc_unreadable">No se pudo leer la lista de contenidos</string>
+    <string name="patch_contents_no_header">No hay un encabezado CPK legible en los bytes muestreados</string>
+    <string name="patch_contents_package_ended">El paquete terminó antes de la lista de contenidos</string>
+    <string name="patch_contents_component_far">El componente empieza a %1$d MB dentro de su paquete, fuera del límite de muestreo</string>
+    <string name="patch_contents_package_table">No se pudo leer la tabla del paquete</string>
+    <string name="patch_contents_not_sampled">Contenidos no muestreados</string>
     <string name="patch_import_copy_move_title">¿Copiar o mover el archivo del parche?</string>
     <string name="patch_import_copy_move_body">Copiar mantiene %1$s donde está. Mover lo elimina (%2$s) después de que la instalación esté verificada y terminada, liberando ese espacio; si la instalación falla o se detiene, el archivo se conserva. Mover no reduce el espacio máximo de arriba, porque ambas copias existen hasta que termina la instalación.</string>
     <string name="patch_import_move_partial">Algunos componentes están desactivados y solo viven dentro del archivo del parche, así que se conserva. Copiar instala los componentes marcados y deja el archivo donde está.</string>
