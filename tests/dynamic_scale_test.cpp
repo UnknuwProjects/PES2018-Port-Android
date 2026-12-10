@@ -395,7 +395,8 @@ namespace
         Check(Controller::FloorForTarget(12, true, 30, true) == 9, "target: quality floor stands at 30");
         Check(Controller::FloorForTarget(12, true, 45, true) == 9, "target: quality floor stands at 45");
         Check(Controller::FloorForTarget(12, true, 60, true) == 9, "target: quality floor stands at 60");
-        Check(Controller::FloorForTarget(12, false, 30, true) == 6, "target: ordinary floor is 6/16");
+        Check(Controller::FloorForTarget(12, false, 30, true) == 9, "target: raised floor stands without quality-first");
+        Check(Controller::FloorForTarget(16, false, 60, true) == 13, "target: a full ceiling never falls to 6/16");
         Check(Controller::FloorForTarget(12, true, 45, false) == 9,
               "target: lock off keeps the quality floor at 45");
 

@@ -729,6 +729,32 @@
                         android:layout_height="wrap_content"
                         android:text="@string/load_scale_hint" />
 
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/gpu_dynres"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_gpu_dynres" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_gpu_dynres_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/dynres_quality"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality_hint" />
+
                 </LinearLayout>
 
                 <TextView

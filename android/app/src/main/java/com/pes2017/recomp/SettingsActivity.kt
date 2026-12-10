@@ -177,6 +177,8 @@ class SettingsActivity : LocalizedActivity() {
             presetTouched()
         }
         switch(R.id.load_scale, prefs.loadScale) { prefs.loadScale = it; presetTouched() }
+        switch(R.id.gpu_dynres, prefs.testingGpuDynRes) { prefs.testingGpuDynRes = it; presetTouched() }
+        switch(R.id.dynres_quality, prefs.testingDynResQuality) { prefs.testingDynResQuality = it; presetTouched() }
         switch(R.id.low_memory, prefs.lowMemory) { prefs.lowMemory = it; presetTouched() }
         // 0 means "let the runtime decide"; then 128 MB steps to 2 GB.
         bar(R.id.texture_budget, R.id.texture_label, 15,

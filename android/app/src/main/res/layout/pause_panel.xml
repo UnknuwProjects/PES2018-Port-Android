@@ -736,6 +736,32 @@
                         android:text="@string/load_scale" />
 
                     <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_gpu_dynres"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_gpu_dynres" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_gpu_dynres_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_testing_dynres_quality"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality" />
+
+                    <TextView
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_prewarm"
                         style="@style/PanelSwitch"
                         android:layout_width="match_parent"
@@ -1384,32 +1410,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/testing_crowd_reduced_hint" />
-
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/panel_testing_gpu_dynres"
-                        style="@style/PanelSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/testing_gpu_dynres" />
-
-                    <TextView
-                        style="@style/PanelHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/testing_gpu_dynres_hint" />
-
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/panel_testing_dynres_quality"
-                        style="@style/PanelSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/testing_dynres_quality" />
-
-                    <TextView
-                        style="@style/PanelHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/testing_dynres_quality_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_testing_cpu_affinity"

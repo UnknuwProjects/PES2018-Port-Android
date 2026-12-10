@@ -130,17 +130,19 @@ namespace vk::dynscale
             return 1000.0 / double(std::clamp(fps, 15, 240)) * 0.78;
         }
 
-        // The floor under a chosen target rate. Quality-first's raised
-        // floor stands at every target, Lock FPS included: giving the
-        // full range back above 30 dropped a 69% picture to 6/16
-        // (480x270) on device while the frame stayed CPU-bound at
-        // 20-26 fps -- blur with no lock to show for it. Lock still
-        // answers sooner inside the quality range; past the floor the
-        // rate slips instead of the picture collapsing.
+        // The floor under a chosen target rate. The raised floor stands
+        // at every target, Lock FPS and quality-first or not: giving the
+        // full range back dropped a 69% picture to 6/16 (480x270) on
+        // device while the frame stayed CPU-bound at 20-26 fps, and a
+        // 100% picture to 6/16 under the High preset, whose quality-first
+        // is off -- blur with no lock to show for it either time. Lock
+        // still answers sooner inside the range; past the floor the rate
+        // slips instead of the picture collapsing. Quality-first now only
+        // decides how patiently the scale moves inside the range.
         static constexpr int FloorForTarget(int ceiling, bool qualityFirst, int fps, bool lock)
         {
-            (void)fps; (void)lock;
-            return qualityFirst ? QualityFloor(ceiling) : 6;
+            (void)qualityFirst; (void)fps; (void)lock;
+            return QualityFloor(ceiling);
         }
 
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,
