@@ -807,7 +807,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
         pushColorGrade()
-        pushCameraMod()
         pushVolume()
         // For trying other caps without a rebuild: a number in files/fps_limit
         // (adb shell "echo 40 > /sdcard/Android/data/com.unknuw.pes2018.unofficial/files/fps_limit") wins over the switch.
@@ -1069,8 +1068,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
 
     override fun panelColorGradeChanged() = pushColorGrade()
 
-    override fun panelCameraModChanged() = pushCameraMod()
-
     override fun panelVolumeChanged() = pushVolume()
 
     /** The stored volume into the runtime's live switches. */
@@ -1079,16 +1076,26 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_VOLUME_MASTER", prefs.volumeMaster.toString())
         NativeBridge.nativeSetOption("PES17_VOLUME_MUSIC", prefs.volumeMusic.toString())
         NativeBridge.nativeSetOption("PES17_VOLUME_EFFECTS", prefs.volumeEffects.toString())
+        pushOwnMusicDuck()
     }
 
-    /** The stored camera mod into the runtime's live switches. */
-    private fun pushCameraMod() {
+    // A track started in the launcher plays in that process; its duck
+    // stamp is how this process knows to keep the title soundtrack out.
+    private var ownMusicDuckPushed: Boolean? = null
+
+    private fun pushOwnMusicDuck() {
         if (!NativeBridge.isLoaded()) return
-        NativeBridge.nativeSetOption("PES17_CAMERA_HEIGHT", prefs.cameraHeight.toString())
-        NativeBridge.nativeSetOption("PES17_CAMERA_ZOOM", prefs.cameraZoom.toString())
-        NativeBridge.nativeSetOption("PES17_CAMERA_FOV", prefs.cameraFov.toString())
-        NativeBridge.nativeSetOption("PES17_CAMERA_ANGLE", prefs.cameraAngle.toString())
-        NativeBridge.nativeSetOption("PES17_CAMERA_FREE", if (prefs.cameraFree) "1" else "0")
+        val active = OwnMusicPlayer.duckActive(this)
+        if (active == ownMusicDuckPushed) return
+        ownMusicDuckPushed = active
+        NativeBridge.nativeSetOption("PES17_OWN_MUSIC", if (active) "1" else "0")
+    }
+
+    private val ownMusicTick = object : Runnable {
+        override fun run() {
+            pushOwnMusicDuck()
+            handler.postDelayed(this, 5_000)
+        }
     }
 
     /** The stored grade into the presenter, in color_grade.h's units. */
@@ -1343,6 +1350,8 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         overlay.playStation = prefs.playStationButtons
         hudContainer.visibility = if (prefs.showStats) View.VISIBLE else View.GONE
         applyDeveloperTools()
+        handler.removeCallbacks(ownMusicTick)
+        handler.post(ownMusicTick)
         handler.post(statsTick)
     }
 
@@ -1356,6 +1365,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         setGameState(playing = false)
         overlay.releaseEverything()
         handler.removeCallbacks(statsTick)
+        handler.removeCallbacks(ownMusicTick)
         overlay.layout.save(this)
     }
 

@@ -478,13 +478,6 @@
     <string name="frame_gen">Geração de quadros (30 para 60)</string>
     <string name="frame_gen_hint">O jogo desenha 30 quadros por segundo e um quadro gerado entre cada dois preenche as lacunas, então a tela de 60 Hz fica suave com cerca de metade do trabalho e do calor. Movimento rápido pode parecer macio. Define o limite de 30 fps enquanto estiver ligado.</string>
     <string name="fsr_sharp">Suavidade da nitidez FSR: %1$.1f (0 = mais forte)</string>
-    <string name="camera_section">Mod de câmera</string>
-    <string name="camera_height">Altura da câmera: %1$s</string>
-    <string name="camera_zoom">Zoom da câmera: %1$s</string>
-    <string name="camera_fov">FOV (campo de visão): %1$s</string>
-    <string name="camera_angle">Ângulo da câmera: %1$s</string>
-    <string name="camera_free">Câmera livre</string>
-    <string name="camera_hint">Câmera livre: o analógico esquerdo move, o direito olha, os gatilhos sobem e descem. Seu jogador fica parado enquanto ela voa; desligue e a câmera do jogo volta na hora.</string>
     <string name="volume_section">Volume</string>
     <string name="volume_master">Volume principal: %1$d%%</string>
     <string name="volume_music">Volume da música: %1$d%%</string>

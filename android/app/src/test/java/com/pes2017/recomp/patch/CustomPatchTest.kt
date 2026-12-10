@@ -171,32 +171,6 @@ class CustomPatchTest {
         assertTrue(!File(patchDir, CustomPatch.NAME).exists())
     }
 
-    @Test
-    fun thumbnailsLiftStoredImagesAndSkipCompressed() {
-        val dir = Files.createTempDirectory("cpk-thumbs").toFile()
-        val target = File(dir, "custom.cpk")
-        val png = ByteArray(64) { index ->
-            when (index) {
-                0 -> 0x89.toByte()
-                1 -> 'P'.code.toByte()
-                else -> index.toByte()
-            }
-        }
-        CpkWriter.write(
-            listOf(
-                entry("common/render/symbol/emblem/64.png", png),
-                entry("common/render/model/ball/ball000/ball000_c.dds", dds(1024)),
-                entry("common/render/model/ball/ball000/ball000_n.dds", dds(1024)),
-            ),
-            target,
-        )
-        val thumbs = CpkThumbnails.fromFile(target)
-        assertEquals(2, thumbs.size)
-        assertTrue(thumbs[0].path.endsWith("64.png"))
-        assertTrue(thumbs[0].bytes.contentEquals(png))
-        assertTrue(thumbs.none { it.path.contains("_n.dds") })
-        assertEquals(thumbs.map { it.path }, CpkThumbnails.fromBytes(target.readBytes()).map { it.path })
-    }
 
     @Test
     fun ddsDecoderReadsDxt1AndUncompressed() {

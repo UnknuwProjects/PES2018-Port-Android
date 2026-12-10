@@ -1,10 +1,6 @@
 package com.pes2017.recomp.patch
 
-import java.io.File
-import java.io.RandomAccessFile
-import java.util.Locale
-
-/** One preview image lifted from inside a CPK, before install/enable. */
+/** One preview image from the player's own chosen files. */
 data class CpkThumbnail(
     val path: String,
     val bytes: ByteArray,
@@ -15,154 +11,14 @@ data class CpkThumbnail(
 }
 
 /**
- * Preview thumbnails from a CPK's own contents.
- *
- * Candidates are the images a player recognises: the game's thumbnail
- * trees first, then emblems, ball/kit/face/menu textures. Only stored
- * (uncompressed) entries are lifted — a CRI-compressed entry is skipped
- * rather than guessed at — and each image is capped, so previewing a
- * multi-gigabyte pack reads a few hundred kilobytes by seeking.
+ * Preview limits for the custom patch builder. Patch components are
+ * not previewed from inside their CPKs: the image lifted was the
+ * pack's own logo repeated on every component, which told the player
+ * nothing and cost scan time.
  */
 object CpkThumbnails {
-
     const val MAX_THUMBNAILS = 4
     const val MAX_IMAGE_BYTES = 512 * 1024
-
-    /** Kept candidates: enough spares when a payload is not in hand. */
-    const val MAX_CANDIDATES = 16
-
-    private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "dds")
-    private val EMBLEM_NAMES = setOf("64.png", "128.png", "256.png")
-
-    /**
-     * Candidate inner files, best preview first, capped at
-     * [MAX_CANDIDATES]. One pass keeping only the best few: a pack's
-     * contents list can name tens of thousands of images, and sorting
-     * them all — ranking each one again per comparison — cost more
-     * scan time than reading the pack did (beta-929c8b5: the naming
-     * budget expired with 20 of 36 components still unknown).
-     */
-    fun candidates(files: List<CpkInnerFile>): List<CpkInnerFile> {
-        val best = ArrayList<Pair<Int, CpkInnerFile>>(MAX_CANDIDATES + 1)
-        for (file in files) {
-            if (file.offset < 0 ||
-                file.storedSize !in 1..MAX_IMAGE_BYTES ||
-                file.storedSize != file.extractSize
-            ) {
-                continue
-            }
-            val ext = file.path.substringAfterLast('.', "")
-                .lowercase(Locale.US)
-            if (ext !in IMAGE_EXTENSIONS || isNormalMap(file.path)) {
-                continue
-            }
-            val ranked = rank(file.path) to file
-            var at = best.size
-            while (at > 0 && isBetter(ranked, best[at - 1])) at--
-            if (at < MAX_CANDIDATES) {
-                best.add(at, ranked)
-                if (best.size > MAX_CANDIDATES) {
-                    best.removeAt(best.lastIndex)
-                }
-            }
-        }
-        return best.map { it.second }
-    }
-
-    private fun isBetter(
-        a: Pair<Int, CpkInnerFile>,
-        b: Pair<Int, CpkInnerFile>,
-    ): Boolean =
-        a.first < b.first ||
-            (a.first == b.first &&
-                a.second.path.lowercase(Locale.US) <
-                b.second.path.lowercase(Locale.US))
-
-    private fun isNormalMap(path: String): Boolean {
-        val name = path.substringAfterLast('/').lowercase(Locale.US)
-        return "_n.dds" in name || "_nrm" in name || "_normal" in name ||
-            "_sr.dds" in name || "_spec" in name || "_rough" in name
-    }
-
-    private fun rank(path: String): Int {
-        val p = path.lowercase(Locale.US)
-        return when {
-            "/thumbnail/" in p -> 0
-            p.substringAfterLast('/') in EMBLEM_NAMES -> 1
-            "/emblem" in p || "/badge/" in p || "/render/symbol/" in p -> 2
-            "/model/ball/" in p && "_c.dds" in p -> 3
-            "/uniform/" in p -> 4
-            "/face/" in p -> 5
-            "/menu/" in p -> 6
-            "/bg/" in p -> 7
-            else -> 8
-        }
-    }
-
-    /** Thumbnails from an installed/loose CPK file, by seeking. */
-    fun fromFile(file: File, limit: Int = MAX_THUMBNAILS): List<CpkThumbnail> {
-        if (!file.isFile) return emptyList()
-        val inner = CpkToc.sample(file) ?: return emptyList()
-        val head = ByteArray(0x8000)
-        val headSize = file.inputStream().use { it.read(head) }
-        if (headSize <= 0) return emptyList()
-        val info = CpkToc.headerInfo(head.copyOf(headSize)) ?: return emptyList()
-        val base = minOf(info.tocOffset, info.contentOffset)
-        val out = ArrayList<CpkThumbnail>()
-        RandomAccessFile(file, "r").use { raf ->
-            for (candidate in candidates(inner)) {
-                if (out.size >= limit) break
-                val at = base + candidate.offset
-                if (at < 0 || at + candidate.storedSize > raf.length()) continue
-                val bytes = ByteArray(candidate.storedSize.toInt())
-                raf.seek(at)
-                raf.readFully(bytes)
-                if (looksLikeImage(candidate.path, bytes)) {
-                    out.add(CpkThumbnail(candidate.path, bytes))
-                }
-            }
-        }
-        return out
-    }
-
-    /**
-     * Thumbnails from CPK bytes already in hand (a scan sample). Only
-     * candidates whose payload sits inside [bytes] come back.
-     */
-    fun fromBytes(
-        bytes: ByteArray,
-        limit: Int = MAX_THUMBNAILS,
-        knownInner: List<CpkInnerFile>? = null,
-    ): List<CpkThumbnail> {
-        // The scanner already parsed this sample's contents list to
-        // name the component; parsing it again per component was
-        // pure scan time.
-        val inner = knownInner ?: CpkToc.sample(bytes) ?: return emptyList()
-        val info = CpkToc.headerInfo(bytes) ?: return emptyList()
-        val base = minOf(info.tocOffset, info.contentOffset)
-        val out = ArrayList<CpkThumbnail>()
-        for (candidate in candidates(inner)) {
-            if (out.size >= limit) break
-            val at = base + candidate.offset
-            val end = at + candidate.storedSize
-            if (at < 0 || end > bytes.size) continue
-            val payload = bytes.copyOfRange(at.toInt(), end.toInt())
-            if (looksLikeImage(candidate.path, payload)) {
-                out.add(CpkThumbnail(candidate.path, payload))
-            }
-        }
-        return out
-    }
-
-    private fun looksLikeImage(path: String, bytes: ByteArray): Boolean {
-        if (bytes.size < 8) return false
-        return when (path.substringAfterLast('.', "").lowercase(Locale.US)) {
-            "png" -> bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()
-            "jpg", "jpeg" -> bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
-            "dds" -> String(bytes, 0, 4, Charsets.ISO_8859_1) == "DDS "
-            else -> false
-        }
-    }
 }
 
 /** Decoded DDS pixels, ARGB, row-major. */

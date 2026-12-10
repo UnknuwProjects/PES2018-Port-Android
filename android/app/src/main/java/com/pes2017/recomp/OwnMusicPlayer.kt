@@ -14,8 +14,9 @@ import kotlin.math.ln
  *
  * Tracks are read from the shared `music` folder beside the game and the
  * public Music folder. While a track plays and ducking is on, the runtime
- * reports an active Xbox system-music player through XMP, so PES leaves its
- * menu/stadium soundtrack out while effects and commentary keep playing.
+ * reports an active Xbox system-music player through XMP and zeroes the
+ * title's music voice category, so PES leaves its menu/stadium
+ * soundtrack out while effects and commentary keep playing.
  */
 object OwnMusicPlayer {
     data class State(
@@ -35,6 +36,7 @@ object OwnMusicPlayer {
     private var playing = false
     private var error: String? = null
     private var folder: File? = null
+    private var duckHeartbeat: Thread? = null
     private val listeners = mutableSetOf<() -> Unit>()
 
     private fun prefs(context: Context) =
@@ -226,13 +228,60 @@ object OwnMusicPlayer {
         }.onFailure { error = it.message }
     }
 
+    /**
+     * Ducking crosses processes: a track started in the launcher keeps
+     * playing while the game runs in its own process, where this
+     * object's state is a fresh copy that knows nothing about it. The
+     * playing process therefore leaves an expiry stamp in the app's
+     * files and refreshes it while the track plays; the game reads it
+     * at boot and while running. A killed player stops refreshing, so
+     * a stale stamp unducks on its own instead of silencing the title
+     * soundtrack for good.
+     */
+    private fun duckFile(context: Context) =
+        File(context.applicationContext.filesDir, "own_music_duck")
+
+    fun duckActive(context: Context): Boolean = runCatching {
+        duckFile(context).readText().trim().toLong() > System.currentTimeMillis()
+    }.getOrDefault(false)
+
+    private fun stampDuck(context: Context) {
+        runCatching {
+            duckFile(context).writeText(
+                (System.currentTimeMillis() + DUCK_STAMP_MS).toString(),
+            )
+        }
+    }
+
     private fun pushDuck(context: Context) {
-        if (!NativeBridge.isLoaded()) return
         val active = playing && state(context).duckGameMusic
+        if (active) {
+            stampDuck(context)
+            if (duckHeartbeat?.isAlive != true) {
+                val app = context.applicationContext
+                duckHeartbeat = Thread {
+                    while (playing && state(app).duckGameMusic) {
+                        try {
+                            Thread.sleep(DUCK_STAMP_MS / 3)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        if (playing && state(app).duckGameMusic) stampDuck(app)
+                    }
+                }.apply { isDaemon = true; start() }
+            }
+        } else {
+            duckHeartbeat?.interrupt()
+            duckHeartbeat = null
+            runCatching { duckFile(context).delete() }
+        }
+        if (!NativeBridge.isLoaded()) return
         runCatching {
             NativeBridge.nativeSetOption("PES17_OWN_MUSIC", if (active) "1" else "0")
         }
     }
+
+    private const val DUCK_STAMP_MS = 90_000L
 
     private fun stopPlayer() {
         runCatching { equalizer?.release() }

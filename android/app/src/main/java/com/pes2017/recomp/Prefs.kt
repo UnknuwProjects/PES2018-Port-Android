@@ -356,28 +356,6 @@ class Prefs(context: Context) {
         set(value) = store.edit().putInt(KEY_GRADE_SHARPNESS, value.coerceIn(0, 100)).apply()
 
     /**
-     * The camera mod (camera_mod.h): four sliders on the panel's
-     * Graphics page, live -- the next camera the title computes
-     * carries them, no restart. Zero everywhere is the game's own
-     * camera exactly; no preset decides or resets them.
-     */
-    var cameraHeight: Int
-        get() = store.getInt(KEY_CAMERA_HEIGHT, 0).coerceIn(-100, 100)
-        set(value) = store.edit().putInt(KEY_CAMERA_HEIGHT, value.coerceIn(-100, 100)).apply()
-
-    var cameraZoom: Int
-        get() = store.getInt(KEY_CAMERA_ZOOM, 0).coerceIn(-100, 100)
-        set(value) = store.edit().putInt(KEY_CAMERA_ZOOM, value.coerceIn(-100, 100)).apply()
-
-    var cameraFov: Int
-        get() = store.getInt(KEY_CAMERA_FOV, 0).coerceIn(-100, 100)
-        set(value) = store.edit().putInt(KEY_CAMERA_FOV, value.coerceIn(-100, 100)).apply()
-
-    var cameraAngle: Int
-        get() = store.getInt(KEY_CAMERA_ANGLE, 0).coerceIn(-100, 100)
-        set(value) = store.edit().putInt(KEY_CAMERA_ANGLE, value.coerceIn(-100, 100)).apply()
-
-    /**
      * Panel volume, live: master scales the final mix, music and
      * effects go through the guest mixer's voice categories.
      * 100 is the game's own level.
@@ -400,22 +378,6 @@ class Prefs(context: Context) {
             .putInt(KEY_VOLUME_MASTER, 100)
             .putInt(KEY_VOLUME_MUSIC, 100)
             .putInt(KEY_VOLUME_EFFECTS, 100)
-            .apply()
-    }
-
-    /** Free camera: fly the match camera with the sticks, live. */
-    var cameraFree: Boolean
-        get() = store.getBoolean(KEY_CAMERA_FREE, false)
-        set(value) = store.edit().putBoolean(KEY_CAMERA_FREE, value).apply()
-
-    /** The camera mod's BAWAAN button: the game's own camera again. */
-    fun resetCameraMod() {
-        store.edit()
-            .putInt(KEY_CAMERA_HEIGHT, 0)
-            .putInt(KEY_CAMERA_ZOOM, 0)
-            .putInt(KEY_CAMERA_FOV, 0)
-            .putInt(KEY_CAMERA_ANGLE, 0)
-            .putBoolean(KEY_CAMERA_FREE, false)
             .apply()
     }
 
@@ -781,11 +743,6 @@ class Prefs(context: Context) {
         private const val KEY_GRADE_TINT = "gradeTint"
         private const val KEY_GRADE_GAMMA = "gradeGamma"
         private const val KEY_GRADE_SHARPNESS = "gradeSharpness"
-        private const val KEY_CAMERA_HEIGHT = "cameraHeight"
-        private const val KEY_CAMERA_ZOOM = "cameraZoom"
-        private const val KEY_CAMERA_FOV = "cameraFov"
-        private const val KEY_CAMERA_ANGLE = "cameraAngle"
-        private const val KEY_CAMERA_FREE = "cameraFree"
         private const val KEY_VOLUME_MASTER = "volumeMaster"
         private const val KEY_VOLUME_MUSIC = "volumeMusic"
         private const val KEY_VOLUME_EFFECTS = "volumeEffects"

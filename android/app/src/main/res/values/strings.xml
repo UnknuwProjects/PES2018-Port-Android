@@ -484,13 +484,6 @@
     <string name="frame_gen">Frame generation (30 to 60)</string>
     <string name="frame_gen_hint">The game draws 30 frames a second and a frame made between each two fills the gaps, so the 60 Hz screen stays smooth for about half the work and heat. Fast movement can look soft. Sets the 30 fps limit while on.</string>
     <string name="fsr_sharp">FSR sharpening softness: %1$.1f (0 = strongest)</string>
-    <string name="camera_section">Camera mod</string>
-    <string name="camera_height">Camera height: %1$s</string>
-    <string name="camera_zoom">Camera zoom: %1$s</string>
-    <string name="camera_fov">FOV (field of view): %1$s</string>
-    <string name="camera_angle">Camera angle: %1$s</string>
-    <string name="camera_free">Free camera</string>
-    <string name="camera_hint">Free camera: left stick moves, right stick looks, triggers rise and sink. Your player stands still while it flies; switch it off and the game camera returns at once.</string>
     <string name="volume_section">Volume</string>
     <string name="volume_master">Master volume: %1$d%%</string>
     <string name="volume_music">Music volume: %1$d%%</string>

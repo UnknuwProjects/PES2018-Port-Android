@@ -303,13 +303,6 @@ add_executable(color-grade-test
 target_include_directories(color-grade-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME color-grade COMMAND color-grade-test)
 
-# ---- the camera mod ---------------------------------------------------------
-# Zero sliders are the title's own camera, each slider moves the eye
-# as labelled, extremes clamp (runtime/camera_mod.h). Header-only.
-add_executable(camera-mod-test
-    "${CMAKE_CURRENT_SOURCE_DIR}/camera_mod_test.cpp")
-target_include_directories(camera-mod-test PRIVATE "${PES17_RUNTIME}")
-add_test(NAME camera-mod COMMAND camera-mod-test)
 
 # ---- panel volume -----------------------------------------------------------
 # Master/music/effects gains and the category change mask

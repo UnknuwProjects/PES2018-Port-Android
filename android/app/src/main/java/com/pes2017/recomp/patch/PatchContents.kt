@@ -110,8 +110,6 @@ data class PatchContentItem(
     val verdict: PatchContentVerdict? = null,
     /** Why the table could not be sampled, when it could not. */
     val diagnostic: PatchContentDiagnostic? = null,
-    /** Preview images from inside the CPK, when the scan lifted any. */
-    val thumbnails: List<CpkThumbnail> = emptyList(),
 )
 
 /**
@@ -203,7 +201,6 @@ object PatchContents {
             priority = cpk.priority,
             verdict = verdict,
             diagnostic = cpk.diagnostic,
-            thumbnails = cpk.thumbnails,
         )
     }
 

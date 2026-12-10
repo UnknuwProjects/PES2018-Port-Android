@@ -147,10 +147,6 @@ namespace android::input
     // look area: Poll consumes the look accumulator, so a reader that
     // only wants buttons (the replay-skip assist) must not call it.
     uint16_t Buttons(uint32_t user);
-    // Poll's merged pad without consuming the look accumulator, for a
-    // reader beside the title (the free camera flies on these sticks
-    // while the guest's own copy is held still).
-    bool Peek(uint32_t user, Pad& out);
     // Whether anything at all can drive that user.
     bool Connected(uint32_t user);
 

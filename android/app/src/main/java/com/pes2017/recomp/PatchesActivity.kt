@@ -617,31 +617,6 @@ class PatchesActivity : LocalizedActivity() {
                 contentSwitches[item.name] = switch
                 contentCategories[item.name] = category
                 contentVerdicts[item.name] = item.verdict
-                // Preview strip above the switch, loaded off-thread:
-                // a few stored images seeked out of the CPK itself.
-                val stripHost = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                }
-                contentsGroup.addView(stripHost)
-                val patchDir = PatchesRepository.installedPatchDir(this)
-                if (patchDir != null) {
-                    val signatureAtLoad = contentsSignature
-                    thread(name = "patch-thumbnails", isDaemon = true) {
-                        val thumbnails = CpkThumbnails.fromFile(
-                            java.io.File(patchDir, item.name),
-                        )
-                        if (thumbnails.isEmpty()) return@thread
-                        runOnUiThread {
-                            if (isFinishing || isDestroyed) return@runOnUiThread
-                            if (contentsSignature != signatureAtLoad) {
-                                return@runOnUiThread
-                            }
-                            PatchThumbnailBitmaps.strip(this, thumbnails)?.let {
-                                stripHost.addView(it)
-                            }
-                        }
-                    }
-                }
                 contentsGroup.addView(switch)
                 switch
             }

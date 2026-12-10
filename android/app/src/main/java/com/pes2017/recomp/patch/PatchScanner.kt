@@ -58,10 +58,8 @@ class PatchScanner(
     private val onProgress: ((PatchScanProgress) -> Unit)? = null,
     private val control: PatchScanControl? = null,
     private val deepBudgetMs: Long = DEEP_BUDGET_MS,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-
-    /** Thumbnails captured by the verdict sample currently running. */
-    private var lastThumbnails: List<CpkThumbnail> = emptyList()
 
     private var entriesDone = 0
     private var bytesRead = 0L
@@ -86,9 +84,12 @@ class PatchScanner(
      * (streamed capture, tail window, verdict spool) shares one
      * time budget for the whole scan. Only time actually spent in
      * those deep reads counts: beta-929c8b5 charged the budget from
-     * the first deep read onward, so thumbnail lifting, head
-     * sampling and a five-second pause all ate it, and the scan
-     * stopped naming at 16 of 36 where beta-836d038 named 34.
+     * the first deep read onward, so head sampling and a pause all
+     * ate it, and the scan stopped naming at 16 of 36 where
+     * beta-836d038 named 34. The budget itself is generous (ten
+     * minutes of deep reading): naming the contents is worth a
+     * longer scan, and the progress bar with its cancel button is
+     * what bounds it for the player.
      * Admission is cost-aware too — the archive streams in its own
      * order and cannot be reordered, so a multi-gigabyte entry that
      * cannot finish inside what is left is skipped to preserve the
@@ -101,21 +102,21 @@ class PatchScanner(
      */
     private fun deepElapsedMs(): Long =
         deepSpentMs + if (deepStartedAtMs > 0L) {
-            System.currentTimeMillis() - deepStartedAtMs
+            nowMs() - deepStartedAtMs
         } else {
             0L
         }
 
     private fun beginDeep() {
         if (deepStartedAtMs == 0L) {
-            deepStartedAtMs = System.currentTimeMillis()
+            deepStartedAtMs = nowMs()
             deepBytesAtStart = bytesRead
         }
     }
 
     private fun endDeep() {
         if (deepStartedAtMs == 0L) return
-        val elapsed = System.currentTimeMillis() - deepStartedAtMs
+        val elapsed = nowMs() - deepStartedAtMs
         deepSpentMs += elapsed
         val bytes = bytesRead - deepBytesAtStart
         if (elapsed > 0L && bytes > 1024L * 1024L) {
@@ -282,9 +283,6 @@ class PatchScanner(
                                     loose = true,
                                     verdict = looseVerdict,
                                     diagnostic = looseDiagnostic,
-                                    thumbnails = entry.file?.let {
-                                        CpkThumbnails.fromFile(it)
-                                    } ?: CpkThumbnails.fromBytes(head),
                                 )
                                 addCpk(cpks, candidate, warnings)
                                 continue
@@ -964,10 +962,8 @@ class PatchScanner(
         }
         // Even a component starting past the prefix can be sampled: the
         // bounded extension reads the entry on to its table.
-        lastThumbnails = emptyList()
         val (verdict, sampledVariant, diagnostic) =
             conVerdict(prefix, entry, inner, extendPrefix, spooledVerdict)
-        val thumbnails = lastThumbnails
         if (variant < 0) variant = sampledVariant
         return Classification.Cpk(
             CpkCandidate(
@@ -981,7 +977,6 @@ class PatchScanner(
                 variant = variant,
                 verdict = verdict,
                 diagnostic = diagnostic,
-                thumbnails = thumbnails,
             ),
         )
     }
@@ -1032,7 +1027,6 @@ class PatchScanner(
                     )
                 }
                 CpkToc.sample(sample)?.let {
-                    lastThumbnails = CpkThumbnails.fromBytes(sample, knownInner = it)
                     return Triple(
                         PatchContents.classifyPaths(it),
                         variantOf(sample),
@@ -1892,7 +1886,7 @@ class PatchScanner(
         const val CHEAP_DEEP_ENTRY = 64L * 1024 * 1024
 
         /** Total deep-read naming budget per scan; see deepAllowed. */
-        const val DEEP_BUDGET_MS = 90_000L
+        const val DEEP_BUDGET_MS = 600_000L
         const val CT_PROFILE = 0x10000L
         const val CT_CACHE = 0x40000L
         const val CT_TITLE_UPDATE = 0xB0000L
@@ -1936,7 +1930,6 @@ class PatchScanner(
         val priority: Int? = null,
         val verdict: PatchContentVerdict? = null,
         val diagnostic: PatchContentDiagnostic? = null,
-        val thumbnails: List<CpkThumbnail> = emptyList(),
     ) {
         fun toPlanned(listed: Boolean, priority: Int?): PlannedCpk = PlannedCpk(
             innerName = innerName,
@@ -1952,7 +1945,6 @@ class PatchScanner(
             loose = loose,
             verdict = verdict,
             diagnostic = diagnostic,
-            thumbnails = thumbnails,
         )
     }
 

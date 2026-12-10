@@ -478,13 +478,6 @@
     <string name="frame_gen">Frame generation (30 ke 60)</string>
     <string name="frame_gen_hint">Game menggambar 30 frame per detik dan satu frame buatan di antara tiap dua frame mengisi celahnya, jadi layar 60 Hz tetap mulus dengan kira-kira separuh kerja dan panas. Gerakan cepat bisa terlihat lembut. Mengatur batas 30 fps selama aktif.</string>
     <string name="fsr_sharp">Level penajaman FSR: %1$.1f (0 = terkuat)</string>
-    <string name="camera_section">Mod kamera</string>
-    <string name="camera_height">Tinggi kamera: %1$s</string>
-    <string name="camera_zoom">Zoom kamera: %1$s</string>
-    <string name="camera_fov">FOV (sudut pandang): %1$s</string>
-    <string name="camera_angle">Sudut kamera: %1$s</string>
-    <string name="camera_free">Kamera bebas</string>
-    <string name="camera_hint">Kamera bebas: stik kiri bergerak, stik kanan melihat, RT naik, LT turun. Pemain tidak bergerak selama free camera aktif; nonaktifkan untuk kembali ke kamera game.</string>
     <string name="volume_section">Volume</string>
     <string name="volume_master">Volume utama: %1$d%%</string>
     <string name="volume_music">Volume musik: %1$d%%</string>

@@ -478,13 +478,6 @@
     <string name="frame_gen">Generación de fotogramas (30 a 60)</string>
     <string name="frame_gen_hint">El juego dibuja 30 fotogramas por segundo y un fotograma generado entre cada dos rellena los huecos, así que la pantalla de 60 Hz se mantiene fluida con cerca de la mitad de trabajo y calor. El movimiento rápido puede verse suave. Fija el límite de 30 fps mientras está activo.</string>
     <string name="fsr_sharp">Suavidad del enfoque FSR: %1$.1f (0 = más fuerte)</string>
-    <string name="camera_section">Mod de cámara</string>
-    <string name="camera_height">Altura de cámara: %1$s</string>
-    <string name="camera_zoom">Zoom de cámara: %1$s</string>
-    <string name="camera_fov">FOV (campo de visión): %1$s</string>
-    <string name="camera_angle">Ángulo de cámara: %1$s</string>
-    <string name="camera_free">Cámara libre</string>
-    <string name="camera_hint">Cámara libre: el stick izquierdo mueve, el derecho mira, los gatillos suben y bajan. Tu jugador se queda quieto mientras vuela; apágala y la cámara del juego vuelve al instante.</string>
     <string name="volume_section">Volumen</string>
     <string name="volume_master">Volumen principal: %1$d%%</string>
     <string name="volume_music">Volumen de música: %1$d%%</string>
