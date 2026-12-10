@@ -99,6 +99,18 @@ int main()
     Reset(0xA5); Put(kPacket + 4, kFirst + 1); Rejected(kGetStatus, kPacket, 0);
     Reset(0xA5); Put(kPacket + 8, 0); Rejected(kGetPlaybackController, kPacket, 0);
     Reset(0xA5); Put(kPacket + 8, kSecond + 2); Rejected(kGetPlaybackController, kPacket, 0);
+    env::SetLive("PES17_OWN_MUSIC", "1");
+    Reset(0xA5);
+    Check(Query(kGetStatus, kPacket, 8) == 0 && Get(kFirst) == 1,
+          "own music playing reports XMP playing, title soundtrack stays out");
+    Reset(0xA5);
+    Check(Query(kGetPlaybackController, kPacket, 12) == 0 &&
+          Get(kFirst) == 0 && Get(kSecond) == 0,
+          "own music does not lock playback control");
+    env::SetLive("PES17_OWN_MUSIC", "0");
+    Reset(0xA5);
+    Check(Query(kGetStatus, kPacket, 8) == 0 && Get(kFirst) == 0,
+          "own music stopped returns to idle");
     Reset(0xA5); g_base = nullptr; Rejected(kGetStatus, kPacket, 0);
     Reset(0xA5); Rejected(0x0007002B, kPacket, 0);
 

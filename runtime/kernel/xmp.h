@@ -1,5 +1,6 @@
 #pragma once
 #include "../guest.h"
+#include "../env.h"
 
 namespace kernel::xmp
 {
@@ -34,10 +35,14 @@ namespace kernel::xmp
             (message == kGetPlaybackController && (!second || (second & 3))))
             return invalid;
 
-        // There is no Xbox system/custom-music player overriding the title:
-        // controller=0, locked=0, status=idle (0). Validate both pointers before
-        // either store so a rejected request cannot partially change its outputs.
-        *GuestPtr<be32>(first) = 0;
+        // The port's own music player is the system player while it plays:
+        // status=playing (1) tells the title to leave its soundtrack out,
+        // while effects and commentary are untouched. Otherwise idle (0).
+        // Controller/locked stay 0. Validate both pointers before either
+        // store so a rejected request cannot partially change its outputs.
+        static env::LiveValue& ownMusic = env::Live("PES17_OWN_MUSIC");
+        *GuestPtr<be32>(first) =
+            message == kGetStatus && env::LiveFlag(ownMusic) ? 1 : 0;
         if (message == kGetPlaybackController) *GuestPtr<be32>(second) = 0;
         return 0;
     }

@@ -1,0 +1,243 @@
+package com.pes2017.recomp
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.audiofx.Equalizer
+import android.os.Environment
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.ln
+
+/**
+ * The player's own music, independent of the title soundtrack.
+ *
+ * Tracks are read from the shared `music` folder beside the game and the
+ * public Music folder. While a track plays and ducking is on, the runtime
+ * reports an active Xbox system-music player through XMP, so PES leaves its
+ * menu/stadium soundtrack out while effects and commentary keep playing.
+ */
+object OwnMusicPlayer {
+    data class State(
+        val tracks: List<File>, val index: Int, val playing: Boolean,
+        val shuffle: Boolean, val repeat: MusicPlaylist.Repeat,
+        val volume: Int, val duckGameMusic: Boolean,
+        val eqPreset: MusicPlaylist.EqPreset, val eqBands: List<Int>,
+        val folder: File, val error: String?,
+    ) {
+        val current: File? get() = tracks.getOrNull(index)
+    }
+
+    private var player: MediaPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var tracks: List<File> = emptyList()
+    private var index = -1
+    private var playing = false
+    private var error: String? = null
+    private var folder: File? = null
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences("own_music", Context.MODE_PRIVATE)
+
+    fun addListener(listener: () -> Unit) { listeners += listener }
+    fun removeListener(listener: () -> Unit) { listeners -= listener }
+    private fun changed() = listeners.toList().forEach { it() }
+
+    fun refresh(context: Context): State {
+        val app = context.applicationContext
+        val own = SharedStorage.dir(app, "music")
+        folder = own
+        val publicMusic = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+        val currentPath = tracks.getOrNull(index)?.absolutePath
+        tracks = MusicPlaylist.scan(listOf(own, publicMusic))
+        index = tracks.indexOfFirst { it.absolutePath == currentPath }
+            .takeIf { it >= 0 } ?: if (tracks.isEmpty()) -1 else 0
+        return state(app)
+    }
+
+    fun state(context: Context): State {
+        val p = prefs(context)
+        val preset = runCatching {
+            MusicPlaylist.EqPreset.valueOf(p.getString("eq_preset", "FLAT")!!)
+        }.getOrDefault(MusicPlaylist.EqPreset.FLAT)
+        val custom = (0 until 5).map { p.getInt("eq_band_$it", 0) }
+        return State(
+            tracks, index, playing,
+            p.getBoolean("shuffle", false),
+            runCatching {
+                MusicPlaylist.Repeat.valueOf(p.getString("repeat", "ALL")!!)
+            }.getOrDefault(MusicPlaylist.Repeat.ALL),
+            p.getInt("volume", 80).coerceIn(0, 100),
+            p.getBoolean("duck", true), preset,
+            MusicPlaylist.eqBands(preset, custom),
+            folder ?: SharedStorage.dir(context, "music"), error,
+        )
+    }
+
+    fun toggle(context: Context) {
+        if (playing) pause(context)
+        else if (player != null && index >= 0) resume(context)
+        else play(context, index.coerceAtLeast(0))
+    }
+
+    fun play(context: Context, at: Int) {
+        if (tracks.isEmpty()) refresh(context)
+        val track = tracks.getOrNull(at) ?: return
+        stopPlayer()
+        index = at
+        error = null
+        try {
+            player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                setDataSource(track.absolutePath)
+                setOnCompletionListener { advance(context, automatic = true) }
+                setOnErrorListener { _, what, extra ->
+                    error = "$what/$extra"
+                    playing = false
+                    pushDuck(context)
+                    changed()
+                    true
+                }
+                prepare()
+                start()
+            }
+            playing = true
+            applyVolume(context)
+            applyEqualizer(context)
+        } catch (failure: Throwable) {
+            error = failure.message ?: failure.javaClass.simpleName
+            playing = false
+            stopPlayer()
+        }
+        pushDuck(context)
+        changed()
+    }
+
+    private fun resume(context: Context) {
+        runCatching { player?.start() }
+            .onSuccess { playing = true }
+            .onFailure { play(context, index.coerceAtLeast(0)); return }
+        pushDuck(context)
+        changed()
+    }
+
+    fun pause(context: Context) {
+        runCatching { player?.pause() }
+        playing = false
+        pushDuck(context)
+        changed()
+    }
+
+    fun next(context: Context) = advance(context, automatic = false)
+
+    fun previous(context: Context) {
+        // Like most players: restart a track that has only just begun past
+        // the opening seconds, otherwise step back.
+        val position = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+        if (playing && position > 3000) {
+            runCatching { player?.seekTo(0) }
+            changed()
+            return
+        }
+        MusicPlaylist.previousIndex(index, tracks.size)?.let { play(context, it) }
+    }
+
+    private fun advance(context: Context, automatic: Boolean) {
+        val state = state(context)
+        val next = MusicPlaylist.nextIndex(
+            index, tracks.size, state.shuffle, state.repeat, automatic,
+        )
+        if (next == null) {
+            playing = false
+            stopPlayer()
+            pushDuck(context)
+            changed()
+        } else play(context, next)
+    }
+
+    fun setShuffle(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("shuffle", on).apply(); changed()
+    }
+
+    fun cycleRepeat(context: Context) {
+        val next = when (state(context).repeat) {
+            MusicPlaylist.Repeat.OFF -> MusicPlaylist.Repeat.ALL
+            MusicPlaylist.Repeat.ALL -> MusicPlaylist.Repeat.ONE
+            MusicPlaylist.Repeat.ONE -> MusicPlaylist.Repeat.OFF
+        }
+        prefs(context).edit().putString("repeat", next.name).apply(); changed()
+    }
+
+    fun setVolume(context: Context, volume: Int) {
+        prefs(context).edit().putInt("volume", volume.coerceIn(0, 100)).apply()
+        applyVolume(context); changed()
+    }
+
+    fun setDuck(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("duck", on).apply()
+        pushDuck(context); changed()
+    }
+
+    fun setEqPreset(context: Context, preset: MusicPlaylist.EqPreset) {
+        prefs(context).edit().putString("eq_preset", preset.name).apply()
+        applyEqualizer(context); changed()
+    }
+
+    fun setEqBand(context: Context, band: Int, millibels: Int) {
+        if (band !in 0 until 5) return
+        prefs(context).edit()
+            .putString("eq_preset", MusicPlaylist.EqPreset.CUSTOM.name)
+            .putInt("eq_band_$band", millibels.coerceIn(-1200, 1200))
+            .apply()
+        applyEqualizer(context); changed()
+    }
+
+    private fun applyVolume(context: Context) {
+        val level = state(context).volume / 100f
+        runCatching { player?.setVolume(level, level) }
+    }
+
+    private fun applyEqualizer(context: Context) {
+        val session = runCatching { player?.audioSessionId ?: 0 }.getOrDefault(0)
+        if (session == 0) return
+        runCatching {
+            if (equalizer == null) equalizer = Equalizer(0, session)
+            val eq = equalizer ?: return
+            val gains = state(context).eqBands
+            val wantedHz = listOf(60, 230, 910, 3600, 14000)
+            val range = eq.bandLevelRange
+            for (band in 0 until eq.numberOfBands.toInt()) {
+                val centerHz = eq.getCenterFreq(band.toShort()) / 1000.0
+                val nearest = wantedHz.indices.minByOrNull {
+                    abs(ln(centerHz.coerceAtLeast(1.0)) - ln(wantedHz[it].toDouble()))
+                } ?: 0
+                eq.setBandLevel(
+                    band.toShort(),
+                    gains[nearest].coerceIn(range[0].toInt(), range[1].toInt()).toShort(),
+                )
+            }
+            eq.enabled = true
+        }.onFailure { error = it.message }
+    }
+
+    private fun pushDuck(context: Context) {
+        if (!NativeBridge.isLoaded()) return
+        val active = playing && state(context).duckGameMusic
+        runCatching {
+            NativeBridge.nativeSetOption("PES17_OWN_MUSIC", if (active) "1" else "0")
+        }
+    }
+
+    private fun stopPlayer() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+        runCatching { player?.release() }
+        player = null
+    }
+}

@@ -109,8 +109,9 @@ class PausePanel(
         const val TAB_CONTROLS = 2
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
-        const val TAB_REPORT = 5
-        const val TAB_COUNT = 6
+        const val TAB_MUSIC = 5
+        const val TAB_REPORT = 6
+        const val TAB_COUNT = 7
 
         private val NAV_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -311,16 +312,19 @@ class PausePanel(
 
         listOf(
             R.id.panel_tab_btn_graphics, R.id.panel_tab_btn_performance, R.id.panel_tab_btn_controls,
-            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats, R.id.panel_tab_btn_report,
+            R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats, R.id.panel_tab_btn_music,
+            R.id.panel_tab_btn_report,
         ).forEach { tabButtons.add(panel.findViewById(it)) }
         listOf(
             R.id.panel_page_graphics, R.id.panel_page_performance, R.id.panel_page_controls,
-            R.id.panel_page_driver, R.id.panel_page_cheats, R.id.panel_page_report,
+            R.id.panel_page_driver, R.id.panel_page_cheats, R.id.panel_page_music,
+            R.id.panel_page_report,
         ).forEach { tabPages.add(panel.findViewById(it)) }
         tabButtons.forEachIndexed { index, button -> button.setOnClickListener { selectTab(index) } }
 
         bindStaged(panel)
         bindLive(panel)
+        bindMusic(panel)
         bindReport(panel)
         prepareFocus(panel)
         return panel
@@ -1089,6 +1093,11 @@ class PausePanel(
         navTickerArmed = false
         view.visibility = View.GONE
         isOpen = false
+    }
+
+    private fun bindMusic(panel: View) {
+        panel.findViewById<LinearLayout>(R.id.panel_music_container)
+            .addView(MusicPlayerView(activity))
     }
 
     // ---- report a bug -------------------------------------------------------
