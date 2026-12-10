@@ -69,7 +69,16 @@ configuración. Un teléfono reportado sin registro aún no aparece: envía
 uno desde el menú **Reporte de errores** del juego y podrá añadirse aquí
 con números reales.
 
-![Rendimiento en móviles reales: móvil de prueba Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, Xiaomi 22101316G Mali-G68 del desarrollador 53-61, 25-30 y mediana de 27 FPS según la configuración](docs/performance-es.png)
+<table>
+<thead><tr><th>⚽ Teléfono</th><th>Driver y configuración</th><th>Partido</th><th>Sensación</th></tr></thead>
+<tbody>
+<tr><td><strong>Móvil de prueba · Adreno 830</strong></td><td>Turnip · personalizado: interno 2x, escena 100%, MSAA activado</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver y ajustes no registrados</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>el teléfono del desarrollador: un teléfono, tres configuraciones</sub></td><td>Driver de serie · escena 50% fija, partido largo</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td>MaliSX2 · preajuste Medio, límite 30 + generación de fotogramas</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Jugable</td></tr>
+<tr><td>Driver de serie · escena 63% + resolución dinámica, límite 30 + generación de fotogramas, público desactivado</td><td align="center"><img alt="mediana de 27 FPS, fotogramas reales" src="https://img.shields.io/badge/FPS-27_mediana-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>fotogramas reales</sub></td><td align="center">🟡 Jugable</td></tr>
+</tbody>
+</table>
 
 La generación de fotogramas inserta fotogramas creados entre los reales,
 así que un límite de 30 con generación se siente más suave que el conteo

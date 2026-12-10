@@ -63,7 +63,16 @@ panjang, jadi baca angkanya bareng pengaturannya. HP yang dilaporkan tanpa
 log belum masuk daftar: kirim log lewat menu **Lapor Bug** di game dan
 HP-mu bisa ditambahkan di sini dengan angka nyata.
 
-![Performa di HP nyata: HP tester Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, Xiaomi 22101316G Mali-G68 milik pengembang 53-61, 25-30 dan median 27 FPS tergantung pengaturan](docs/performance-id.png)
+<table>
+<thead><tr><th>⚽ HP</th><th>Driver &amp; pengaturan</th><th>Pertandingan</th><th>Rasanya</th></tr></thead>
+<tbody>
+<tr><td><strong>HP tester · Adreno 830</strong></td><td>Turnip · kustom: internal 2x, skala render 100%, MSAA aktif</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Lancar</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver dan pengaturan tidak tercatat</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Lancar</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>HP pengembangnya sendiri — satu HP, tiga pengaturan</sub></td><td>Driver bawaan · skala render 50% tetap, pertandingan panjang</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Lancar</td></tr>
+<tr><td>MaliSX2 · preset Sedang, batas 30 + frame generation</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Bisa dimainkan</td></tr>
+<tr><td>Driver bawaan · skala render 63% + resolusi dinamis, batas 30 + frame generation, penonton mati</td><td align="center"><img alt="median 27 FPS, frame asli" src="https://img.shields.io/badge/FPS-27_median-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>frame asli</sub></td><td align="center">🟡 Bisa dimainkan</td></tr>
+</tbody>
+</table>
 
 Frame generation menyisipkan frame buatan di antara frame asli, jadi batas
 30 dengan frame generation terasa lebih halus dari jumlah frame aslinya

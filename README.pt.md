@@ -69,7 +69,16 @@ partida longa, então leia cada número junto com a configuração dele. Um
 celular relatado sem log ainda não entra na lista: envie um pelo menu
 **Reportar bug** do jogo e ele pode ser adicionado aqui com números reais.
 
-![Desempenho em celulares reais: celular de teste Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, Xiaomi 22101316G Mali-G68 do desenvolvedor 53-61, 25-30 e mediana de 27 FPS conforme a configuração](docs/performance-pt.png)
+<table>
+<thead><tr><th>⚽ Celular</th><th>Driver e configuração</th><th>Partida</th><th>Sensação</th></tr></thead>
+<tbody>
+<tr><td><strong>Celular de teste · Adreno 830</strong></td><td>Turnip · personalizado: interno 2x, cena 100%, MSAA ligado</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver e ajustes não registrados</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>o celular do desenvolvedor: um celular, três configurações</sub></td><td>Driver de fábrica · cena 50% fixa, partida longa</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td>MaliSX2 · predefinição Média, limite 30 + geração de quadros</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Jogável</td></tr>
+<tr><td>Driver de fábrica · cena 63% + resolução dinâmica, limite 30 + geração de quadros, torcida desligada</td><td align="center"><img alt="mediana de 27 FPS, quadros reais" src="https://img.shields.io/badge/FPS-27_mediana-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>quadros reais</sub></td><td align="center">🟡 Jogável</td></tr>
+</tbody>
+</table>
 
 A geração de quadros insere quadros criados entre os reais, então um
 limite de 30 com geração parece mais suave do que a contagem de quadros

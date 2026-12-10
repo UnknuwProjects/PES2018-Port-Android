@@ -62,7 +62,16 @@ result together with its setup. A phone reported without a log is not
 listed yet: send one through the in-game **Bug Report** menu and it can be
 added here with real numbers.
 
-![Performance on real phones: tester phone Adreno 830 60-61 FPS, Xiaomi 14T Pro Mali-G720 60 FPS, developer's Xiaomi 22101316G Mali-G68 53-61, 25-30 and 27 median FPS depending on setup](docs/performance-en.png)
+<table>
+<thead><tr><th>⚽ Phone</th><th>Driver &amp; setup</th><th>Match</th><th>Feel</th></tr></thead>
+<tbody>
+<tr><td><strong>Tester phone · Adreno 830</strong></td><td>Turnip · custom: 2x internal, scene 100%, MSAA on</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Smooth</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver and settings not recorded</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Smooth</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>developer's own phone — one phone, three setups</sub></td><td>System driver · scene 50% fixed, long match</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Smooth</td></tr>
+<tr><td>MaliSX2 · Medium preset, 30 limit + frame generation</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Playable</td></tr>
+<tr><td>System driver · scene 63% + dynamic resolution, 30 limit + frame generation, crowd off</td><td align="center"><img alt="27 FPS median, real frames" src="https://img.shields.io/badge/FPS-27_median-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>real frames</sub></td><td align="center">🟡 Playable</td></tr>
+</tbody>
+</table>
 
 Frame generation inserts made frames between the real ones, so a capped
 30 with frame generation feels smoother than the real-frame count alone.
