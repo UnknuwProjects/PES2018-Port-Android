@@ -15,8 +15,6 @@
     <string name="qg_preset">Preset</string>
     <string name="qg_scene">Render scale: %1$d%% (%2$d×%3$d)</string>
     <string name="qg_scene_unused">Render scale: %1$d%% (not used above 1x; %2$d×%3$d)</string>
-    <string name="panel_replay_scale">Replay quality: %1$d%% of the match</string>
-    <string name="panel_replay_hint">How sharp replays are next to the match itself. Replays are close-ups and the heaviest frames of a match, so 75%% runs lighter and a little softer; 100%% keeps replays exactly as sharp as the match. Applies at once.</string>
     <string name="qg_scale">Internal resolution: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Frame rate limit: %1$d</string>
     <string name="qg_msaa">Anti-aliasing (MSAA)</string>

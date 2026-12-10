@@ -15,8 +15,6 @@
     <string name="qg_preset">Predefinição</string>
     <string name="qg_scene">Escala de renderização: %1$d%% (%2$d×%3$d)</string>
     <string name="qg_scene_unused">Escala de renderização: %1$d%% (não usado acima de 1x; %2$d×%3$d)</string>
-    <string name="panel_replay_scale">Qualidade do replay: %1$d%% da partida</string>
-    <string name="panel_replay_hint">Quão nítidos os replays são em relação à partida. São closes e os quadros mais pesados da partida, então 75%% roda mais leve e um pouco mais suave; 100%% mantém os replays tão nítidos quanto a partida. Aplica na hora.</string>
     <string name="qg_scale">Resolução interna: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Limite de quadros: %1$d</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>

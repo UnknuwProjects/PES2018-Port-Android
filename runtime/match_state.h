@@ -19,17 +19,6 @@ namespace match
     // renderer takes it once per swap. It is a request, not a state: it stays
     // raised until the renderer's purge window has started, so a request cannot
     // be lost to a frame in which the renderer does not look.
-    // The demo state (match mode 2: goal replays and the other demo
-    // stretches), published by the replay census hook that already
-    // samples it. The renderer lowers its scene ceiling while it
-    // stands and frame generation stands down: a replay is close-ups
-    // at twice a match's pass time, and it is watched, not played.
-    inline std::atomic<bool>& Demo()
-    {
-        static std::atomic<bool> demo{ false };
-        return demo;
-    }
-
     inline std::atomic<bool>& PurgeTextures()
     {
         static std::atomic<bool> purge{ false };

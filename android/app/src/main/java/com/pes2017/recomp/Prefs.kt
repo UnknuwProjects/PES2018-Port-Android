@@ -52,16 +52,6 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_SCENE_SCALE, 75).coerceIn(50, 100)
         set(value) = store.edit().putInt(KEY_SCENE_SCALE, value.coerceIn(50, 100)).apply()
 
-    /**
-     * Replay render quality as a percent of the match scale above
-     * (PES17_REPLAY_SCALE, 50 to 100): replays are close-ups at twice a
-     * match's pass time, so 75 by default; 100 keeps replays exactly as
-     * sharp as the match. Never under half the full scene (8/16), and
-     * never above the match scale itself.
-     */
-    var replayScalePercent: Int
-        get() = store.getInt(KEY_REPLAY_SCALE, 75).coerceIn(50, 100)
-        set(value) = store.edit().putInt(KEY_REPLAY_SCALE, value.coerceIn(50, 100)).apply()
 
     /**
      * How much larger the match ball is drawn, in percent (PES17_BALL_SCALE, 100 to 300): the ball
@@ -717,7 +707,6 @@ class Prefs(context: Context) {
     companion object {
         private const val KEY_RESOLUTION = "resolutionScale"
         private const val KEY_SCENE_SCALE = "sceneScale"
-        private const val KEY_REPLAY_SCALE = "replayScale"
         private const val KEY_BALL_SCALE = "ballScale"
         private const val KEY_FSR = "fsr"
         private const val KEY_FRAMEGEN = "frameGeneration"

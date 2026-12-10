@@ -721,7 +721,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         // The port's own switches, from Settings > Performance. Always given,
         // so a player's choice wins over the runtime's per-device defaults.
         NativeBridge.nativeSetOption("PES17_SCENE_SCALE", String.format(Locale.US, "%.4f", prefs.sceneScalePercent / 100.0))
-        NativeBridge.nativeSetOption("PES17_REPLAY_SCALE", String.format(Locale.US, "%.4f", prefs.replayScalePercent / 100.0))
         NativeBridge.nativeSetOption("PES17_BALL_SCALE", String.format(Locale.US, "%.2f", prefs.ballScalePercent / 100.0))
         NativeBridge.nativeSetOption("PES17_HEAT_SCALE", if (prefs.heatScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_LOAD_SCALE", if (prefs.loadScale) "1" else "")
@@ -1017,7 +1016,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         fun send(key: String, value: String) = NativeBridge.nativeSetOption(key, value)
         fun flag(key: String, on: Boolean) = send(key, if (on) "1" else "0")
         send("PES17_SCENE_SCALE", String.format(Locale.US, "%.4f", values.scene / 100.0))
-        send("PES17_REPLAY_SCALE", String.format(Locale.US, "%.4f", values.replayScale / 100.0))
         send("PES17_BALL_SCALE", String.format(Locale.US, "%.2f", values.ballScale / 100.0))
         flag("PES17_HEAT_SCALE", values.heat)
         flag("PES17_LOAD_SCALE", values.loadScale)

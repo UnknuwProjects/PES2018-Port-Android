@@ -94,19 +94,6 @@ namespace vk::dynscale
         // three sixteenths of it, and never under 6/16 -- a ceiling at the old 8/16 floor
         // (Rata Tanah) still leaves two sixteenths for the rule to give,
         // where floor == ceiling left it dead (beta-03299fe log).
-        // The ceiling while a replay/demo stretch runs: the player's
-        // replay quality (percent of their match scale, 75 by default,
-        // 100 = as sharp as the match), never under 8/16 (640x360) and
-        // never above the player's own -- a player already at 8/16
-        // keeps it. Replays are close-ups at twice a match's pass time;
-        // the scale comes back the frame the demo ends.
-        static constexpr int ReplayCeiling(int ceiling, int percent)
-        {
-            const int own = std::clamp(ceiling, 4, 16);
-            const int scaled = (own * std::clamp(percent, 50, 100) + 50) / 100;
-            return std::clamp(scaled, std::min(own, 8), own);
-        }
-
         static constexpr int QualityFloor(int ceiling)
         {
             return std::max(6, std::clamp(ceiling, 4, 16) - 3);

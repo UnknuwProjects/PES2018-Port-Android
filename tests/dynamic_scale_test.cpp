@@ -311,15 +311,6 @@ namespace
     {
         // The floor: within three sixteenths of the ceiling, never under
         // the ordinary 8/16 -- the weakest ceilings keep their floor.
-        Check(Controller::ReplayCeiling(16, 75) == 12, "replay: 75% of a full scale replays at 12/16");
-        Check(Controller::ReplayCeiling(12, 75) == 9, "replay: 75% of 12/16 replays at 9/16");
-        Check(Controller::ReplayCeiling(10, 75) == 8, "replay: 75% of 10/16 replays at the 8/16 floor");
-        Check(Controller::ReplayCeiling(8, 75) == 8, "replay: 8/16 is already at the floor, kept");
-        Check(Controller::ReplayCeiling(6, 75) == 6, "replay: under the floor the player's scale stands");
-        Check(Controller::ReplayCeiling(16, 100) == 16, "replay: 100% is as sharp as the match");
-        Check(Controller::ReplayCeiling(12, 100) == 12, "replay: 100% keeps a lower match scale whole");
-        Check(Controller::ReplayCeiling(16, 50) == 8, "replay: 50% of a full scale replays at 8/16");
-        Check(Controller::ReplayCeiling(12, 50) == 8, "replay: 50% never goes under the 8/16 floor");
         Check(Controller::QualityFloor(8) == 6, "quality: an 8/16 ceiling still leaves room to give");
         Check(Controller::QualityFloor(10) == 7, "quality: a 10/16 ceiling floors at 7/16");
         Check(Controller::QualityFloor(11) == 8, "quality: an 11/16 ceiling floors at 8/16");

@@ -454,7 +454,6 @@ namespace vk::renderer::detail
         static env::LiveValue& gpuValue = env::Live("PES17_TESTING_GPU_DYNRES");
         static env::LiveValue& qualityValue = env::Live("PES17_TESTING_DYNRES_QUALITY");
         static env::LiveValue& framegenValue = env::Live("PES17_FRAMEGEN");
-        static env::LiveValue& replayValue = env::Live("PES17_REPLAY_SCALE");
         static env::LiveValue& lockValue = env::Live("PES17_LOCK_FPS");
 
         struct Applied
@@ -462,9 +461,7 @@ namespace vk::renderer::detail
             bool seeded = false;
             int scene16 = 16;
             bool heat = false, load = false, gpu = false, quality = false;
-            bool demo = false;
             bool lock = false;
-            int replayPercent = 75;
             uint32_t targetFps = 60;
             float ball = 1.0f;
         };
@@ -482,18 +479,11 @@ namespace vk::renderer::detail
         uint32_t targetFps = limit ? std::min(limit, 240u) : 60u;
         if (env::LiveFlag(framegenValue)) targetFps = std::min(targetFps, 30u);
         const float ball = float(std::clamp(env::LiveReal(ballValue, 1.0), 1.0, 10.0));
-        // A replay/demo stretch runs under a lower ceiling (dynamic_scale.h
-        // ReplayCeiling); the player's own scale is restored when it ends.
-        const bool demo = match::Demo().load(std::memory_order_relaxed);
-        const int replayPercent = int(std::lround(
-            std::clamp(env::LiveReal(replayValue, 0.75), 0.5, 1.0) * 100.0));
-        const int ceiling16 = demo
-            ? vk::dynscale::Controller::ReplayCeiling(scene16, replayPercent)
-            : scene16;
+        const int ceiling16 = scene16;
 
         if (!applied.seeded)
         {
-            applied = { true, scene16, heat, load, gpuWanted, quality, demo, lock, replayPercent, targetFps, ball };
+            applied = { true, scene16, heat, load, gpuWanted, quality, lock, targetFps, ball };
             return false;
         }
 
@@ -506,21 +496,16 @@ namespace vk::renderer::detail
 
         if (scene16 == applied.scene16 && heat == applied.heat && load == applied.load &&
             gpuWanted == applied.gpu && quality == applied.quality &&
-            targetFps == applied.targetFps && demo == applied.demo && lock == applied.lock &&
-            replayPercent == applied.replayPercent)
+            targetFps == applied.targetFps && lock == applied.lock)
             return false;
         const bool explicitScene = scene16 != applied.scene16;
-        const bool demoEnded = applied.demo && !demo;
-        const bool replayMoved = demo && replayPercent != applied.replayPercent;
         applied.scene16 = scene16;
         applied.heat = heat;
         applied.load = load;
         applied.gpu = gpuWanted;
         applied.quality = quality;
         applied.targetFps = targetFps;
-        applied.demo = demo;
         applied.lock = lock;
-        applied.replayPercent = replayPercent;
 
         if (g.scale != 1)
         {
@@ -572,9 +557,7 @@ namespace vk::renderer::detail
             g.dynScale.SetFloor(floor);
             g.dynScale.SetCeiling(ceiling16);
             g.dynScale.Retarget(budget);
-            // The demo's end restores the player's ceiling at once, not
-            // through the rule's slow walk back up.
-            if (explicitScene || demoEnded || replayMoved) g.dynScale.SetCurrent(ceiling16);
+            if (explicitScene) g.dynScale.SetCurrent(ceiling16);
         }
         if (!nowDynamic) g.dynScale.SetCurrent(ceiling16);   // the ceiling, restored
         g.dynScale.SetRules(heat, loadOn);
@@ -604,10 +587,9 @@ namespace vk::renderer::detail
         }
 
         LOGI("renderer: live scene settings: scene %d/16, heat %d, load %d, GPU dynamic "
-             "resolution %d, quality-first %d, lock %d, floor %d/16, target %u fps, passes under %.1f ms, "
-             "replay %d%%",
+             "resolution %d, quality-first %d, lock %d, floor %d/16, target %u fps, passes under %.1f ms",
              ceiling16, heat ? 1 : 0, loadOn ? 1 : 0, gpuOn ? 1 : 0, quality ? 1 : 0, lock ? 1 : 0,
-             floor, targetFps, budget, replayPercent);
+             floor, targetFps, budget);
         return true;
     }
 

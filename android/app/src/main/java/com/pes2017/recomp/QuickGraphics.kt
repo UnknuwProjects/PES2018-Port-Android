@@ -111,8 +111,6 @@ object QuickGraphics {
         var testingAmbientCull: Boolean,
         var testingConstTrim: Boolean,
         var testingUploadTrim: Boolean,
-        /** Replay quality as a percent of the match scale (Prefs.replayScalePercent), live like the scene. */
-        var replayScale: Int,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -141,8 +139,7 @@ object QuickGraphics {
                 testingDeepQueue == prefs.testingDeepQueue &&
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
-                testingUploadTrim == prefs.testingUploadTrim &&
-                replayScale == prefs.replayScalePercent
+                testingUploadTrim == prefs.testingUploadTrim
 
         /** True while every live setting is exactly what is already stored. */
         fun liveSameAs(prefs: Prefs): Boolean =
@@ -162,8 +159,7 @@ object QuickGraphics {
                 testingFramegenLite == prefs.testingFramegenLite &&
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
-                testingUploadTrim == prefs.testingUploadTrim &&
-                replayScale == prefs.replayScalePercent
+                testingUploadTrim == prefs.testingUploadTrim
 
         /** True while every restart-only setting is exactly what is stored. */
         fun restartSameAs(prefs: Prefs): Boolean =
@@ -207,7 +203,6 @@ object QuickGraphics {
             prefs.testingAmbientCull = testingAmbientCull
             prefs.testingConstTrim = testingConstTrim
             prefs.testingUploadTrim = testingUploadTrim
-            prefs.replayScalePercent = replayScale
             if (restartSameAs(prefs)) prefs.preset = preset
         }
 
@@ -227,7 +222,6 @@ object QuickGraphics {
                 prefs.testingAmbientCull,
                 prefs.testingConstTrim,
                 prefs.testingUploadTrim,
-                prefs.replayScalePercent,
             )
         }
     }

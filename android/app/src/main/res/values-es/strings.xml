@@ -15,8 +15,6 @@
     <string name="qg_preset">Preajuste</string>
     <string name="qg_scene">Escala de renderizado: %1$d%% (%2$d×%3$d)</string>
     <string name="qg_scene_unused">Escala de renderizado: %1$d%% (no se usa por encima de 1x; %2$d×%3$d)</string>
-    <string name="panel_replay_scale">Calidad de repetición: %1$d%% del partido</string>
-    <string name="panel_replay_hint">Qué tan nítidas son las repeticiones frente al partido. Son primeros planos y los fotogramas más pesados del partido, así que 75%% va más ligero y un poco más suave; 100%% las deja tan nítidas como el partido. Se aplica al instante.</string>
     <string name="qg_scale">Resolución interna: %1$dx (%2$d×%3$d)</string>
     <string name="qg_fps">Límite de fotogramas: %1$d</string>
     <string name="qg_msaa">Antialiasing (MSAA)</string>
