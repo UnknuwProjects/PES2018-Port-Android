@@ -456,7 +456,7 @@
     <string name="fps_limit_unlimited">Frame rate limit: unlimited</string>
     <string name="fps_limit_hint">30 to 165 FPS, then unlimited. Above 60 needs a screen that refreshes that fast (90/120/144/165 Hz) and a phone that can draw it; the game never shows more than the screen. Lower is cooler and longer-lasting.</string>
     <string name="lock_fps">Lock FPS</string>
-    <string name="lock_fps_hint">Dynamic resolution aims at the frame rate limit you picked (30 to 165, or unlimited) and lowers the render scale as far as it must to hold it, so the picture can soften instead of the rate slipping. Frame generation only works with a 30 limit; anything else is real frames. Applies live from the panel.</string>
+    <string name="lock_fps_hint">Dynamic resolution aims at the frame rate limit you picked (30 to 165, or unlimited) and lowers the render scale a little to hold it, never far below the scale you chose; if the phone still cannot hold the rate, the rate slips instead of the picture going blurry. Frame generation only works with a 30 limit; anything else is real frames. Applies live from the panel.</string>
     <string name="low_memory">Low-memory mode</string>
     <string name="low_memory_hint">Skips the large vertex shadow buffer. Use it on 6 GB phones or less, or if the match is killed in the background.</string>
     <string name="texture_budget_auto">Texture memory: chosen for this phone</string>

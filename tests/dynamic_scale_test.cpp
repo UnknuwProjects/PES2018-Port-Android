@@ -389,19 +389,21 @@ namespace
               "target: 120 fps budgets 6.5 ms of passes");
         Check(Controller::BudgetMsForFps(165) > 4.6 && Controller::BudgetMsForFps(165) < 4.8,
               "target: 165 fps budgets 4.7 ms of passes");
-        // Quality-first's raised floor stands at 30 and gives the full
-        // range back at 45/60, where it would block the lock.
+        // Quality-first's raised floor stands at every target, lock
+        // included: full range above 30 blurred the picture to 6/16
+        // on device without locking a CPU-bound frame.
         Check(Controller::FloorForTarget(12, true, 30, true) == 9, "target: quality floor stands at 30");
-        Check(Controller::FloorForTarget(12, true, 45, true) == 6, "target: full range at 45");
-        Check(Controller::FloorForTarget(12, true, 60, true) == 6, "target: full range at 60");
+        Check(Controller::FloorForTarget(12, true, 45, true) == 9, "target: quality floor stands at 45");
+        Check(Controller::FloorForTarget(12, true, 60, true) == 9, "target: quality floor stands at 60");
         Check(Controller::FloorForTarget(12, false, 30, true) == 6, "target: ordinary floor is 6/16");
         Check(Controller::FloorForTarget(12, true, 45, false) == 9,
               "target: lock off keeps the quality floor at 45");
 
         // A match costing 34 ms at 12/16, retargeted 30 -> 45: the
-        // scale goes straight to the step whose predicted cost fits
-        // the 45 budget (34 * (8/12)^2 = 15.1 ms), not one sixteenth
-        // a minute. Cost follows the scale in the feed.
+        // scale goes straight to the quality floor in one decision,
+        // not one sixteenth a minute, and no further -- past 9/16
+        // the rate slips instead of the picture collapsing.
+        // Cost follows the scale in the feed.
         Controller c;
         c.Configure(12, Controller::FloorForTarget(12, true, 30, true),
                     Controller::BudgetMsForFps(30));
@@ -412,13 +414,13 @@ namespace
         c.SetFloor(Controller::FloorForTarget(12, true, 45, true));
         c.Retarget(Controller::BudgetMsForFps(45));
         int frames = 0;
-        while (c.Current() > 8 && frames < 500)
+        while (c.Current() > 9 && frames < 500)
         {
             const double r = double(c.Current()) / 12.0;
             c.Note(34.0 * r * r);
             frames++;
         }
-        Check(c.Current() == 8, "target: 45 fps reaches the fitting scale");
+        Check(c.Current() == 9, "target: 45 fps stops at the quality floor");
         Check(frames <= Controller::kLockOverFrames + 5,
               "target: and reaches it in one decision, not a walk");
     }

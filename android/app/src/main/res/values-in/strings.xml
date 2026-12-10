@@ -450,7 +450,7 @@
     <string name="fps_limit_unlimited">Batas FPS: tanpa batas</string>
     <string name="fps_limit_hint">30 sampai 165 FPS, lalu tanpa batas. Di atas 60 butuh layar yang refresh-nya secepat itu (90/120/144/165 Hz) dan HP yang sanggup menggambarnya; game tidak pernah menampilkan lebih dari layarnya. FPS lebih rendah membuat HP lebih adem dan baterai lebih awet.</string>
     <string name="lock_fps">Kunci FPS</string>
-    <string name="lock_fps_hint">Resolusi dinamis menargetkan batas FPS yang kamu pilih (30 sampai 165, atau tanpa batas) dan menurunkan skala render sejauh yang dibutuhkan untuk menahannya, jadi gambar bisa melunak daripada FPS-nya turun. Frame generation hanya bekerja di batas 30; selain itu adalah frame asli. Berlaku langsung dari panel.</string>
+    <string name="lock_fps_hint">Resolusi dinamis menargetkan batas FPS yang kamu pilih (30 sampai 165, atau tanpa batas) dan menurunkan skala render sedikit untuk menahannya, tidak pernah jauh di bawah skala pilihanmu; kalau HP tetap tidak sanggup, FPS-nya yang turun, bukan gambarnya yang jadi burik. Frame generation hanya bekerja di batas 30; selain itu adalah frame asli. Berlaku langsung dari panel.</string>
     <string name="low_memory">Mode memori rendah</string>
     <string name="low_memory_hint">Menonaktifkan shadow buffer vertex yang besar. Pakai di HP 6 GB atau kurang, atau kalau game tertutup saat di background.</string>
     <string name="texture_budget_auto">Memori tekstur: otomatis untuk HP ini</string>

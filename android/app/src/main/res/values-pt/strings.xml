@@ -450,7 +450,7 @@
     <string name="fps_limit_unlimited">Limite de quadros: sem limite</string>
     <string name="fps_limit_hint">De 30 a 165 FPS, e depois sem limite. Acima de 60 precisa de uma tela que atualize nessa velocidade (90/120/144/165 Hz) e um celular capaz de desenhar; o jogo nunca mostra mais que a tela. Mais baixo é mais frio e dura mais.</string>
     <string name="lock_fps">Travar FPS</string>
-    <string name="lock_fps_hint">A resolução dinâmica mira no limite de quadros que você escolheu (de 30 a 165, ou sem limite) e baixa a escala de renderização o quanto precisar para segurar, então a imagem pode suavizar em vez de perder quadros. A geração de quadros só funciona com limite 30; qualquer outro valor são quadros reais. Vale ao vivo pelo painel.</string>
+    <string name="lock_fps_hint">A resolução dinâmica mira no limite de quadros que você escolheu (de 30 a 165, ou sem limite) e baixa um pouco a escala de renderização para segurar, nunca muito abaixo da escala que você escolheu; se o celular ainda não aguentar, os quadros caem em vez de a imagem ficar borrada. A geração de quadros só funciona com limite 30; qualquer outro valor são quadros reais. Vale ao vivo pelo painel.</string>
     <string name="low_memory">Modo de pouca memória</string>
     <string name="low_memory_hint">Pula o buffer de sombras de vértices grande. Use em celulares de 6 GB ou menos, ou se a partida for encerrada em segundo plano.</string>
     <string name="texture_budget_auto">Memória de texturas: escolhida para este celular</string>
