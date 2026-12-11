@@ -215,11 +215,6 @@ class MainActivity : LocalizedActivity() {
             showDetail(getString(R.string.entry_settings), getString(R.string.settings_hint))
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        findViewById<Button>(R.id.log).setOnClickListener {
-            select(it as Button)
-            showDetail(getString(R.string.view_log), "")
-            showLog()
-        }
         findViewById<Button>(R.id.report_bug).setOnClickListener {
             select(it as Button)
             showDetail(
@@ -1334,6 +1329,7 @@ class MainActivity : LocalizedActivity() {
         }
         val form = Button(this).apply { text = getString(R.string.panel_report_form) }
         val discord = Button(this).apply { text = getString(R.string.panel_report_discord) }
+        val viewLog = Button(this).apply { text = getString(R.string.view_log) }
         val progress = ProgressBar(
             this, null, android.R.attr.progressBarStyleHorizontal,
         ).apply {
@@ -1358,6 +1354,7 @@ class MainActivity : LocalizedActivity() {
         }
         form.setOnClickListener { openReportLink(BugReport.FORM_URL) }
         discord.setOnClickListener { openReportLink(BugReport.DISCORD_URL) }
+        viewLog.setOnClickListener { showLog() }
         send.setOnClickListener {
             if (exporting) return@setOnClickListener
             exporting = true
@@ -1416,6 +1413,7 @@ class MainActivity : LocalizedActivity() {
             addView(share)
             addView(form)
             addView(discord)
+            addView(viewLog)
             addView(progress)
             addView(status)
         }
@@ -1428,10 +1426,9 @@ class MainActivity : LocalizedActivity() {
     }
 
     /**
-     * The log screen: a summary of it, with the whole thing one button away
-     * (LogSummary says what is kept and what is only counted). Share sends the
-     * whole log as text, scrubbed; the report is the diagnostics export, which
-     * carries every file rather than 60 KB of each.
+     * The log summary inside the bug report: what went wrong, with the whole
+     * log one button away. Making and sending the report stays in the bug
+     * report itself, so this only reads.
      */
     private fun showLog() {
         val session = if (nativeReady) safely("") { NativeBridge.nativeLogTail() } else ""
@@ -1447,46 +1444,18 @@ class MainActivity : LocalizedActivity() {
 
     private fun showLogText(text: String, textSize: Float) {
         val body = TextView(this)
-        body.setPadding(0, 24, 0, 24)
+        body.setPadding(32, 24, 32, 24)
         body.textSize = textSize
         body.setTextIsSelectable(true)
         body.text = text
         val scroll = ScrollView(this)
         scroll.addView(body)
-        // The report is filed under one line: what went wrong, starting from the
-        // last crash so a bug report is never an empty subject.
-        val note = EditText(this).apply {
-            hint = getString(R.string.diagnostics_note_hint)
-            setText(lastCrashLine())
-            maxLines = 1
-        }
-        // The log takes a share of the screen and the note sits under it, so both
-        // fit a landscape phone as well as a portrait one. A height in pixels
-        // rather than a weight, because a dialog's content is measured with a
-        // wrap_content window and a weighted child can come out with nothing.
-        val tall = (resources.displayMetrics.heightPixels * 0.55f).toInt()
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 0, 32, 0)
-            addView(scroll, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, tall))
-            addView(note, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        val dialog = AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle(R.string.view_log)
-            .setView(column)
+            .setView(scroll)
             .setPositiveButton(R.string.close, null)
             .setNegativeButton(R.string.log_everything) { _, _ -> showWholeLog() }
-            .setNeutralButton(R.string.diagnostics_export, null)
-            .create()
-        // The third button exports instead of sharing (the builder's callback
-        // cannot hold the button it must disable while the zip is written).
-        dialog.setOnShowListener {
-            val export = dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
-            export.setOnClickListener { exportReport(note.text.toString(), export) }
-        }
-        dialog.show()
+            .show()
     }
 
     /** The first line of the last crash, which is where the note field starts. */

@@ -97,11 +97,6 @@
                     android:text="@string/graphics_driver" />
 
                 <Button
-                    android:id="@+id/log"
-                    style="@style/MenuEntryRow"
-                    android:text="@string/view_log" />
-
-                <Button
                     android:id="@+id/report_bug"
                     style="@style/MenuEntryRow"
                     android:text="@string/panel_report_title" />
