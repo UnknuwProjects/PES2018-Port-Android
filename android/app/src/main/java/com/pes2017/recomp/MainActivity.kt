@@ -99,6 +99,9 @@ class MainActivity : LocalizedActivity() {
      */
     private var exporting = false
 
+    /** Play straight from the ISO once GameFolderActivity has verified it. */
+    private var startAfterFolderPick = false
+
     /**
      * Choosing the game folder lives in GameFolderActivity: the picker, the
      * all-files permission and the check of default.xex. It comes back having
@@ -107,12 +110,15 @@ class MainActivity : LocalizedActivity() {
     private val folderPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        val start = startAfterFolderPick
+        startAfterFolderPick = false
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
         val path = result.data?.getStringExtra(GameFolderActivity.EXTRA_PATH)
         if (!path.isNullOrEmpty()) {
             showDetail(getString(R.string.folder_title), getString(R.string.folder_set, path))
         }
         refresh()
+        if (start && !path.isNullOrEmpty()) startGame()
     }
 
     private val downloadDone = object : BroadcastReceiver() {
@@ -185,8 +191,9 @@ class MainActivity : LocalizedActivity() {
                         .putExtra(GameFolderActivity.EXTRA_START_PATH, detectedSource!!.file.absolutePath),
                 )
             } else if (detectedSource != null) {
-                // A disc image (or a folder to copy from) the launcher found:
-                // the installer opens on it and starts by itself.
+                // A disc image the launcher found: playing it as it is and
+                // extracting it are both first-class choices. Never start
+                // copying gigabytes without the player picking that.
                 installGame()
             } else {
                 // Nothing to play yet: the natural next step is choosing the folder.
@@ -532,7 +539,7 @@ class MainActivity : LocalizedActivity() {
                 )
             } else if (chosen != null) {
                 play.isEnabled = true
-                play.text = getString(if (chosen.isFolder) R.string.play else R.string.install_and_play)
+                play.text = getString(if (chosen.isFolder) R.string.play else R.string.setup_and_play)
                 val more = if (detectedSources.size > 1) {
                     "\n" + getString(R.string.status_more_sources, detectedSources.size - 1)
                 } else {
@@ -559,9 +566,10 @@ class MainActivity : LocalizedActivity() {
     private fun filesDirParent(): String = (getExternalFilesDir(null) ?: filesDir).absolutePath
 
     /**
-     * INSTALL GAME, from KICK OFF: the source the launcher found. When the phone
-     * offers more than one, [chooseSource] asks which. The installer opens on
-     * the source and starts by itself; on the way back, onResume redraws the menu.
+     * First setup, from KICK OFF: the source the launcher found. When the
+     * phone offers more than one, [chooseSource] asks which; a disc image
+     * then asks how it should be used, because reading the ISO in place
+     * needs no 7 GB extract at all.
      */
     private fun installGame() {
         showDetail(getString(R.string.install_game), getString(R.string.install_hint))
@@ -573,8 +581,41 @@ class MainActivity : LocalizedActivity() {
         if (source == null) {
             startActivity(Intent(this, InstallActivity::class.java))
         } else {
-            installFrom(source)
+            useSource(source)
         }
+    }
+
+    /** A found source: a folder plays in place; an ISO offers both ways. */
+    private fun useSource(source: GameSource) {
+        if (source.isFolder) {
+            folderPicker.launch(
+                Intent(this, GameFolderActivity::class.java)
+                    .putExtra(GameFolderActivity.EXTRA_START_PATH, source.file.absolutePath),
+            )
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(source.file.name)
+            .setItems(
+                arrayOf(
+                    getString(R.string.play_direct_iso),
+                    getString(R.string.install_extract_iso),
+                ),
+            ) { _, which ->
+                if (which == 0) {
+                    // Verified where it sits by GameFolderActivity (the
+                    // executable hash inside the image); then straight in.
+                    startAfterFolderPick = true
+                    folderPicker.launch(
+                        Intent(this, GameFolderActivity::class.java)
+                            .putExtra(GameFolderActivity.EXTRA_START_PATH, source.file.absolutePath),
+                    )
+                } else {
+                    installFrom(source)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /** The installer, already pointed at the source and starting by itself. */
@@ -583,11 +624,12 @@ class MainActivity : LocalizedActivity() {
             Intent(this, InstallActivity::class.java).apply {
                 putExtra(InstallActivity.EXTRA_INITIAL_PATH, source.file.absolutePath)
                 putExtra(InstallActivity.EXTRA_AUTO_START, true)
+                putExtra(InstallActivity.EXTRA_EXTRACT, true)
             },
         )
     }
 
-    /** Pick which disc image or folder to install from, or go and look for another. */
+    /** Pick which disc image or folder to use, or go and look for another. */
     private fun chooseSource() {
         val names = detectedSources.map {
             "${it.file.name}  (${it.kind}, ${android.text.format.Formatter.formatFileSize(this, it.bytes)})"
@@ -599,7 +641,7 @@ class MainActivity : LocalizedActivity() {
                     val chosen = detectedSources[which]
                     prefs.lastSource = chosen.file.absolutePath
                     detectedSource = chosen
-                    installFrom(chosen)
+                    useSource(chosen)
                 } else {
                     startActivity(Intent(this, InstallActivity::class.java))
                 }

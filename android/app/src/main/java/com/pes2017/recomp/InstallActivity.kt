@@ -55,6 +55,7 @@ class InstallActivity : LocalizedActivity() {
     private lateinit var cancel: Button
     private lateinit var destinationLabel: TextView
     private lateinit var destinationGroup: RadioGroup
+    private lateinit var destinationDirect: RadioButton
     private lateinit var destinationBeside: RadioButton
     private lateinit var destinationApp: RadioButton
     private lateinit var destinationHint: TextView
@@ -137,6 +138,7 @@ class InstallActivity : LocalizedActivity() {
         cancel = findViewById(R.id.cancel)
         destinationLabel = findViewById(R.id.destination_label)
         destinationGroup = findViewById(R.id.destination_group)
+        destinationDirect = findViewById(R.id.destination_direct)
         destinationBeside = findViewById(R.id.destination_beside)
         destinationApp = findViewById(R.id.destination_app)
         destinationHint = findViewById(R.id.destination_hint)
@@ -198,6 +200,7 @@ class InstallActivity : LocalizedActivity() {
         const val EXTRA_INITIAL_PATH = "initial_path"
         const val EXTRA_AUTO_START = "auto_start"
         const val EXTRA_REQUIRED = "required"
+        const val EXTRA_EXTRACT = "extract"
     }
 
     private fun useSource(path: String) {
@@ -221,29 +224,68 @@ class InstallActivity : LocalizedActivity() {
     private fun selectedTarget(): File =
         if (destinationBeside.isChecked) besideTarget() ?: appTarget() else appTarget()
 
+    /** Reading the ISO where it sits: only a real image, not an imported copy. */
+    private fun directIso(): File? {
+        val file = File(source)
+        return if (IsoExtract.isIso(file) && !inImport(file)) file else null
+    }
+
     private fun refreshDestination(resetChoice: Boolean = false) {
         val beside = besideTarget()
+        val direct = directIso()
         destinationLabel.visibility = View.VISIBLE
         destinationGroup.visibility = View.VISIBLE
         destinationHint.visibility = View.VISIBLE
+        destinationDirect.isEnabled = direct != null
         destinationBeside.isEnabled = beside != null
-        // Beside the ISO is the recommended default: saves, DLC, patches
-        // and logs already live in that folder and stay where they are.
-        if (beside == null) destinationApp.isChecked = true
-        else if (resetChoice) destinationBeside.isChecked = true
-        val iso = IsoExtract.isIso(File(source)) && !inImport(File(source))
-        deleteIso.visibility = if (iso) View.VISIBLE else View.GONE
-        if (!iso) deleteIso.isChecked = false
+        // Playing the ISO as it is is the first-run default: nothing is
+        // copied and no second 7 GB lands on the phone. Extracting beside
+        // the ISO or into the app stays one tap away.
+        if (resetChoice) {
+            when {
+                // The player already picked extracting in the launcher:
+                // do not quietly turn that back into playing the ISO.
+                direct != null && !intent.getBooleanExtra(EXTRA_EXTRACT, false) ->
+                    destinationDirect.isChecked = true
+                beside != null -> destinationBeside.isChecked = true
+                else -> destinationApp.isChecked = true
+            }
+        } else if (destinationDirect.isChecked && direct == null) {
+            if (beside != null) destinationBeside.isChecked = true
+            else destinationApp.isChecked = true
+        } else if (destinationBeside.isChecked && beside == null) {
+            destinationApp.isChecked = true
+        }
+        val iso = direct != null
+        deleteIso.visibility = if (iso && !destinationDirect.isChecked) View.VISIBLE else View.GONE
+        if (!iso || destinationDirect.isChecked) deleteIso.isChecked = false
+        begin.text = getString(
+            if (destinationDirect.isChecked) R.string.play_direct_iso else R.string.begin_install,
+        )
         refreshDestinationHint()
     }
 
     private fun refreshDestinationHint() {
         if (!::destinationHint.isInitialized || source.isEmpty()) return
         val beside = besideTarget()
-        destinationHint.text = if (destinationBeside.isChecked && beside != null) {
-            getString(R.string.install_destination_beside_hint, beside.absolutePath)
-        } else {
-            getString(R.string.install_destination_app_hint, appTarget().absolutePath)
+        val direct = directIso()
+        destinationHint.text = when {
+            destinationDirect.isChecked && direct != null ->
+                getString(R.string.install_destination_direct_hint, direct.absolutePath)
+            destinationBeside.isChecked && beside != null ->
+                getString(R.string.install_destination_beside_hint, beside.absolutePath)
+            else -> getString(R.string.install_destination_app_hint, appTarget().absolutePath)
+        }
+        // The delete tick and the button follow the choice too.
+        if (::deleteIso.isInitialized) {
+            deleteIso.visibility =
+                if (direct != null && !destinationDirect.isChecked) View.VISIBLE else View.GONE
+            if (destinationDirect.isChecked) deleteIso.isChecked = false
+        }
+        if (::begin.isInitialized) {
+            begin.text = getString(
+                if (destinationDirect.isChecked) R.string.play_direct_iso else R.string.begin_install,
+            )
         }
     }
 
@@ -507,12 +549,69 @@ class InstallActivity : LocalizedActivity() {
 
     private fun start() {
         if (!NativeBridge.isLoaded() || running) return
+        if (destinationDirect.isChecked) {
+            directIso()?.let { useDirectIso(it); return }
+        }
         val sourceFile = File(source)
         // The image goes only on the player's tick, and only after the
         // installed game is verified; any failure keeps it.
         deleteIsoAfter = deleteIso.isChecked &&
             IsoExtract.isIso(sourceFile) && !inImport(sourceFile)
         checkSpaceAndStart(selectedTarget())
+    }
+
+    /**
+     * Play straight from the ISO: the executable inside the image is
+     * verified by hash where it sits, nothing is extracted or copied, and
+     * the image itself becomes the chosen game (saves, DLC, patches and
+     * logs gather beside it, as they already do for a direct-ISO game).
+     */
+    private fun useDirectIso(iso: File) {
+        running = true
+        setBusy(true)
+        progress.isIndeterminate = true
+        progressText.text = getString(R.string.extract_verifying)
+        thread(name = "verify-image") {
+            val digest = try {
+                NativeBridge.nativeDiscXexSha256(iso.absolutePath)
+            } catch (_: Throwable) {
+                null
+            }
+            handler.post {
+                running = false
+                progress.isIndeterminate = false
+                setBusy(false)
+                when {
+                    digest == null -> {
+                        progressText.text = getString(R.string.folder_not_image)
+                        message(getString(R.string.folder_not_image))
+                    }
+                    !digest.equals(BuildConfig.PES_XEX_SHA256, ignoreCase = true) -> {
+                        progressText.text = getString(R.string.folder_wrong_game)
+                        message(getString(R.string.folder_wrong_game))
+                    }
+                    else -> {
+                        prefs.gameDirectory = iso.absolutePath
+                        prefs.lastSource = iso.absolutePath
+                        progressText.text = getString(R.string.direct_iso_ready)
+                        if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
+                            GameActivity.start(this)
+                            finish()
+                        } else {
+                            AlertDialog.Builder(this)
+                                .setTitle(R.string.install_game)
+                                .setMessage(R.string.direct_iso_ready)
+                                .setPositiveButton(R.string.play) { _, _ ->
+                                    GameActivity.start(this)
+                                    finish()
+                                }
+                                .setNegativeButton(R.string.close) { _, _ -> finish() }
+                                .show()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun checkSpaceAndStart(target: File) {

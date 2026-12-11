@@ -296,10 +296,16 @@
     <string name="extract_verify_failed">El juego extraído no pasó la comprobación, así que no se cambió nada y la ISO se conservó.</string>
     <string name="extract_done_deleted">Extraído y comprobado. La ISO se borró y el espacio volvió.</string>
     <string name="extract_delete_failed">Extraído y comprobado, pero la ISO no se pudo borrar. Puedes eliminarla tú.</string>
-    <string name="install_hint">Apunta esto a una imagen de disco (.iso) de tu propia copia de PES 2018, o a la carpeta donde se extrajeron sus archivos (default.xex y los archivos .cpk). Solo se copian los archivos que el juego necesita, unos 7 GB; tú eliges abajo dónde van.</string>
+    <string name="install_hint">Apunta esto a una imagen de disco (.iso) de tu propia copia de PES 2018, o a la carpeta donde se extrajeron sus archivos (default.xex y los archivos .cpk). Un ISO se puede jugar tal cual, sin copiar nada, o extraerlo primero (unos 7 GB); elige abajo.</string>
     <string name="install_destination">Dónde van los archivos del juego</string>
     <string name="install_beside_iso">Junto a la ISO (recomendado)</string>
     <string name="install_app_storage">En el almacenamiento de la app</string>
+    <string name="setup_and_play">CONFIGURAR Y JUGAR</string>
+    <string name="play_direct_iso">Jugar directamente desde el ISO (sin extraer)</string>
+    <string name="install_extract_iso">Instalar / extraer primero el ISO</string>
+    <string name="install_direct_iso">Jugar directamente desde el ISO, sin extraer (recomendado)</string>
+    <string name="install_destination_direct_hint">Lee %1$s tal cual. No se copia nada; partidas, DLC, parches y registros viven junto al ISO.</string>
+    <string name="direct_iso_ready">Listo. El juego se juega directamente desde el ISO; no se extrajo nada.</string>
     <string name="install_destination_beside_hint">Se extrae en %1$s. Partidas, DLC, parches y registros se quedan en la carpeta donde ya están.</string>
     <string name="install_destination_app_hint">Se instala en %1$s. Se va cuando la app se desinstala.</string>
     <string name="install_delete_iso">Borrar la ISO después (solo cuando el juego instalado esté comprobado; si algo falla, la ISO se conserva)</string>

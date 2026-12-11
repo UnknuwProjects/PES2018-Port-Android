@@ -302,10 +302,16 @@
     <string name="extract_verify_failed">The extracted game did not check out, so nothing was changed and the ISO was kept.</string>
     <string name="extract_done_deleted">Extracted and checked. The ISO was deleted, so the space is back.</string>
     <string name="extract_delete_failed">Extracted and checked, but the ISO could not be deleted. You can remove it yourself.</string>
-    <string name="install_hint">Point this at a disc image (.iso) of your own PES 2018 copy, or at the folder its files were extracted to (default.xex and the .cpk archives). Only the files the game needs are copied, about 7 GB; you choose where they land below.</string>
+    <string name="install_hint">Point this at a disc image (.iso) of your own PES 2018 copy, or at the folder its files were extracted to (default.xex and the .cpk archives). An ISO can be played as it is, with nothing copied, or extracted first (about 7 GB); you choose below.</string>
     <string name="install_destination">Where the game files go</string>
     <string name="install_beside_iso">Beside the ISO (recommended)</string>
     <string name="install_app_storage">In the app\'s storage</string>
+    <string name="setup_and_play">SET UP &amp; KICK OFF</string>
+    <string name="play_direct_iso">Play directly from the ISO (no extract)</string>
+    <string name="install_extract_iso">Install / extract the ISO first</string>
+    <string name="install_direct_iso">Play directly from the ISO, no extract (recommended)</string>
+    <string name="install_destination_direct_hint">Reads %1$s as it is. Nothing is copied; saves, DLC, patches and logs live beside the ISO.</string>
+    <string name="direct_iso_ready">Ready. The game plays straight from the ISO; nothing was extracted.</string>
     <string name="install_destination_beside_hint">Extracts to %1$s. Saves, DLC, patches and logs stay in the folder they already live in.</string>
     <string name="install_destination_app_hint">Installs to %1$s. It goes when the app is uninstalled.</string>
     <string name="install_delete_iso">Delete the ISO afterwards (only once the installed game is checked; any failure keeps it)</string>

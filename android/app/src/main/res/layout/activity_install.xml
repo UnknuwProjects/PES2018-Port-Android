@@ -57,6 +57,12 @@
             android:visibility="gone">
 
             <RadioButton
+                android:id="@+id/destination_direct"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/install_direct_iso" />
+
+            <RadioButton
                 android:id="@+id/destination_beside"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

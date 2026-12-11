@@ -296,10 +296,16 @@
     <string name="extract_verify_failed">O jogo extraído não passou na conferência, então nada foi alterado e a ISO foi mantida.</string>
     <string name="extract_done_deleted">Extraído e conferido. A ISO foi apagada e o espaço voltou.</string>
     <string name="extract_delete_failed">Extraído e conferido, mas a ISO não pôde ser apagada. Você pode removê-la.</string>
-    <string name="install_hint">Aponte isto para uma imagem de disco (.iso) da sua própria cópia do PES 2018, ou para a pasta onde os arquivos dele foram extraídos (default.xex e os arquivos .cpk). Só os arquivos de que o jogo precisa são copiados, cerca de 7 GB; você escolhe abaixo para onde vão.</string>
+    <string name="install_hint">Aponte isto para uma imagem de disco (.iso) da sua própria cópia do PES 2018, ou para a pasta onde os arquivos dele foram extraídos (default.xex e os arquivos .cpk). Um ISO pode ser jogado como está, sem copiar nada, ou extraído primeiro (cerca de 7 GB); escolha abaixo.</string>
     <string name="install_destination">Para onde vão os arquivos do jogo</string>
     <string name="install_beside_iso">Ao lado da ISO (recomendado)</string>
     <string name="install_app_storage">No armazenamento do app</string>
+    <string name="setup_and_play">CONFIGURAR E JOGAR</string>
+    <string name="play_direct_iso">Jogar direto do ISO (sem extrair)</string>
+    <string name="install_extract_iso">Instalar / extrair o ISO primeiro</string>
+    <string name="install_direct_iso">Jogar direto do ISO, sem extrair (recomendado)</string>
+    <string name="install_destination_direct_hint">Lê %1$s como está. Nada é copiado; saves, DLC, patches e logs ficam ao lado do ISO.</string>
+    <string name="direct_iso_ready">Pronto. O jogo roda direto do ISO; nada foi extraído.</string>
     <string name="install_destination_beside_hint">Extrai para %1$s. Saves, DLC, patches e logs ficam na pasta onde já estão.</string>
     <string name="install_destination_app_hint">Instala em %1$s. Some quando o app é desinstalado.</string>
     <string name="install_delete_iso">Apagar a ISO depois (só depois que o jogo instalado for verificado; se algo falhar, a ISO é mantida)</string>

@@ -296,10 +296,16 @@
     <string name="extract_verify_failed">Game hasil ekstrak tidak lolos pemeriksaan, jadi tidak ada yang diubah dan ISO tetap disimpan.</string>
     <string name="extract_done_deleted">Sudah diekstrak dan diperiksa. ISO dihapus, ruangnya kembali.</string>
     <string name="extract_delete_failed">Sudah diekstrak dan diperiksa, tapi ISO tidak bisa dihapus. Kamu bisa menghapusnya sendiri.</string>
-    <string name="install_hint">Arahkan ini ke file ISO (.iso) dari salinan PES 2018 milikmu, atau ke folder tempat file-nya diekstrak (default.xex dan arsip .cpk). Hanya file yang dibutuhkan game yang disalin, sekitar 7 GB; tujuannya kamu pilih di bawah.</string>
+    <string name="install_hint">Arahkan ini ke file ISO (.iso) dari salinan PES 2018 milikmu, atau ke folder tempat file-nya diekstrak (default.xex dan arsip .cpk). ISO bisa dimainkan langsung tanpa disalin, atau diekstrak dulu (sekitar 7 GB); pilih di bawah.</string>
     <string name="install_destination">Tujuan file game</string>
     <string name="install_beside_iso">Di samping ISO (disarankan)</string>
     <string name="install_app_storage">Di penyimpanan aplikasi</string>
+    <string name="setup_and_play">SIAPKAN &amp; MAIN</string>
+    <string name="play_direct_iso">Main langsung dari ISO (tanpa ekstrak)</string>
+    <string name="install_extract_iso">Instal / ekstrak ISO dulu</string>
+    <string name="install_direct_iso">Main langsung dari ISO, tanpa ekstrak (disarankan)</string>
+    <string name="install_destination_direct_hint">Membaca %1$s apa adanya. Tidak ada yang disalin; save, DLC, patch, dan log tinggal di samping ISO.</string>
+    <string name="direct_iso_ready">Siap. Game dimainkan langsung dari ISO; tidak ada yang diekstrak.</string>
     <string name="install_destination_beside_hint">Diekstrak ke %1$s. Save, DLC, patch, dan log tetap di folder tempatnya sekarang.</string>
     <string name="install_destination_app_hint">Diinstal ke %1$s. Ikut terhapus kalau aplikasi di-uninstall.</string>
     <string name="install_delete_iso">Hapus ISO sesudahnya (hanya setelah game terinstal diperiksa; kalau gagal ISO tetap disimpan)</string>
