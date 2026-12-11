@@ -215,6 +215,15 @@ object SaveBackup {
                 total += bytes
             }
             if (chosen.isEmpty()) return
+            // Saves that have not changed since the newest automatic
+            // backup need no new zip: re-zipping them on every launch
+            // took seconds and pushed identical backups through the
+            // keep-five rotation.
+            val newestSave = chosen.maxOf { lastModifiedOf(it) }
+            val newestBackup = automaticBackups(context).firstOrNull()
+            if (newestBackup != null &&
+                automaticBackupTime(newestBackup) >= newestSave
+            ) return
             file.outputStream().use { writePackages(chosen, it) }
         } catch (_: Throwable) {
             file.delete()

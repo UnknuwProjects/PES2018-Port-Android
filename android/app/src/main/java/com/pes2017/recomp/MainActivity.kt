@@ -57,6 +57,7 @@ class MainActivity : LocalizedActivity() {
     private var detectedSources: List<GameSource> = emptyList()
     private var nativeReady = false
     private var patchGate = PatchesRepository.PatchGate.READY
+    private var startingGame = false
     private val patchGateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var patchGatePolling = false
     private val patchGatePoll = object : Runnable {
@@ -718,12 +719,23 @@ class MainActivity : LocalizedActivity() {
             return
         }
         // A copy of the saves before every run (SaveBackup), taken before the
-        // game's process exists, so nothing is writing them while they are read.
+        // game's process exists, so nothing is writing them while they are
+        // read. It runs off the main thread and the game starts when it
+        // finishes (or after 3 s, whichever comes first): joining it here
+        // froze the launcher for 2.6 s on the device.
+        if (startingGame) return
+        startingGame = true
         val context = applicationContext
         thread(name = "save-backup", isDaemon = true) {
-            try { SaveBackup.automatic(context, prefs) } catch (_: Throwable) {}
-        }.join(3000)
-        GameActivity.start(this)
+            val backup = thread(name = "save-backup-zip", isDaemon = true) {
+                try { SaveBackup.automatic(context, prefs) } catch (_: Throwable) {}
+            }
+            backup.join(3000)
+            runOnUiThread {
+                startingGame = false
+                if (!isFinishing && !isDestroyed) GameActivity.start(this)
+            }
+        }
     }
 
     private fun showDetail(title: String, text: String) {

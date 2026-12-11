@@ -1539,7 +1539,21 @@ void vk::renderer::Swap(uint32_t frontBuffer)
     {
         static uint64_t swaps = 0, lastDraws = 0, lastRecorded = 0, lastResolves = 0;
         static std::map<const char*, uint64_t> lastSkipped;
-        if (++swaps % 600 == 0)
+        // The window clock starts at the first swap: starting it inside
+        // the report block made the first window ~0 s long and printed
+        // billions of fps.
+        static auto lastAt = std::chrono::steady_clock::now();
+        static double lastCpu = -1.0;
+        ++swaps;
+        if (swaps == 1)
+        {
+            lastAt = std::chrono::steady_clock::now();
+            rusage usage{};
+            getrusage(RUSAGE_SELF, &usage);
+            lastCpu = double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) +
+                      double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
+        }
+        if (swaps % 600 == 0)
         {
             std::string skipped;
             char item[160];
@@ -1550,7 +1564,6 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                     skipped += item;
                     lastSkipped[why] = count;
                 }
-            static auto lastAt = std::chrono::steady_clock::now();
             const auto nowAt = std::chrono::steady_clock::now();
             const double took = std::chrono::duration<double>(nowAt - lastAt).count();
             lastAt = nowAt;
@@ -1558,19 +1571,19 @@ void vk::renderer::Swap(uint32_t frontBuffer)
             const uint64_t fence = g.fenceNanoseconds;
             LOGI("perf: %.1f fps over the last 600 swaps (%.1f ms a frame); vertex data %.1f MB copied, %.1f MB reused a frame;"
                  " %.2f ms a frame waiting for the GPU; %llu write-backs",
-                 600.0 / took, took * 1000.0 / 600.0, g.vertexBytesCopied / 600.0 / 1048576.0,
+                 took > 0.0 ? 600.0 / took : 0.0, took * 1000.0 / 600.0, g.vertexBytesCopied / 600.0 / 1048576.0,
                  g.vertexBytesReused / 600.0 / 1048576.0, (fence - lastFence) / 600.0 / 1e6,
                  (unsigned long long)g.windowWriteBacks);
             {
                 // The process's CPU time (user + system, every thread) over the window, a frame, and
                 // whether the crowd was drawn in it (the flip is made after this report's frame).
-                static double lastCpu = 0.0;
                 rusage usage{};
                 getrusage(RUSAGE_SELF, &usage);
                 const double cpu = double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) +
                                    double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
                 LOGI("perf: cpu %.2f ms a frame (%.0f%% of a core), crowd %s", (cpu - lastCpu) * 1000.0 / 600.0,
-                     (cpu - lastCpu) / took * 100.0, CrowdOff() ? "off" : CrowdReduced() ? "reduced" : "on");
+                     took > 0.0 ? (cpu - lastCpu) / took * 100.0 : 0.0,
+                     CrowdOff() ? "off" : CrowdReduced() ? "reduced" : "on");
                 lastCpu = cpu;
             }
             {

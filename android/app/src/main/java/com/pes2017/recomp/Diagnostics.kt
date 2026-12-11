@@ -980,7 +980,7 @@ object Diagnostics {
             gameTail = if (gameLog == null) emptyList() else LogTail.tailLines(gameLog, TAIL_BYTES, 40),
             ui = DiagnosticsReport.lastUi(events, 20),
             androidReport = exitReport,
-            storage = storageLines(internal, external, game),
+            storage = storageLines(internal, external, game, context.cacheDir),
             dashboard = dashboard,
             dashboardNote = dashboardNote,
             telemetry = telemetryLines(context, internal, external),
@@ -1099,12 +1099,39 @@ object Diagnostics {
      * dashboard does once, and an export that walks it again would be slow on
      * exactly the phone that is already struggling.
      */
-    private fun storageLines(internal: File, external: File?, game: File?): List<Pair<String, String>> {
-        val out = ArrayList<Pair<String, String>>(4)
+    private fun storageLines(
+        internal: File,
+        external: File?,
+        game: File?,
+        cache: File?,
+    ): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>(12)
         stat(out, "app internal", internal)
         stat(out, "app external", external)
         stat(out, "game volume", game?.parentFile)
+        // The app cache is invisible to file managers, and an orphaned
+        // import copy there can hold gigabytes; name its largest parts
+        // so a storage question can be answered from the zip alone.
+        cache?.listFiles()
+            ?.map { it.name to dirSize(it) }
+            ?.filter { it.second > 0 }
+            ?.sortedByDescending { it.second }
+            ?.take(8)
+            ?.forEach { (name, bytes) ->
+                out += "app cache/$name" to DiagnosticsReport.size(bytes)
+            }
         return out
+    }
+
+    private fun dirSize(file: File): Long {
+        if (file.isFile) return file.length()
+        var total = 0L
+        var seen = 0
+        file.walkTopDown().forEach {
+            if (it.isFile) total += it.length()
+            if (++seen > 20_000) return total
+        }
+        return total
     }
 
     private fun stat(out: MutableList<Pair<String, String>>, label: String, dir: File?) {
