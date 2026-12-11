@@ -682,11 +682,11 @@
     <string name="patch_category_intro">INTRO &amp; VIDEO</string>
     <string name="patch_category_intro_desc">Opening and title screens, videos, cutscenes and entrance presentation. Off: the stock intro returns.</string>
     <string name="patch_category_menu">MENU &amp; UI</string>
-    <string name="patch_category_menu_desc">Main-menu backgrounds, screens and interface art. Off: the stock menu returns; gameplay is not affected.</string>
+    <string name="patch_category_menu_desc">Main-menu backgrounds, screens and interface art. The menu is bound to the patch database and unnamed components, so this switch moves them too; other categories may change with them.</string>
     <string name="patch_category_loading">LOADING</string>
     <string name="patch_category_loading_desc">Loading-screen backgrounds and transition wipes. Off: the stock loading screens return.</string>
     <string name="patch_category_music">MUSIC &amp; AUDIO</string>
-    <string name="patch_category_music_desc">Songs and the other sound files packed with them, such as chants or effects when the pack includes them. They cannot be separated inside one file. Off: all audio in these files returns to stock.</string>
+    <string name="patch_category_music_desc">Songs and the other sound files packed with them, such as chants or effects when the pack includes them. The playlist lives in the patch database, so this switch moves the database and unnamed components too; other categories may change with them.</string>
     <string name="patch_category_ball_boots">BALL, BOOTS &amp; GLOVES</string>
     <string name="patch_category_ball_boots_desc">Balls, boots and goalkeeper gloves. Off: the stock ones return.</string>
     <string name="patch_category_turf_adboard">TURF &amp; AD BOARDS</string>

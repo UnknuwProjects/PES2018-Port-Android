@@ -180,6 +180,39 @@ object PatchContents {
         category in STOCK_PRESENTATION ||
             (verdict?.presentationPercent ?: 0) >= 50
 
+    /**
+     * Categories that do not stand alone. A pack's menu and music are
+     * bound to its core components: the database component carries the
+     * configuration and playlist that point at them (and sits last in
+     * the list, over the rest), and a component nothing could name may
+     * hold more of the same. Switching menu or music off while the core
+     * stays on changed nothing on the device — the patch menu and
+     * songs kept playing — so the category switch moves the core with
+     * it, both ways. The per-file switches stay manual for anyone who
+     * wants the pieces apart anyway.
+     */
+    val BOUND_TO_CORE: Set<PatchContentCategory> = setOf(
+        PatchContentCategory.MENU,
+        PatchContentCategory.MUSIC,
+    )
+
+    /** A core component: the database, or one nothing could name. */
+    fun isCore(category: PatchContentCategory): Boolean =
+        category == PatchContentCategory.DATABASE ||
+            category == PatchContentCategory.OTHER
+
+    /**
+     * Whether toggling [category] also toggles a component of
+     * [itemCategory]: its own components always, plus the core when the
+     * category is bound to it.
+     */
+    fun togglesWith(
+        category: PatchContentCategory,
+        itemCategory: PatchContentCategory,
+    ): Boolean =
+        itemCategory == category ||
+            (category in BOUND_TO_CORE && isCore(itemCategory))
+
     fun items(plan: PatchPlan): List<PatchContentItem> = plan.cpks.map { cpk ->
         // The inner files outrank the file name: a numbered CPK full of
         // menu textures is a menu component, whatever it is called. The

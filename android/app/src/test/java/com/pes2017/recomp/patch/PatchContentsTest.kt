@@ -20,6 +20,47 @@ class PatchContentsTest {
     val temp = TemporaryFolder()
 
     @Test
+    fun menuAndMusicMoveTheCoreWithThem() {
+        // The device verdict behind this: menu/music off with the core
+        // left on changed nothing in the game.
+        for (bound in listOf(
+            PatchContentCategory.MENU,
+            PatchContentCategory.MUSIC,
+        )) {
+            assertTrue(PatchContents.togglesWith(bound, bound))
+            assertTrue(
+                PatchContents.togglesWith(
+                    bound, PatchContentCategory.DATABASE,
+                ),
+            )
+            assertTrue(
+                PatchContents.togglesWith(
+                    bound, PatchContentCategory.OTHER,
+                ),
+            )
+            assertFalse(
+                PatchContents.togglesWith(bound, PatchContentCategory.KIT),
+            )
+        }
+        // Other categories move only themselves, core included.
+        assertTrue(
+            PatchContents.togglesWith(
+                PatchContentCategory.KIT, PatchContentCategory.KIT,
+            ),
+        )
+        assertFalse(
+            PatchContents.togglesWith(
+                PatchContentCategory.KIT, PatchContentCategory.DATABASE,
+            ),
+        )
+        assertFalse(
+            PatchContents.togglesWith(
+                PatchContentCategory.DATABASE, PatchContentCategory.MENU,
+            ),
+        )
+    }
+
+    @Test
     fun categoriesComeFromNamesAndUnknownStaysUnknown() {
         assertEquals(
             PatchContentCategory.INTRO,

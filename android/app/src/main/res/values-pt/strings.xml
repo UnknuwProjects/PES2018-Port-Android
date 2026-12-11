@@ -676,11 +676,11 @@
     <string name="patch_category_intro">INTRO E VÍDEO</string>
     <string name="patch_category_intro_desc">Telas de abertura e título, vídeos, cenas e apresentação de entrada. Desligado: a intro original volta.</string>
     <string name="patch_category_menu">MENU E INTERFACE</string>
-    <string name="patch_category_menu_desc">Fundos do menu principal, telas e imagens da interface. Desligado: o menu original volta; a jogabilidade não é afetada.</string>
+    <string name="patch_category_menu_desc">Fundos do menu principal, telas e imagens da interface. O menu está ligado ao banco de dados do patch e aos componentes sem nome, então este interruptor também os move; outras categorias podem mudar junto.</string>
     <string name="patch_category_loading">LOADING</string>
     <string name="patch_category_loading_desc">Fundos de loading e transições entre telas. Desligado: as telas de loading originais voltam.</string>
     <string name="patch_category_music">MÚSICA E ÁUDIO</string>
-    <string name="patch_category_music_desc">Músicas e os outros arquivos de som junto delas, como cantos ou efeitos se o patch os incluir. Não dá para separar dentro de um arquivo. Desligado: todo o áudio destes arquivos volta ao original.</string>
+    <string name="patch_category_music_desc">Músicas e os outros arquivos de som junto delas, como cantos ou efeitos se o patch os incluir. A lista de músicas fica no banco de dados do patch, então este interruptor também move o banco de dados e os componentes sem nome; outras categorias podem mudar junto.</string>
     <string name="patch_category_ball_boots">BOLA, CHUTEIRAS E LUVAS</string>
     <string name="patch_category_ball_boots_desc">Bolas, chuteiras e luvas de goleiro. Desligado: os originais voltam.</string>
     <string name="patch_category_turf_adboard">GRAMADO E PLACAS</string>

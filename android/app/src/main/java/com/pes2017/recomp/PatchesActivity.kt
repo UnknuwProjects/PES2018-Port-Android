@@ -626,7 +626,22 @@ class PatchesActivity : LocalizedActivity() {
             categorySwitch.setOnCheckedChangeListener { _, checked ->
                 if (!syncingContents) {
                     syncingContents = true
-                    itemSwitches.forEach { it.isChecked = checked }
+                    // Menu and music are bound to the core components;
+                    // moving the category moves them too, or nothing
+                    // visibly changes in the game.
+                    contentSwitches.forEach { (name, switch) ->
+                        val itemCategory = contentCategories[name]
+                        if (itemCategory != null &&
+                            PatchContents.togglesWith(category, itemCategory)
+                        ) {
+                            switch.isChecked = checked
+                        }
+                    }
+                    contentCategorySwitches.forEach { (other, switch) ->
+                        switch.isChecked = contentSwitches.entries
+                            .filter { contentCategories[it.key] == other }
+                            .all { it.value.isChecked }
+                    }
                     syncingContents = false
                     syncContentsApply()
                 }

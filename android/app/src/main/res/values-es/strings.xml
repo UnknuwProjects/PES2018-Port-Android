@@ -676,11 +676,11 @@
     <string name="patch_category_intro">INTRO Y VÍDEO</string>
     <string name="patch_category_intro_desc">Pantallas de apertura y título, vídeos, escenas y presentación de entrada. Apagado: vuelve la intro original.</string>
     <string name="patch_category_menu">MENÚ E INTERFAZ</string>
-    <string name="patch_category_menu_desc">Fondos del menú principal, pantallas e imágenes de la interfaz. Apagado: vuelve el menú original; el juego no se ve afectado.</string>
+    <string name="patch_category_menu_desc">Fondos del menú principal, pantallas e imágenes de la interfaz. El menú está ligado a la base de datos del parche y a los componentes sin nombre, así que este interruptor también los mueve; otras categorías pueden cambiar con ellos.</string>
     <string name="patch_category_loading">CARGA</string>
     <string name="patch_category_loading_desc">Fondos de carga y transiciones entre pantallas. Apagado: vuelven las pantallas de carga originales.</string>
     <string name="patch_category_music">MÚSICA Y AUDIO</string>
-    <string name="patch_category_music_desc">Canciones y los demás archivos de sonido incluidos con ellas, como cánticos o efectos si el parche los trae. No se pueden separar dentro de un archivo. Apagado: todo el audio de estos archivos vuelve al original.</string>
+    <string name="patch_category_music_desc">Canciones y los demás archivos de sonido incluidos con ellas, como cánticos o efectos si el parche los trae. La lista de canciones vive en la base de datos del parche, así que este interruptor también mueve la base de datos y los componentes sin nombre; otras categorías pueden cambiar con ellos.</string>
     <string name="patch_category_ball_boots">BALÓN, BOTAS Y GUANTES</string>
     <string name="patch_category_ball_boots_desc">Balones, botas y guantes de portero. Apagado: vuelven los originales.</string>
     <string name="patch_category_turf_adboard">CÉSPED Y VALLAS</string>

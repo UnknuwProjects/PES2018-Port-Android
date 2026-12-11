@@ -131,6 +131,8 @@ class PatchImportActivity : LocalizedActivity() {
     private val componentSwitches = LinkedHashMap<String, SwitchCompat>()
     private val componentCategories = HashMap<String, PatchContentCategory>()
     private val componentVerdicts = HashMap<String, PatchContentVerdict?>()
+    private val componentCategorySwitches =
+        HashMap<PatchContentCategory, SwitchCompat>()
 
     /** Guards the master/component switch sync against recursion. */
     private var syncingComponents = false
@@ -902,6 +904,7 @@ class PatchImportActivity : LocalizedActivity() {
         componentSwitches.clear()
         componentCategories.clear()
         componentVerdicts.clear()
+        componentCategorySwitches.clear()
         keepStockButton.visibility = View.GONE
         findViewById<View>(R.id.contents_heading).visibility = View.GONE
         findViewById<View>(R.id.contents_hint).visibility = View.GONE
@@ -919,6 +922,7 @@ class PatchImportActivity : LocalizedActivity() {
         componentSwitches.clear()
         componentCategories.clear()
         componentVerdicts.clear()
+        componentCategorySwitches.clear()
         val grouped = PatchContents.grouped(scan)
         val hasPresentation = grouped.any { (_, items) ->
             items.any { PatchContents.keepStockOff(it.category, it.verdict) }
@@ -941,6 +945,7 @@ class PatchImportActivity : LocalizedActivity() {
                     (10 * resources.displayMetrics.density).toInt(), 0, 0, 0,
                 )
             }
+            componentCategorySwitches[category] = categorySwitch
             contentsGroup.addView(categorySwitch)
             contentsGroup.addView(
                 PatchCategoryText.explanationView(this, category),
@@ -978,7 +983,20 @@ class PatchImportActivity : LocalizedActivity() {
             categorySwitch.setOnCheckedChangeListener { _, checked ->
                 if (!syncingComponents) {
                     syncingComponents = true
-                    itemSwitches.forEach { it.isChecked = checked }
+                    // Menu and music are bound to the core components;
+                    // moving the category moves them too, or nothing
+                    // visibly changes in the game.
+                    componentSwitches.forEach { (name, switch) ->
+                        val itemCategory = componentCategories[name]
+                        if (itemCategory != null &&
+                            PatchContents.togglesWith(category, itemCategory)
+                        ) {
+                            switch.isChecked = checked
+                        }
+                    }
+                    componentCategorySwitches.forEach { (other, switch) ->
+                        switch.isChecked = itemSwitchesAllChecked(other)
+                    }
                     syncingComponents = false
                     moveChoice = null
                     syncPatchSwitch()

@@ -676,11 +676,11 @@
     <string name="patch_category_intro">INTRO &amp; VIDEO</string>
     <string name="patch_category_intro_desc">Layar pembuka dan judul, video, cutscene, dan presentasi masuk lapangan. Mati: intro bawaan kembali.</string>
     <string name="patch_category_menu">MENU &amp; UI</string>
-    <string name="patch_category_menu_desc">Latar menu utama, layar menu, dan gambar antarmuka. Mati: menu bawaan kembali; gameplay tidak berubah.</string>
+    <string name="patch_category_menu_desc">Latar menu utama, layar menu, dan gambar antarmuka. Menu terikat database patch dan komponen tidak dikenali, jadi saklar ini ikut menggerakkannya; kategori lain bisa ikut berubah.</string>
     <string name="patch_category_loading">LOADING</string>
     <string name="patch_category_loading_desc">Latar layar loading dan transisi antarlayar. Mati: loading bawaan kembali.</string>
     <string name="patch_category_music">MUSIK &amp; AUDIO</string>
-    <string name="patch_category_music_desc">Lagu dan file suara lain yang dikemas bersamanya, misalnya chant atau efek bila patch menyertakannya. Isi satu file tidak bisa dipisah. Mati: semua suara di file ini kembali bawaan.</string>
+    <string name="patch_category_music_desc">Lagu dan file suara lain yang dikemas bersamanya, misalnya chant atau efek bila patch menyertakannya. Daftar lagunya ada di database patch, jadi saklar ini ikut menggerakkan database dan komponen tidak dikenali; kategori lain bisa ikut berubah.</string>
     <string name="patch_category_ball_boots">BOLA, SEPATU &amp; SARUNG TANGAN</string>
     <string name="patch_category_ball_boots_desc">Bola, sepatu, dan sarung tangan kiper. Mati: yang bawaan kembali.</string>
     <string name="patch_category_turf_adboard">RUMPUT &amp; PAPAN IKLAN</string>
