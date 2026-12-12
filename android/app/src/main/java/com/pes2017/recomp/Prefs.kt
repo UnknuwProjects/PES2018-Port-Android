@@ -591,15 +591,17 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_PAD_P2, value).apply()
 
     /**
-     * Widen the guest's press-edge test by one history slot
-     * (PES17_REPLAY_EDGE_WIDE), so a tap the flow script samples a frame
-     * late still counts -- the replay-skip assist. Off by default: it is
-     * prepared for the case the 30 fps + frame generation pacing is what
-     * starves the edge, and only earns its place if that test says so.
-     * Read at the next start.
+     * Replay-skip assist (PES17_REPLAY_EDGE_WIDE): widen the guest's
+     * press-edge test by one history slot and answer a fresh START/A
+     * press in the demo/replay state with the title's own DEMO_SKIP,
+     * the command an exhibition replay already travels through. League
+     * and Master League replays show the same Skip/Replay Control
+     * prompt on the stock build, but the press never becomes a command
+     * there under this port's pacing. On by default; live play modes
+     * are never touched. Read at the next start.
      */
     var replayEdgeWide: Boolean
-        get() = false // removed for release: skip never proved out
+        get() = store.getBoolean(KEY_REPLAY_EDGE_WIDE, true)
         set(value) = store.edit().putBoolean(KEY_REPLAY_EDGE_WIDE, value).apply()
 
     var vibration: Boolean

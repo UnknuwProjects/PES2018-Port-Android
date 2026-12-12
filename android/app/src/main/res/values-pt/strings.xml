@@ -847,6 +847,6 @@
     <string name="gamepad_axis_auto">Automático</string>
     <string name="gamepad_axis_invert">Inverter</string>
     <string name="replay_edge_wide">Ajuda para pular replay</string>
-    <string name="replay_edge_wide_hint">Permite que um toque lido um frame atrasado ainda pule um replay. Experimente se os replays não pulam a 30 fps com geração de frames. Vale na próxima inicialização.</string>
+    <string name="replay_edge_wide_hint">Permite que START/A pule replays de gol na liga e na Liga Master, como no amistoso. Ligado por padrão. Vale na próxima inicialização.</string>
     <string name="battery_saver_on">A economia de bateria está ligada: o jogo roda mais lento e menos fluido. Desligue para 60 fps.</string>
 </resources>

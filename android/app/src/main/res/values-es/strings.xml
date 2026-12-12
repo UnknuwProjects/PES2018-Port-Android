@@ -847,6 +847,6 @@
     <string name="gamepad_axis_auto">Automático</string>
     <string name="gamepad_axis_invert">Invertir</string>
     <string name="replay_edge_wide">Ayuda para saltar repeticiones</string>
-    <string name="replay_edge_wide_hint">Permite que un toque leído un frame tarde salte una repetición. Pruébalo si las repeticiones no se saltan a 30 fps con generación de frames. Se aplica en el siguiente inicio.</string>
+    <string name="replay_edge_wide_hint">Permite que START/A salte las repeticiones de gol en liga y Liga Master, como en exhibición. Activado por defecto. Se aplica en el siguiente inicio.</string>
     <string name="battery_saver_on">El ahorro de batería está activado: el juego va más lento y menos fluido. Desactívalo para 60 fps.</string>
 </resources>

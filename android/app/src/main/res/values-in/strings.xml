@@ -847,6 +847,6 @@
     <string name="gamepad_axis_auto">Otomatis</string>
     <string name="gamepad_axis_invert">Dibalik</string>
     <string name="replay_edge_wide">Bantuan skip replay</string>
-    <string name="replay_edge_wide_hint">Membuat input yang terbaca terlambat satu frame tetap bisa melewati replay. Coba ini jika replay tidak bisa di-skip pada 30 fps dengan frame generation. Berlaku saat game dibuka berikutnya.</string>
+    <string name="replay_edge_wide_hint">Membuat START/A bisa melewati replay gol di pertandingan liga dan Liga Master, seperti exhibition. Menyala secara bawaan. Berlaku saat game dibuka berikutnya.</string>
     <string name="battery_saver_on">Penghemat baterai aktif: game berjalan lebih lambat dan kurang mulus. Matikan untuk 60 fps.</string>
 </resources>
