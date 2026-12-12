@@ -21,17 +21,31 @@ object MlFundsApply {
 
     /** Throws with a readable reason when the budgets cannot be written. */
     fun apply(context: Context, prefs: Prefs, slot: MlFunds.Slot, transfer: Long, salary: Long) {
+        val data = slot.dataBin.readBytes()
+        if (!MlFunds.write(data, transfer, salary)) {
+            throw IllegalStateException("budget block not recognised")
+        }
+        applyBytes(context, prefs, slot, data, "data.bin.ml-funds")
+    }
+
+    /**
+     * The same backup-then-swap for an already-edited save, shared with
+     * the squad cheats so every save edit behaves the same way.
+     */
+    fun applyBytes(
+        context: Context,
+        prefs: Prefs,
+        slot: MlFunds.Slot,
+        data: ByteArray,
+        stagingName: String,
+    ) {
         // A way back first, with the automatic backups.
         val backupDir = SaveBackup.automaticDir(context).apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         File(backupDir, "auto-$stamp.zip").outputStream().use { out ->
             SaveBackup.write(SaveBackup.savesDir(context, prefs), out)
         }
-        val data = slot.dataBin.readBytes()
-        if (!MlFunds.write(data, transfer, salary)) {
-            throw IllegalStateException("budget block not recognised")
-        }
-        val staging = File(slot.dataBin.parentFile, "data.bin.ml-funds")
+        val staging = File(slot.dataBin.parentFile, stagingName)
         staging.writeBytes(data)
         if (!staging.renameTo(slot.dataBin)) {
             staging.delete()

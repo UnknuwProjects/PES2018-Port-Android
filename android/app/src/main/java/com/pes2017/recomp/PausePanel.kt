@@ -171,8 +171,10 @@ class PausePanel(
     private lateinit var lockFpsSwitch: SwitchCompat
     private lateinit var cheatSwitches: List<Pair<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>>
 
-    // The Master League funds overlay, over the panel.
+    // The Master League save overlay, over the panel: funds and squad.
     private lateinit var mlOverlay: View
+    private lateinit var mlTitle: TextView
+    private lateinit var mlNote: TextView
     private lateinit var mlStatus: TextView
     private lateinit var mlSlotsScroll: ScrollView
     private lateinit var mlSlots: LinearLayout
@@ -180,9 +182,15 @@ class PausePanel(
     private lateinit var mlEditTitle: TextView
     private lateinit var mlTransfer: EditText
     private lateinit var mlSalary: EditText
+    private lateinit var mlSquadActions: View
+    private lateinit var mlSquadTitle: TextView
+    private lateinit var mlSquadButtons: List<Button>
     private lateinit var mlBack: Button
     private lateinit var mlApply: Button
     private var mlChosen: MlFunds.Slot? = null
+    private var mlTeam: MlSquad.Team? = null
+    private var mlSquadMode = false
+    private var mlStep = 0 // 0 saves, 1 teams or figures, 2 squad actions
 
     // Live colour-grade widgets (Graphics page): stored and pushed to
     // the presenter the moment a slider moves, never staged.
@@ -1051,6 +1059,8 @@ class PausePanel(
 
     private fun bindMlFunds(panel: View) {
         mlOverlay = panel.findViewById(R.id.panel_ml_overlay)
+        mlTitle = panel.findViewById(R.id.panel_ml_title)
+        mlNote = panel.findViewById(R.id.panel_ml_note)
         mlStatus = panel.findViewById(R.id.panel_ml_status)
         mlSlotsScroll = panel.findViewById(R.id.panel_ml_slots_scroll)
         mlSlots = panel.findViewById(R.id.panel_ml_slots)
@@ -1058,18 +1068,38 @@ class PausePanel(
         mlEditTitle = panel.findViewById(R.id.panel_ml_edit_title)
         mlTransfer = panel.findViewById(R.id.panel_ml_transfer)
         mlSalary = panel.findViewById(R.id.panel_ml_salary)
+        mlSquadActions = panel.findViewById(R.id.panel_ml_squad_actions)
+        mlSquadTitle = panel.findViewById(R.id.panel_ml_squad_title)
+        mlSquadButtons = listOf(
+            panel.findViewById(R.id.panel_ml_squad_max),
+            panel.findViewById(R.id.panel_ml_squad_young),
+            panel.findViewById(R.id.panel_ml_squad_form),
+        )
         mlBack = panel.findViewById(R.id.panel_ml_back)
         mlApply = panel.findViewById(R.id.panel_ml_apply)
         panel.findViewById<View>(R.id.panel_cheat_ml_funds_row)
-            .setOnClickListener { openMlFunds() }
+            .setOnClickListener { openMlFunds(squad = false) }
+        panel.findViewById<View>(R.id.panel_cheat_ml_squad_row)
+            .setOnClickListener { openMlFunds(squad = true) }
         mlOverlay.setOnClickListener { mlBackStep() }
         mlBack.setOnClickListener { mlBackStep() }
         mlApply.setOnClickListener { applyMlFunds() }
+        mlSquadButtons[0].setOnClickListener { applyMlSquad(MlSquad.Action.MAX) }
+        mlSquadButtons[1].setOnClickListener { applyMlSquad(MlSquad.Action.YOUNG) }
+        mlSquadButtons[2].setOnClickListener { applyMlSquad(MlSquad.Action.FORM) }
     }
 
-    private fun openMlFunds() {
+    private fun openMlFunds(squad: Boolean) {
+        mlSquadMode = squad
+        mlStep = 0
         mlChosen = null
+        mlTeam = null
+        mlTitle.setText(
+            if (squad) R.string.panel_cheat_ml_squad else R.string.panel_cheat_ml_funds,
+        )
+        mlNote.setText(if (squad) R.string.panel_ml_squad_note else R.string.panel_ml_note)
         mlEdit.visibility = View.GONE
+        mlSquadActions.visibility = View.GONE
         mlApply.visibility = View.GONE
         mlSlotsScroll.visibility = View.VISIBLE
         mlBack.setText(R.string.cancel)
@@ -1118,29 +1148,126 @@ class PausePanel(
 
     private fun chooseMlSlot(slot: MlFunds.Slot) {
         mlChosen = slot
+        mlStep = 1
+        mlBack.setText(R.string.back)
+        mlStatus.visibility = View.GONE
+        if (mlSquadMode) {
+            showMlTeams(slot)
+            return
+        }
         mlEditTitle.text = slot.name
         mlTransfer.setText(slot.budgets.transferDollars.toString())
         mlSalary.setText(slot.budgets.salaryCapDollars.toString())
         mlSlotsScroll.visibility = View.GONE
         mlEdit.visibility = View.VISIBLE
         mlApply.visibility = View.VISIBLE
-        mlBack.setText(R.string.back)
-        mlStatus.visibility = View.GONE
         mlTransfer.requestFocus()
         mlTransfer.setSelection(mlTransfer.text.length)
     }
 
-    /** Back from the figures to the list, or from the list to the panel. */
+    /** The save's teams, by the names the save itself carries. */
+    private fun showMlTeams(slot: MlFunds.Slot) {
+        mlSlots.removeAllViews()
+        mlSlotsScroll.visibility = View.VISIBLE
+        mlSquadActions.visibility = View.GONE
+        Thread {
+            val teams = try {
+                MlSquad.teams(slot.dataBin.readBytes())
+            } catch (_: Throwable) {
+                null
+            }
+            activity.runOnUiThread {
+                if (!isOpen || mlOverlay.visibility != View.VISIBLE || mlChosen != slot) {
+                    return@runOnUiThread
+                }
+                if (teams.isNullOrEmpty()) {
+                    mlStatus.text = activity.getString(R.string.ml_squad_none)
+                    mlStatus.visibility = View.VISIBLE
+                    mlBack.requestFocus()
+                    return@runOnUiThread
+                }
+                teams.forEach { team ->
+                    val row = TextView(activity).apply {
+                        text = activity.getString(
+                            R.string.ml_squad_team, team.name, team.resolved,
+                        )
+                        setTextColor(ContextCompat.getColor(activity, R.color.pes_on_dark))
+                        textSize = 14f
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        setBackgroundResource(R.drawable.bg_pause_row)
+                        isClickable = true
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        foreground = ContextCompat.getDrawable(
+                            activity, R.drawable.bg_pause_focus,
+                        )?.constantState?.newDrawable()?.mutate()
+                        setOnClickListener { chooseMlTeam(team) }
+                    }
+                    mlSlots.addView(row)
+                }
+                mlSlots.getChildAt(0)?.requestFocus()
+            }
+        }.start()
+    }
+
+    private fun chooseMlTeam(team: MlSquad.Team) {
+        mlTeam = team
+        mlStep = 2
+        mlSquadTitle.text = activity.getString(
+            R.string.ml_squad_team, team.name, team.resolved,
+        )
+        mlSlotsScroll.visibility = View.GONE
+        mlSquadActions.visibility = View.VISIBLE
+        mlStatus.visibility = View.GONE
+        mlSquadButtons[0].requestFocus()
+    }
+
+    private fun applyMlSquad(action: MlSquad.Action) {
+        val slot = mlChosen ?: return
+        val team = mlTeam ?: return
+        mlSquadButtons.forEach { it.isEnabled = false }
+        Thread {
+            val message = try {
+                val result = MlSquad.apply(slot.dataBin.readBytes(), team.index, action)
+                    ?: throw IllegalStateException(
+                        activity.getString(R.string.ml_squad_none),
+                    )
+                MlFundsApply.applyBytes(activity, prefs, slot, result.data, "data.bin.ml-squad")
+                activity.getString(R.string.ml_squad_done, slot.name, result.edited)
+            } catch (t: Throwable) {
+                activity.getString(
+                    R.string.ml_squad_failed, t.message ?: t.javaClass.simpleName,
+                )
+            }
+            activity.runOnUiThread {
+                mlSquadButtons.forEach { it.isEnabled = true }
+                mlStatus.text = message
+                mlStatus.visibility = View.VISIBLE
+            }
+        }.start()
+    }
+
+    /** Back one step: actions to teams, teams or figures to saves, saves out. */
     private fun mlBackStep() {
-        if (mlEdit.visibility == View.VISIBLE) {
-            mlChosen = null
-            mlEdit.visibility = View.GONE
-            mlApply.visibility = View.GONE
-            mlSlotsScroll.visibility = View.VISIBLE
-            mlBack.setText(R.string.cancel)
-            mlSlots.getChildAt(0)?.requestFocus()
-        } else {
-            mlOverlay.visibility = View.GONE
+        when {
+            mlStep == 2 -> {
+                mlTeam = null
+                mlStep = 1
+                mlSquadActions.visibility = View.GONE
+                mlSlotsScroll.visibility = View.VISIBLE
+                mlStatus.visibility = View.GONE
+                mlSlots.getChildAt(0)?.requestFocus()
+            }
+            mlStep == 1 -> {
+                mlChosen = null
+                mlStep = 0
+                mlEdit.visibility = View.GONE
+                mlApply.visibility = View.GONE
+                mlBack.setText(R.string.cancel)
+                mlStatus.visibility = View.GONE
+                openMlFunds(mlSquadMode)
+            }
+            else -> mlOverlay.visibility = View.GONE
         }
     }
 
@@ -1330,6 +1457,7 @@ class PausePanel(
         if (view.visibility != View.VISIBLE) return
         if (view is Button || view is SwitchCompat || view is RadioButton || view is SeekBar ||
             view.id == R.id.panel_cheat_ml_funds_row ||
+            view.id == R.id.panel_cheat_ml_squad_row ||
             (overlay && view.isClickable && view is TextView) ||
             (overlay && view is EditText)
         ) {
@@ -1345,7 +1473,8 @@ class PausePanel(
     private fun prepareFocus(panel: View) {
         val wash = ContextCompat.getDrawable(activity, R.drawable.bg_pause_focus)
         fun walk(view: View) {
-            if (view.id == R.id.panel_cheat_ml_funds_row) {
+            if (view.id == R.id.panel_cheat_ml_funds_row ||
+                view.id == R.id.panel_cheat_ml_squad_row) {
                 view.isFocusable = true
                 view.isFocusableInTouchMode = true
                 view.foreground = wash?.constantState?.newDrawable()?.mutate()

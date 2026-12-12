@@ -1242,6 +1242,39 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/panel_cheat_ml_squad_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pause_row"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-condensed"
+                            android:text="@string/panel_cheat_ml_squad"
+                            android:textColor="@color/pes_on_dark"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingEnd="10dp"
+                            android:text="@string/panel_cheat_ml_squad_where"
+                            android:textColor="@color/pes_panel_muted"
+                            android:textSize="12sp"
+                            android:textStyle="italic" />
+                    </LinearLayout>
+
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:alpha="0.55"
@@ -1682,6 +1715,7 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/panel_ml_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
@@ -1693,6 +1727,7 @@
                 android:textStyle="bold|italic" />
 
             <TextView
+                android:id="@+id/panel_ml_note"
                 style="@style/PanelHint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -1765,6 +1800,47 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/ml_funds_hint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/panel_ml_squad_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/panel_ml_squad_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-condensed"
+                    android:textColor="@color/pes_on_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_max"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_max" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_young"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_young" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_form"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_form" />
             </LinearLayout>
 
             <LinearLayout
