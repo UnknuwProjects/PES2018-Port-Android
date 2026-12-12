@@ -10,10 +10,22 @@
 // gate that waits for a dive kind to convert in mode 2 can never fire,
 // however it is widened by mode or phase: the human's START/A never
 // becomes a command there. The assist therefore watches the live pad
-// itself and, on a fresh START/A press in mode 2, answers one command
+// itself and, on a fresh START/A press in mode 2, answers commands
 // with DEMO_SKIP (42), the kind the stock remap produces for a dive in
 // mode 2 phase 5. Live play (modes 1 and 3) is never touched: kind 9
 // forced there froze movement on device.
+//
+// The 2026-12-12 videos name the visible half of the same split: the
+// other build's league replay draws the exhibition-style "Skip /
+// Replay Control" prompt at the bottom left and skips, while a Master
+// League replay here draws no A/START prompt at all. That prompt is
+// the phase 5 replay-control state; the ML replay log sits in mode 2
+// phase 1 with owner 255 for the whole replay, so the stock remap
+// gate (phase 5, owner matching the caller) never opens and no prompt
+// is drawn. There is no skip patch in the other APK (dissected
+// 2026-12-07: upstream v0.3.2 plus a cheat menu, no input/replay
+// change) -- its replay simply reaches the control state. The assist
+// does not fake the prompt; it makes the press work without one.
 #pragma once
 
 #include <cstdint>
@@ -50,6 +62,48 @@ namespace replay_skip
         return assistOn && mode == 2 && pressEdge;
     }
 
+    // One tap, answered for every player id once. The mapper call that
+    // happens to coincide with the press poll belongs to whichever
+    // pitch player the title is mapping at that instant -- the log
+    // shows callers 0, 6 and 10 in one replay, and the human controls
+    // whichever id the cursor is on -- so answering only that single
+    // call can hand DEMO_SKIP to a CPU player's command path, where
+    // nothing consumes it. The latch instead arms on the press edge
+    // and answers the next mapper call of each player id (0-23) with
+    // DEMO_SKIP, bounded to one injection per id, until the window
+    // expires or the state leaves mode 2 (the skip landed, or the
+    // replay ended on its own). Live modes disarm it untouched.
+    struct SkipLatch
+    {
+        static constexpr int64_t kWindowMs = 1000;
+        int64_t armedUntilMs = -1;
+        uint32_t answered = 0; // one bit per player id
+
+        void Arm(int64_t nowMs)
+        {
+            armedUntilMs = nowMs + kWindowMs;
+            answered = 0;
+        }
+        bool Armed(int64_t nowMs) const { return nowMs <= armedUntilMs; }
+        void Disarm() { armedUntilMs = -1; answered = 0; }
+
+        // True when this mapper call should be answered DEMO_SKIP.
+        bool Answer(bool assistOn, uint32_t mode, uint32_t player,
+                    int64_t nowMs)
+        {
+            if (!assistOn || mode != 2)
+            {
+                if (mode != 2) Disarm();
+                return false;
+            }
+            if (!Armed(nowMs) || player >= 24) return false;
+            const uint32_t bit = 1u << player;
+            if (answered & bit) return false;
+            answered |= bit;
+            return true;
+        }
+    };
+
     // Which competition the match belongs to, for the log-only trigger
     // census: Exhibition replays skip on device, Master League replays
     // are reported stuck, and the census exists to name where their
@@ -81,6 +135,10 @@ namespace replay_skip
             return name.size() >= prefix.size() &&
                    name.compare(0, prefix.size(), prefix) == 0;
         };
+        // ExhibiUgcCheck runs before every match, Master League
+        // included (2026-12-12 ML log: it labelled the whole ML match
+        // "exhibition"), so it must not set the context.
+        if (name == "Exhibition/ExhibiUgcCheck") return current;
         if (starts("Exhibition/")) return Context::Exhibition;
         if (starts("ML/") || name.find("MasterLeague") != std::string_view::npos)
             return Context::MasterLeague;

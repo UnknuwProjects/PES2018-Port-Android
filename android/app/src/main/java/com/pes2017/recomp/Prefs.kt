@@ -594,10 +594,10 @@ class Prefs(context: Context) {
      * Replay-skip assist (PES17_REPLAY_EDGE_WIDE): widen the guest's
      * press-edge test by one history slot and answer a fresh START/A
      * press in the demo/replay state with the title's own DEMO_SKIP,
-     * the command an exhibition replay already travels through. League
-     * and Master League replays show the same Skip/Replay Control
-     * prompt on the stock build, but the press never becomes a command
-     * there under this port's pacing. On by default; live play modes
+     * the command an exhibition replay already travels through. A
+     * Master League replay draws no Skip/Replay Control prompt at all
+     * (it never reaches the phase 5 control state), so the press
+     * never becomes a command there. On by default; live play modes
      * are never touched. Read at the next start.
      */
     var replayEdgeWide: Boolean

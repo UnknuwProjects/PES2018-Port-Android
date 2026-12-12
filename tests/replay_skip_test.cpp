@@ -71,12 +71,33 @@ int main()
         if (InjectDemoSkip(true, step.mode, run.Update(step.down))) injected++;
     Check(injected == 1, "exactly one injection in the logged sequence");
 
+    // The latch: one tap answers each player id once inside the
+    // window, so DEMO_SKIP reaches the human's command path whichever
+    // id the cursor is on, and nothing outside mode 2 is answered.
+    SkipLatch latch;
+    Check(!latch.Answer(true, 2, 10, 1000), "unarmed latch answers nothing");
+    latch.Arm(1000);
+    Check(latch.Answer(true, 2, 10, 1005), "first id answered");
+    Check(!latch.Answer(true, 2, 10, 1006), "same id not answered twice");
+    Check(latch.Answer(true, 2, 6, 1007), "another id answered");
+    Check(latch.Answer(true, 2, 0, 1999), "window still open at 999 ms");
+    Check(!latch.Answer(true, 2, 1, 2001), "window expired");
+    latch.Arm(3000);
+    Check(!latch.Answer(true, 1, 10, 3005), "live play never answered");
+    Check(!latch.Answer(true, 2, 10, 3010), "leaving mode 2 disarms");
+    latch.Arm(4000);
+    Check(!latch.Answer(false, 2, 10, 4005), "assist off answers nothing");
+    Check(!latch.Answer(true, 2, 24, 4005), "id out of range answers nothing");
+
     // Trigger-census context: Exhibition and ML set it, the match
     // procedures keep it, the top menu clears it, other competitions
     // read as Other, and an unrecognised name changes nothing.
     Check(ContextForProcedure("Exhibition/ExhibiMatchInit", Context::Unknown) ==
               Context::Exhibition,
           "exhibition procedure sets exhibition");
+    Check(ContextForProcedure("Exhibition/ExhibiUgcCheck", Context::MasterLeague) ==
+              Context::MasterLeague,
+          "UGC check before an ML match keeps ML context");
     Check(ContextForProcedure("ML/ML", Context::Unknown) == Context::MasterLeague,
           "ML procedure sets master league");
     Check(ContextForProcedure("Match/MatchReplay", Context::MasterLeague) ==

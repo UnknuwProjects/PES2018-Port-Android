@@ -185,8 +185,10 @@ namespace
 // nothing about why. The switch is NOT log-only: beside the widened
 // edge (sub_82A92210) it forces the title's own DEMO_SKIP remap
 // (sub_82A971B8 below) in the demo match modes, where the stock remap
-// gate never opens in a Master League replay. The census counts, per
-// competition context (exhibition / master-league / other, from the
+// gate never opens in a Master League replay (mode 2 phase 1, owner
+// 255, no Skip/Replay Control prompt drawn -- the prompt belongs to
+// the phase 5 control state the other build's league replay reaches).
+// The census counts, per competition context (exhibition / master-league / other, from the
 // procedure names), the triggers a skip can travel through: demo-state
 // entries, START/A press edges in and out of demo mode, dive and
 // DEMO_SKIP kinds from the command mapper, stock remap conversions,
@@ -422,6 +424,11 @@ namespace replayprobe
     // is read at most every 8 ms; Buttons() does not consume the
     // look accumulator the way Poll() does. Every edge is logged
     // with the match state it landed in, injected or not.
+    // The latch it arms, answered per player id by the command
+    // mapper below (replay_skip::SkipLatch).
+    replay_skip::SkipLatch gSkipLatch;
+    std::mutex gSkipLatchMutex;
+
     bool SkipPressEdge(const LockGate& gate, bool assist)
     {
         static std::mutex mutex;
@@ -452,9 +459,14 @@ namespace replayprobe
              "phase %u owner %u%s",
              replay_skip::ContextName(Context()), (unsigned long long)edges,
              gate.mode, gate.phase, gate.owner,
-             gate.demo ? (assist ? " (demo: DEMO_SKIP injected)"
+             gate.demo ? (assist ? " (demo: DEMO_SKIP latch armed)"
                                  : " (demo, assist off: log only)")
                        : " (not demo)");
+        if (assist && gate.demo)
+        {
+            std::lock_guard<std::mutex> latchLock(gSkipLatchMutex);
+            gSkipLatch.Arm(now);
+        }
         return true;
     }
 }
@@ -669,9 +681,10 @@ GUEST_HOOK(82A971B8)
 // the live pad is watched: the mapper runs constantly through a
 // match, including the mode 2 demo stretches, so a fresh START/A
 // press there can be answered with DEMO_SKIP even though the title
-// generates no dive kind for the human in that state. One press
-// injects once; a button held into the replay injects nothing, and
-// modes 1 and 3 (live play) are never answered differently. State
+// generates no dive kind for the human in that state. One press arms
+// the latch, which answers each player id once (the coinciding call
+// may belong to a CPU player); a button held into the replay arms
+// nothing, and modes 1 and 3 (live play) are never answered differently. State
 // transitions and every press edge are logged, so one run shows
 // what state the replay was in, whether the press was seen, whether
 // DEMO_SKIP was injected, and whether the state then changed.
@@ -682,11 +695,20 @@ GUEST_HOOK(82A97400)
     const uint32_t action = ctx.r5.u32;
     const replayprobe::LockGate gate = replayprobe::Gate();
     replayprobe::NoteState(gate);
-    const bool pressEdge = replayprobe::SkipPressEdge(gate, assist);
+    replayprobe::SkipPressEdge(gate, assist); // arms the latch on a press
     GUEST_ORIG(82A97400)(ctx, base);
     uint32_t kind = ctx.r3.u32;
     bool injected = false;
-    if (replay_skip::InjectDemoSkip(assist, gate.mode, pressEdge))
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
+    bool answer = false;
+    {
+        std::lock_guard<std::mutex> latchLock(replayprobe::gSkipLatchMutex);
+        answer = replayprobe::gSkipLatch.Answer(assist, gate.mode, player,
+                                                nowMs);
+    }
+    if (answer)
     {
         kind = replay_skip::kDemoSkip;
         ctx.r3.u64 = kind;
