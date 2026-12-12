@@ -33,13 +33,12 @@ object MlFunds {
 
     data class Budgets(val transferDollars: Long, val salaryCapDollars: Long)
 
-    data class Slot(val name: String, val dataBin: File, val budgets: Budgets)
+    data class Slot(val name: String, val dataBin: File, val budgets: Budgets, val lastModified: Long)
 
-    /** The ML slots under [saves] whose budget block reads cleanly. */
+    /** The ML slots under [saves] whose budget block reads cleanly, newest first. */
     fun slots(saves: File): List<Slot> =
         saves.listFiles()
             ?.filter { it.isDirectory && ML_SLOT.matches(it.name) }
-            ?.sortedBy { it.name }
             ?.mapNotNull { dir ->
                 val dataBin = File(dir, "data.bin")
                 val budgets = try {
@@ -47,8 +46,9 @@ object MlFunds {
                 } catch (_: Throwable) {
                     null
                 }
-                budgets?.let { Slot(dir.name, dataBin, it) }
+                budgets?.let { Slot(dir.name, dataBin, it, dataBin.lastModified()) }
             }
+            ?.sortedByDescending { it.lastModified }
             ?: emptyList()
 
     private val ML_SLOT = Regex("ML\\d{8}")

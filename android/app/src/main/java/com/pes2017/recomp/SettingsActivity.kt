@@ -582,11 +582,15 @@ class SettingsActivity : LocalizedActivity() {
                         .setPositiveButton(android.R.string.ok, null).show()
                     return@runOnUiThread
                 }
+                val whenSaved = java.text.DateFormat.getDateTimeInstance(
+                    java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT,
+                )
                 val names = slots.map {
                     getString(
                         R.string.ml_funds_slot, it.name,
                         "%,d".format(it.budgets.transferDollars),
                         "%,d".format(it.budgets.salaryCapDollars),
+                        whenSaved.format(java.util.Date(it.lastModified)),
                     )
                 }
                 AlertDialog.Builder(this).setTitle(R.string.ml_funds_title)
@@ -636,25 +640,7 @@ class SettingsActivity : LocalizedActivity() {
     private fun applyMlFunds(slot: MlFunds.Slot, transfer: Long, salary: Long) {
         Thread {
             val message = try {
-                // A way back first, with the automatic backups.
-                val backupDir = SaveBackup.automaticDir(this).apply { mkdirs() }
-                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
-                    .format(java.util.Date())
-                java.io.File(backupDir, "auto-$stamp.zip").outputStream().use { out ->
-                    SaveBackup.write(SaveBackup.savesDir(this, prefs), out)
-                }
-                val data = slot.dataBin.readBytes()
-                if (!MlFunds.write(data, transfer, salary)) {
-                    throw IllegalStateException("budget block not recognised")
-                }
-                // Write beside the save and swap, so a failure mid-write
-                // cannot leave half a data.bin behind.
-                val staging = java.io.File(slot.dataBin.parentFile, "data.bin.ml-funds")
-                staging.writeBytes(data)
-                if (!staging.renameTo(slot.dataBin)) {
-                    staging.delete()
-                    throw IllegalStateException("could not replace data.bin")
-                }
+                MlFundsApply.apply(this, prefs, slot, transfer, salary)
                 getString(R.string.ml_funds_done, slot.name)
             } catch (t: Throwable) {
                 getString(R.string.ml_funds_failed, t.message ?: t.javaClass.simpleName)

@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 /** The Master League budget block, on synthetic saves shaped like the real ones. */
 class MlFundsTest {
@@ -65,5 +67,27 @@ class MlFundsTest {
         put(doubled, 0x2000, 10_000)
         put(doubled, 0x2000 + 16, 20_000)
         assertNull(MlFunds.read(doubled))
+    }
+
+    @Test
+    fun slotsComeNewestFirstWithTheirSaveTimes() {
+        val saves = Files.createTempDirectory("ml-slots").toFile()
+        try {
+            fun slot(name: String, modified: Long) {
+                val dir = File(saves, name).apply { mkdirs() }
+                val dataBin = File(dir, "data.bin")
+                dataBin.writeBytes(save())
+                assertTrue(dataBin.setLastModified(modified))
+            }
+            slot("ML00000000", 1_000_000L)
+            slot("ML00000001", 3_000_000L)
+            slot("ML00000002", 2_000_000L)
+            File(saves, "SYSTEM00000000").mkdirs()
+            val slots = MlFunds.slots(saves)
+            assertEquals(listOf("ML00000001", "ML00000002", "ML00000000"), slots.map { it.name })
+            assertEquals(3_000_000L, slots[0].lastModified)
+        } finally {
+            saves.deleteRecursively()
+        }
     }
 }

@@ -171,6 +171,19 @@ class PausePanel(
     private lateinit var lockFpsSwitch: SwitchCompat
     private lateinit var cheatSwitches: List<Pair<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>>
 
+    // The Master League funds overlay, over the panel.
+    private lateinit var mlOverlay: View
+    private lateinit var mlStatus: TextView
+    private lateinit var mlSlotsScroll: ScrollView
+    private lateinit var mlSlots: LinearLayout
+    private lateinit var mlEdit: View
+    private lateinit var mlEditTitle: TextView
+    private lateinit var mlTransfer: EditText
+    private lateinit var mlSalary: EditText
+    private lateinit var mlBack: Button
+    private lateinit var mlApply: Button
+    private var mlChosen: MlFunds.Slot? = null
+
     // Live colour-grade widgets (Graphics page): stored and pushed to
     // the presenter the moment a slider moves, never staged.
     private lateinit var gradeBars: List<SeekBar>
@@ -319,6 +332,7 @@ class PausePanel(
         bindStaged(panel)
         bindLive(panel)
         bindReport(panel)
+        bindMlFunds(panel)
         prepareFocus(panel)
         return panel
     }
@@ -1011,6 +1025,7 @@ class PausePanel(
 
     fun close() {
         if (!isOpen) return
+        if (::mlOverlay.isInitialized) mlOverlay.visibility = View.GONE
         view.clearFocus()
         stickDirection = 0
         sliderDirection = 0
@@ -1022,6 +1037,144 @@ class PausePanel(
         isOpen = false
     }
 
+
+    // ---- Master League funds ------------------------------------------------
+    //
+    // The save cheat behind its row on the Cheats page: an overlay in
+    // the panel's own colours listing the Master League saves newest
+    // first (slot, when it was saved, the budgets it holds), then the
+    // two figures to type. The write lands in the save file through
+    // the same path the launcher's Settings page uses, backup first;
+    // it cannot reach a career already in memory, so the overlay says
+    // to load the save again -- and not to save the running session
+    // over it first, which would undo the edit.
+
+    private fun bindMlFunds(panel: View) {
+        mlOverlay = panel.findViewById(R.id.panel_ml_overlay)
+        mlStatus = panel.findViewById(R.id.panel_ml_status)
+        mlSlotsScroll = panel.findViewById(R.id.panel_ml_slots_scroll)
+        mlSlots = panel.findViewById(R.id.panel_ml_slots)
+        mlEdit = panel.findViewById(R.id.panel_ml_edit)
+        mlEditTitle = panel.findViewById(R.id.panel_ml_edit_title)
+        mlTransfer = panel.findViewById(R.id.panel_ml_transfer)
+        mlSalary = panel.findViewById(R.id.panel_ml_salary)
+        mlBack = panel.findViewById(R.id.panel_ml_back)
+        mlApply = panel.findViewById(R.id.panel_ml_apply)
+        panel.findViewById<View>(R.id.panel_cheat_ml_funds_row)
+            .setOnClickListener { openMlFunds() }
+        mlOverlay.setOnClickListener { mlBackStep() }
+        mlBack.setOnClickListener { mlBackStep() }
+        mlApply.setOnClickListener { applyMlFunds() }
+    }
+
+    private fun openMlFunds() {
+        mlChosen = null
+        mlEdit.visibility = View.GONE
+        mlApply.visibility = View.GONE
+        mlSlotsScroll.visibility = View.VISIBLE
+        mlBack.setText(R.string.cancel)
+        mlStatus.visibility = View.GONE
+        mlSlots.removeAllViews()
+        mlOverlay.visibility = View.VISIBLE
+        Thread {
+            val slots = MlFunds.slots(SaveBackup.savesDir(activity, prefs))
+            activity.runOnUiThread {
+                if (!isOpen || mlOverlay.visibility != View.VISIBLE) return@runOnUiThread
+                if (slots.isEmpty()) {
+                    mlStatus.text = activity.getString(R.string.ml_funds_none)
+                    mlStatus.visibility = View.VISIBLE
+                    mlBack.requestFocus()
+                    return@runOnUiThread
+                }
+                val whenSaved = java.text.DateFormat.getDateTimeInstance(
+                    java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT,
+                )
+                slots.forEach { slot ->
+                    val row = TextView(activity).apply {
+                        text = activity.getString(
+                            R.string.ml_funds_slot, slot.name,
+                            "%,d".format(slot.budgets.transferDollars),
+                            "%,d".format(slot.budgets.salaryCapDollars),
+                            whenSaved.format(java.util.Date(slot.lastModified)),
+                        )
+                        setTextColor(ContextCompat.getColor(activity, R.color.pes_on_dark))
+                        textSize = 14f
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        setBackgroundResource(R.drawable.bg_pause_row)
+                        isClickable = true
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        foreground = ContextCompat.getDrawable(
+                            activity, R.drawable.bg_pause_focus,
+                        )?.constantState?.newDrawable()?.mutate()
+                        setOnClickListener { chooseMlSlot(slot) }
+                    }
+                    mlSlots.addView(row)
+                }
+                mlSlots.getChildAt(0)?.requestFocus()
+            }
+        }.start()
+    }
+
+    private fun chooseMlSlot(slot: MlFunds.Slot) {
+        mlChosen = slot
+        mlEditTitle.text = slot.name
+        mlTransfer.setText(slot.budgets.transferDollars.toString())
+        mlSalary.setText(slot.budgets.salaryCapDollars.toString())
+        mlSlotsScroll.visibility = View.GONE
+        mlEdit.visibility = View.VISIBLE
+        mlApply.visibility = View.VISIBLE
+        mlBack.setText(R.string.back)
+        mlStatus.visibility = View.GONE
+        mlTransfer.requestFocus()
+        mlTransfer.setSelection(mlTransfer.text.length)
+    }
+
+    /** Back from the figures to the list, or from the list to the panel. */
+    private fun mlBackStep() {
+        if (mlEdit.visibility == View.VISIBLE) {
+            mlChosen = null
+            mlEdit.visibility = View.GONE
+            mlApply.visibility = View.GONE
+            mlSlotsScroll.visibility = View.VISIBLE
+            mlBack.setText(R.string.cancel)
+            mlSlots.getChildAt(0)?.requestFocus()
+        } else {
+            mlOverlay.visibility = View.GONE
+        }
+    }
+
+    private fun applyMlFunds() {
+        val slot = mlChosen ?: return
+        val transfer = mlTransfer.text.toString().toLongOrNull()
+        val salary = mlSalary.text.toString().toLongOrNull()
+        if (transfer == null || salary == null ||
+            transfer !in 0..MlFunds.MAX_DOLLARS || salary !in 0..MlFunds.MAX_DOLLARS
+        ) {
+            mlStatus.text = activity.getString(R.string.ml_funds_bad_amount)
+            mlStatus.visibility = View.VISIBLE
+            return
+        }
+        mlApply.isEnabled = false
+        Thread {
+            val message = try {
+                MlFundsApply.apply(activity, prefs, slot, transfer, salary)
+                activity.getString(R.string.ml_funds_done, slot.name)
+            } catch (t: Throwable) {
+                activity.getString(
+                    R.string.ml_funds_failed, t.message ?: t.javaClass.simpleName,
+                )
+            }
+            activity.runOnUiThread {
+                mlApply.isEnabled = true
+                mlStatus.text = message
+                mlStatus.visibility = View.VISIBLE
+            }
+        }.start()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * activity.resources.displayMetrics.density).roundToInt()
 
     // ---- report a bug -------------------------------------------------------
     //
@@ -1160,6 +1313,11 @@ class PausePanel(
 
     /** Every control the pad can land on, header, page, then footer. */
     private fun focusables(): List<View> {
+        if (::mlOverlay.isInitialized && mlOverlay.visibility == View.VISIBLE) {
+            val overlay = mutableListOf<View>()
+            collectFocusable(mlOverlay, overlay, overlay = true)
+            return overlay.filter { it.isShown && it.isEnabled }
+        }
         val out = mutableListOf<View>(resumeButton, quitButton)
         collectFocusable(tabPages[tab], out)
         out.add(closeButton)
@@ -1168,14 +1326,18 @@ class PausePanel(
         return out.filter { it.isShown && it.isEnabled }
     }
 
-    private fun collectFocusable(view: View, out: MutableList<View>) {
+    private fun collectFocusable(view: View, out: MutableList<View>, overlay: Boolean = false) {
         if (view.visibility != View.VISIBLE) return
-        if (view is Button || view is SwitchCompat || view is RadioButton || view is SeekBar) {
+        if (view is Button || view is SwitchCompat || view is RadioButton || view is SeekBar ||
+            view.id == R.id.panel_cheat_ml_funds_row ||
+            (overlay && view.isClickable && view is TextView) ||
+            (overlay && view is EditText)
+        ) {
             if (view.isEnabled) out.add(view)
             return
         }
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) collectFocusable(view.getChildAt(i), out)
+            for (i in 0 until view.childCount) collectFocusable(view.getChildAt(i), out, overlay)
         }
     }
 
@@ -1183,6 +1345,11 @@ class PausePanel(
     private fun prepareFocus(panel: View) {
         val wash = ContextCompat.getDrawable(activity, R.drawable.bg_pause_focus)
         fun walk(view: View) {
+            if (view.id == R.id.panel_cheat_ml_funds_row) {
+                view.isFocusable = true
+                view.isFocusableInTouchMode = true
+                view.foreground = wash?.constantState?.newDrawable()?.mutate()
+            }
             when (view) {
                 is ScrollView -> view.isFocusable = false
                 is Button, is SwitchCompat, is RadioButton, is SeekBar -> {
@@ -1347,6 +1514,8 @@ class PausePanel(
     private fun activateFocused() {
         when (val focused = view.findFocus()) {
             is Button, is SwitchCompat, is RadioButton -> focused.performClick()
+            is TextView -> if (focused.isClickable) focused.performClick()
+            is ViewGroup -> if (focused.isClickable) focused.performClick()
             else -> Unit
         }
     }
@@ -1380,7 +1549,13 @@ class PausePanel(
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                 if (!repeat) activateFocused()
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK ->
-                if (!repeat) host.panelResume()
+                if (!repeat) {
+                    if (::mlOverlay.isInitialized && mlOverlay.visibility == View.VISIBLE) {
+                        mlBackStep()
+                    } else {
+                        host.panelResume()
+                    }
+                }
             else -> return false
         }
         return true
