@@ -9,6 +9,7 @@
 #include "match_state.h"
 #include "env.h"
 #include "replay_skip.h"
+#include "score_probe.h"
 #include "cheats.h"
 #ifdef PES17_ANDROID
 #include "android/android.h"
@@ -504,6 +505,221 @@ namespace replayprobe
     }
 }
 
+// The score cheat's probe (score_probe.h): log-only, always on like
+// the replay census, read-only. Four times a second it scans the
+// match object (16 KB), its holder (4 KB), a static window around
+// the match singleton cell (128 KB) and the heap objects the match
+// object's first 8 KB point at (up to 32, 2 KB each, named by the
+// offset holding the pointer), watching for score-shaped increments
+// and separating the ones that only happen around a goal -- live
+// play entering the mode 2 demo state -- from the clock and the
+// match counters. One match with a goal or two each way, second
+// half included, names the home and away fields; the cheat waits
+// for that verdict and writes nothing until then.
+namespace scoreprobe
+{
+    constexpr uint32_t kObjectRegion = 0, kHolderRegion = 1,
+                       kStaticRegion = 2, kFirstPtrRegion = 3;
+    constexpr uint32_t kObjectWords = 4096, kHolderWords = 1024,
+                       kStaticWords = 32768, kPtrWords = 512;
+    constexpr uint32_t kStaticBase = 0x83DD0000u;
+    constexpr uint32_t kHeapBase = 0x84100000u, kHeapEnd = 0xA0000000u;
+    constexpr uint32_t kMaxPtrs = 32;
+
+    score_probe::Probe gProbe;
+    std::mutex gMutex;
+    uint32_t gWords[kStaticWords];
+    uint32_t gTag[score_probe::kMaxRegions]{}; // holding offset, ptr regions
+    uint32_t gPrevMode = 0;
+
+    struct PtrSlot
+    {
+        uint32_t offset = 0;
+        int64_t lastSeenMs = 0;
+        bool used = false;
+    };
+    PtrSlot gPtrs[kMaxPtrs];
+
+    void RegionName(uint32_t id, char* out, size_t cap)
+    {
+        if (id == kObjectRegion)
+            std::snprintf(out, cap, "object");
+        else if (id == kHolderRegion)
+            std::snprintf(out, cap, "holder");
+        else if (id == kStaticRegion)
+            std::snprintf(out, cap, "static");
+        else
+            std::snprintf(out, cap, "ptr@object+%u", gTag[id]);
+    }
+
+    void LogChange(const char* what, const score_probe::Change& change,
+                   uint32_t mode)
+    {
+        char name[32];
+        RegionName(change.region, name, sizeof name);
+        LOGI("scoreprobe: %s %s [%08X]+%u lane %u %u->%u (mode %u, [%s])",
+             what, name, gProbe.RegionAddress(change.region),
+             change.word * 4 + change.lane, change.lane, change.from,
+             change.to, mode,
+             replay_skip::ContextName(replayprobe::Context()));
+    }
+
+    void LogCandidates(const char* why, const replayprobe::LockGate& gate)
+    {
+        score_probe::Candidate candidates[24]{};
+        const uint32_t found = gProbe.Candidates(candidates, 24);
+        LOGI("scoreprobe: candidates %s (mode %u phase %u, object %08X, "
+             "[%s], top %u)",
+             why, gate.mode, gate.phase, gate.object,
+             replay_skip::ContextName(replayprobe::Context()), found);
+        for (uint32_t i = 0; i < found; i++)
+        {
+            const score_probe::Candidate& c = candidates[i];
+            char name[32];
+            RegionName(c.region, name, sizeof name);
+            LOGI("scoreprobe: candidate #%u %s [%08X]+%u lane %u value %u "
+                 "goal-inc %u live-inc %u",
+                 i + 1, name, gProbe.RegionAddress(c.region),
+                 c.word * 4 + c.lane, c.lane, c.value, c.goalInc,
+                 c.liveInc);
+        }
+    }
+
+    void ScanRegion(uint32_t id, uint32_t address, uint32_t words,
+                    uint32_t mode, int64_t nowMs)
+    {
+        if (!EdgeReadable(address)) return;
+        // Pointed-to regions rebase silently: their targets churn
+        // with the title's allocations and would flood the log.
+        if (gProbe.SetRegion(id, address, words) && id < kFirstPtrRegion)
+        {
+            char name[32];
+            RegionName(id, name, sizeof name);
+            LOGI("scoreprobe: region %s based at %08X (%u words)", name,
+                 address, words);
+        }
+        for (uint32_t i = 0; i < words; i++)
+            gWords[i] = uint32_t(*GuestPtr<be32>(address + i * 4));
+        if (id == kObjectRegion)
+        {
+            // The replay assist's own fields: mode, phase and the two
+            // owner ids move under our hands, not the title's score.
+            gWords[4460 / 4] = gWords[5364 / 4] = gWords[4524 / 4] =
+                gWords[5776 / 4] = 0;
+        }
+        score_probe::Change changes[64]{};
+        const uint32_t logged =
+            gProbe.Scan(id, gWords, words, mode, nowMs, changes, 64);
+        const uint32_t shown = logged < 64 ? logged : 64;
+        for (uint32_t i = 0; i < shown; i++)
+            LogChange(changes[i].reset ? "reset" : "goal-window increment",
+                      changes[i], mode);
+        if (logged > shown)
+            LOGI("scoreprobe: %u more changes this scan", logged - shown);
+    }
+
+    void Tick(const replayprobe::LockGate& gate)
+    {
+        static std::atomic<int64_t> lastMs{ 0 };
+        const int64_t nowMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        int64_t last = lastMs.load(std::memory_order_relaxed);
+        if (nowMs - last < 250 ||
+            !lastMs.compare_exchange_strong(last, nowMs,
+                                            std::memory_order_relaxed))
+            return;
+        std::unique_lock<std::mutex> lock(gMutex, std::try_to_lock);
+        if (!lock.owns_lock() || !EdgeReadable(gate.object)) return;
+        static std::atomic<int> announced{ 0 };
+        if (announced++ == 0)
+            LOGI("scoreprobe: active (match object, holder, static window "
+                 "and pointed-to heap objects scanned 4x/s, goal-window "
+                 "increments separated from live ones, log-only; see "
+                 "score_probe.h)");
+
+        const uint32_t holder = replayprobe::Word(0x83DDF890u);
+        if (gate.mode >= 1 && gate.mode <= 3)
+        {
+            // Pointers first, off the object words before the buffer
+            // is reused for the other regions.
+            uint32_t ptrOffsets[kMaxPtrs], ptrTargets[kMaxPtrs];
+            uint32_t ptrCount = 0;
+            for (uint32_t i = 0; i < 2048 && ptrCount < kMaxPtrs; i++)
+            {
+                const uint32_t target =
+                    replayprobe::Word(gate.object + i * 4);
+                if (target < kHeapBase || target > kHeapEnd - kPtrWords * 4 ||
+                    (target & 3) != 0)
+                    continue;
+                if (target >= gate.object &&
+                    target < gate.object + kObjectWords * 4)
+                    continue;
+                bool seen = false;
+                for (uint32_t j = 0; j < ptrCount; j++)
+                    seen = seen || ptrTargets[j] == target;
+                if (seen) continue;
+                ptrOffsets[ptrCount] = i * 4;
+                ptrTargets[ptrCount] = target;
+                ptrCount++;
+            }
+
+            ScanRegion(kObjectRegion, gate.object, kObjectWords, gate.mode,
+                       nowMs);
+            if (EdgeReadable(holder))
+                ScanRegion(kHolderRegion, holder, kHolderWords, gate.mode,
+                           nowMs);
+            ScanRegion(kStaticRegion, kStaticBase, kStaticWords, gate.mode,
+                       nowMs);
+
+            for (uint32_t p = 0; p < ptrCount; p++)
+            {
+                uint32_t slot = kMaxPtrs;
+                for (uint32_t s = 0; s < kMaxPtrs; s++)
+                    if (gPtrs[s].used && gPtrs[s].offset == ptrOffsets[p])
+                        slot = s;
+                if (slot == kMaxPtrs)
+                    for (uint32_t s = 0; s < kMaxPtrs; s++)
+                        if (!gPtrs[s].used) { slot = s; break; }
+                if (slot == kMaxPtrs) break;
+                gPtrs[slot] = PtrSlot{ ptrOffsets[p], nowMs, true };
+                const uint32_t region = kFirstPtrRegion + slot;
+                gTag[region] = ptrOffsets[p];
+                ScanRegion(region, ptrTargets[p], kPtrWords, gate.mode,
+                           nowMs);
+            }
+            for (uint32_t s = 0; s < kMaxPtrs; s++)
+            {
+                if (!gPtrs[s].used || nowMs - gPtrs[s].lastSeenMs < 30000)
+                    continue;
+                gProbe.ClearRegion(kFirstPtrRegion + s);
+                gPtrs[s].used = false;
+            }
+        }
+
+        score_probe::Change marked[128]{};
+        const uint32_t markedCount =
+            gProbe.NoteMode(gate.mode, nowMs, marked, 128);
+        const uint32_t shown = markedCount < 128 ? markedCount : 128;
+        for (uint32_t i = 0; i < shown; i++)
+            LogChange("goal-window increment", marked[i], gate.mode);
+        if (markedCount > shown)
+            LOGI("scoreprobe: %u more goal-window increments",
+                 markedCount - shown);
+
+        const bool enteredDemo =
+            gate.mode == 2 && (gPrevMode == 1 || gPrevMode == 3);
+        const bool leftDemo = gPrevMode == 2 && gate.mode != 2;
+        const bool leftMatch = gPrevMode >= 1 && gPrevMode <= 3 &&
+                               (gate.mode < 1 || gate.mode > 3);
+        if (enteredDemo) LogCandidates("at replay entry", gate);
+        else if (leftDemo) LogCandidates("at replay exit", gate);
+        else if (leftMatch) LogCandidates("leaving the match", gate);
+        gPrevMode = gate.mode;
+    }
+}
+
 GUEST_HOOK(82A92210)
 {
     // No static of its own: On() is the live load, like every other
@@ -728,6 +944,7 @@ GUEST_HOOK(82A97400)
     const uint32_t action = ctx.r5.u32;
     const replayprobe::LockGate gate = replayprobe::Gate();
     replayprobe::NoteState(gate);
+    scoreprobe::Tick(gate); // log-only score-field probe, throttled
     replayprobe::SkipPressEdge(gate, assist); // arms the latch on a press
     {
         // Hold the replay-control state for the whole mode 2 stretch,

@@ -329,6 +329,16 @@ add_executable(replay-skip-test
 target_include_directories(replay-skip-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME replay-skip COMMAND replay-skip-test)
 
+# ---- the score probe --------------------------------------------------------
+# Which increments count as goal-window ones (runtime/score_probe.h):
+# live play entering the demo state marks them, the clock and the
+# match counters separate themselves by incrementing live too.
+# Header-only.
+add_executable(score-probe-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/score_probe_test.cpp")
+target_include_directories(score-probe-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME score-probe COMMAND score-probe-test)
+
 # ---- the match cheats -------------------------------------------------------
 # The turbo clock's anchoring and the officials' identification
 # (runtime/cheats.h). Header-only.
