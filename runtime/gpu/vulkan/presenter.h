@@ -27,6 +27,10 @@ namespace vk
 
     bool Running();
     uint64_t PresentedFrames();
+    // Presents that carried a frame the game itself drew. Frame generation's
+    // made frames, grade repaints and empty presents are not in this count,
+    // so a rate taken from it is the game's own frame rate.
+    uint64_t RealPresentedFrames();
 
     // The colour grade (color_grade.h) is set live from the panel.
     // While the match runs the next presented frame carries it; while

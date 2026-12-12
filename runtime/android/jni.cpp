@@ -780,23 +780,24 @@ PES17_NATIVE(void, nativeStats)(JNIEnv* env, jobject, jfloatArray out)
     if (len < 4) return;
 
     const uint64_t presented = vk::PresentedFrames();
+    // The rate counts the game's own frames only: with frame generation on,
+    // counting every present would call a 30 fps match 60.
+    const uint64_t real = vk::RealPresentedFrames();
     const auto now = std::chrono::steady_clock::now();
     {
         std::lock_guard lock(g_statsLock);
         if (g_lastStatsAt.time_since_epoch().count() == 0)
         {
             g_lastStatsAt = now;
-            g_lastPresented = presented;
+            g_lastPresented = real;
         }
         const double seconds = std::chrono::duration<double>(now - g_lastStatsAt).count();
-        if (seconds >= 0.25)
+        if (seconds >= 0.5)
         {
-            const uint64_t frames = presented - g_lastPresented;
-            const float measured = float(double(frames) / seconds);
-            // A little smoothing: the number is for a player watching it, not
-            // for a measurement.
-            g_fps = g_fps > 0 ? g_fps * 0.6f + measured * 0.4f : measured;
-            g_lastPresented = presented;
+            // The exact rate over the window, no smoothing: a smoothed
+            // number trails a drop and reads high while the game stutters.
+            g_fps = float(double(real - g_lastPresented) / seconds);
+            g_lastPresented = real;
             g_lastStatsAt = now;
         }
     }

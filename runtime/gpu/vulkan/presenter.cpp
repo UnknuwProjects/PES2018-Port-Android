@@ -21,6 +21,7 @@ void     vk::WaitUntilTaken(uint64_t) {}
 uint64_t vk::GuestBlankPeriod() { return 0; }
 bool     vk::Running()         { return false; }
 uint64_t vk::PresentedFrames() { return 0; }
+uint64_t vk::RealPresentedFrames() { return 0; }
 void     vk::RequestGradeRepaint() {}
 void     vk::SetPaused(bool) {}
 std::string vk::PresenterReport() { return "presenter: none (headless build)\n"; }
@@ -162,6 +163,7 @@ namespace
         std::atomic<bool> running{ false };
         std::atomic<bool> ready{ false };
         std::atomic<uint64_t> presented{ 0 };
+        std::atomic<uint64_t> realPresented{ 0 };  // presents carrying the game's own frame
         // What each present showed, for PresenterReport: the frame through the upscaler, the frame
         // through the plain blit, a present with nothing to show, and frames let go unshown.
         std::atomic<uint64_t> upscaledPresents{ 0 }, blitPresents{ 0 }, emptyPresents{ 0 }, droppedFrames{ 0 };
@@ -1382,6 +1384,9 @@ namespace
 
         g.frameIndex = (g.frameIndex + 1) % g.framesInFlight;
         g.presented.fetch_add(1, std::memory_order_relaxed);
+        // Only a real frame carries a present id: frame generation's made
+        // frame, a grade repaint and an empty present all pass 0.
+        if (presentId) g.realPresented.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
@@ -2031,6 +2036,7 @@ void vk::Stop()
 
 bool vk::Running() { return g.running.load(); }
 uint64_t vk::PresentedFrames() { return g.presented.load(); }
+uint64_t vk::RealPresentedFrames() { return g.realPresented.load(); }
 
 void vk::RequestGradeRepaint()
 {

@@ -187,36 +187,61 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         cpuUsagePercent = -1f
     }
 
+    /**
+     * The SoC temperature for the expanded HUD, from the thermal zones.
+     * Zone names and counts differ by chipset -- Qualcomm alone can expose
+     * a hundred zones with the CPU ones past index 19 -- so every zone is
+     * ranked by how CPU-like its name is and the hottest reading in the
+     * best rank wins. Battery, charger and skin zones never qualify: those
+     * are different temperatures, and mixing them is what made the old
+     * bare reading look wrong next to a temperature app. Phones whose
+     * SELinux keeps the zones from apps answer 0 and the line is left out;
+     * the battery temperature beside it always answers.
+     */
     private fun getDeviceTemp(): Float {
-        var fallbackTemp = 0f
-        for (i in 0..19) {
-            val typeFile = File("/sys/class/thermal/thermal_zone$i/type")
-            val tempFile = File("/sys/class/thermal/thermal_zone$i/temp")
-            if (tempFile.exists()) {
-                try {
-                    val raw = tempFile.readText().trim().toLongOrNull() ?: continue
-                    val c = if (raw > 1000) raw / 1000f else raw.toFloat()
-                    if (c in 20.0f..105.0f) {
-                        val typeName = if (typeFile.exists()) typeFile.readText().trim().lowercase() else ""
-                        if (typeName.contains("cpu") || typeName.contains("soc") ||
-                            typeName.contains("ap") || typeName.contains("tsens") ||
-                            typeName.contains("mtktscpu")) {
-                            return c
-                        }
-                        if (fallbackTemp == 0f) fallbackTemp = c
-                    }
-                } catch (_: Exception) {}
-            }
+        var bestRank = Int.MAX_VALUE
+        var best = 0f
+        val zones = File("/sys/class/thermal")
+            .listFiles { _, name -> name.startsWith("thermal_zone") } ?: return 0f
+        for (zone in zones) {
+            try {
+                val type = File(zone, "type").readText().trim().lowercase(Locale.US)
+                val rank = socZoneRank(type)
+                if (rank < 0 || rank > bestRank) continue
+                val raw = File(zone, "temp").readText().trim().toLongOrNull() ?: continue
+                val c = zoneCelsius(raw)
+                if (c !in 15.0f..115.0f) continue
+                if (rank < bestRank || c > best) {
+                    bestRank = rank
+                    best = c
+                }
+            } catch (_: Exception) {}
         }
-        if (fallbackTemp > 0f) return fallbackTemp
+        return best
+    }
 
-        try {
-            val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-            val batteryIntent = registerReceiver(null, filter)
-            val temp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-            if (temp > 0) return temp / 10.0f
-        } catch (_: Exception) {}
-        return 0f
+    private fun socZoneRank(type: String): Int {
+        if (type.contains("gpu") || type.contains("battery") ||
+            type.contains("charger") || type.contains("skin") ||
+            type.contains("usb") || type.contains("pa_") ||
+            type.contains("quiet") || type.contains("vbat")) return -1
+        if (type.contains("cpu-silicon")) return 0
+        if (type.contains("cpu")) return 1  // cpu-0-usr, cpuss, mtktscpu, cputop
+        if (type.contains("tmu")) return 2  // Exynos
+        if (type.contains("soc")) return 3
+        if (type.contains("tsens")) return 4  // Qualcomm
+        if (type.contains("cluster")) return 5
+        if (type.contains("big") || type.contains("mid") ||
+            type.contains("little") || type.contains("ap_ntc") ||
+            type == "mtktsap") return 6
+        return -1
+    }
+
+    /** Zones report millidegrees, a few deci-degrees or plain degrees. */
+    private fun zoneCelsius(raw: Long): Float = when {
+        raw > 1000 -> raw / 1000f
+        raw > 200 -> raw / 10f
+        else -> raw.toFloat()
     }
 
     private fun getMemoryStats(): Pair<Int, Int> {
@@ -278,7 +303,11 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
                 val warmupCompleted = if (statsValues.size >= 8) statsValues[7].toInt() else 0
                 val warmupLastMs = if (statsValues.size >= 9) statsValues[8].toInt() else 0
 
-                val tempPart = if (temp > 0f) String.format(Locale.US, " · %.0f°C", temp) else ""
+                // The temperature on the bar is the battery's, labelled: it
+                // is the one temperature apps show, so the numbers agree.
+                // The SoC reading runs far hotter and lives in the expanded
+                // view, labelled there too.
+                val tempPart = if (battTemp > 0f) String.format(Locale.US, " · BAT %.0f°C", battTemp) else ""
                 val ramPart = if (appMb > 0) String.format(Locale.US, " · RAM %dM", appMb) else ""
                 val ftPart = if (frameTimeMs > 0f) String.format(Locale.US, " · %.1fms", frameTimeMs) else ""
                 val warmupPart = if (warmupQueued > 0 && warmupCompleted < warmupQueued) {
