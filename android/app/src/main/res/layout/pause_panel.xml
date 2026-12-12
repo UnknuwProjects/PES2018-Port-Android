@@ -1168,7 +1168,6 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:alpha="0.55"
                         android:background="@drawable/bg_pause_row"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
@@ -1190,7 +1189,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:paddingEnd="10dp"
-                            android:text="@string/panel_cheat_soon"
+                            android:text="@string/panel_cheat_ml_where"
                             android:textColor="@color/pes_panel_muted"
                             android:textSize="12sp"
                             android:textStyle="italic" />

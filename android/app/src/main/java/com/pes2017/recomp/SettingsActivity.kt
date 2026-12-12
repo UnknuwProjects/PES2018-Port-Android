@@ -261,6 +261,7 @@ class SettingsActivity : LocalizedActivity() {
             createBackup.launch(SaveBackup.suggestedName())
         }
         findViewById<Button>(R.id.restore_saves).setOnClickListener { chooseRestore() }
+        findViewById<Button>(R.id.ml_funds).setOnClickListener { chooseMlSlot() }
 
         // ---- the patch summary and the storage: read from the cached snapshot
         // at once, then measured once per resume by PatchesDashboard. ----
@@ -560,6 +561,109 @@ class SettingsActivity : LocalizedActivity() {
                 }.start()
             }
             .show()
+    }
+
+
+    /** Master League budgets (MlFunds): pick a slot, then set both figures. */
+    private fun chooseMlSlot() {
+        if (SaveBackup.gameRunning(this)) {
+            AlertDialog.Builder(this).setMessage(R.string.restore_game_running)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        val saves = SaveBackup.savesDir(this, prefs)
+        Thread {
+            val slots = MlFunds.slots(saves)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (slots.isEmpty()) {
+                    AlertDialog.Builder(this).setTitle(R.string.ml_funds_title)
+                        .setMessage(R.string.ml_funds_none)
+                        .setPositiveButton(android.R.string.ok, null).show()
+                    return@runOnUiThread
+                }
+                val names = slots.map {
+                    getString(
+                        R.string.ml_funds_slot, it.name,
+                        "%,d".format(it.budgets.transferDollars),
+                        "%,d".format(it.budgets.salaryCapDollars),
+                    )
+                }
+                AlertDialog.Builder(this).setTitle(R.string.ml_funds_title)
+                    .setItems(names.toTypedArray()) { _, which -> editMlFunds(slots[which]) }
+                    .setNegativeButton(R.string.cancel, null).show()
+            }
+        }.start()
+    }
+
+    private fun editMlFunds(slot: MlFunds.Slot) {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        fun field(label: Int, value: Long) = android.widget.EditText(this).apply {
+            hint = getString(label)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(value.toString())
+            setSelection(text.length)
+        }
+        val transfer = field(R.string.ml_funds_transfer, slot.budgets.transferDollars)
+        val salary = field(R.string.ml_funds_salary, slot.budgets.salaryCapDollars)
+        val body = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(android.widget.TextView(this@SettingsActivity).apply {
+                setText(R.string.ml_funds_hint)
+            })
+            addView(transfer)
+            addView(salary)
+        }
+        AlertDialog.Builder(this).setTitle(slot.name).setView(body)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ml_funds_apply) { _, _ ->
+                val newTransfer = transfer.text.toString().toLongOrNull()
+                val newSalary = salary.text.toString().toLongOrNull()
+                if (newTransfer == null || newSalary == null ||
+                    newTransfer !in 0..MlFunds.MAX_DOLLARS ||
+                    newSalary !in 0..MlFunds.MAX_DOLLARS
+                ) {
+                    android.widget.Toast.makeText(
+                        this, R.string.ml_funds_bad_amount, android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                    return@setPositiveButton
+                }
+                applyMlFunds(slot, newTransfer, newSalary)
+            }.show()
+    }
+
+    private fun applyMlFunds(slot: MlFunds.Slot, transfer: Long, salary: Long) {
+        Thread {
+            val message = try {
+                // A way back first, with the automatic backups.
+                val backupDir = SaveBackup.automaticDir(this).apply { mkdirs() }
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(java.util.Date())
+                java.io.File(backupDir, "auto-$stamp.zip").outputStream().use { out ->
+                    SaveBackup.write(SaveBackup.savesDir(this, prefs), out)
+                }
+                val data = slot.dataBin.readBytes()
+                if (!MlFunds.write(data, transfer, salary)) {
+                    throw IllegalStateException("budget block not recognised")
+                }
+                // Write beside the save and swap, so a failure mid-write
+                // cannot leave half a data.bin behind.
+                val staging = java.io.File(slot.dataBin.parentFile, "data.bin.ml-funds")
+                staging.writeBytes(data)
+                if (!staging.renameTo(slot.dataBin)) {
+                    staging.delete()
+                    throw IllegalStateException("could not replace data.bin")
+                }
+                getString(R.string.ml_funds_done, slot.name)
+            } catch (t: Throwable) {
+                getString(R.string.ml_funds_failed, t.message ?: t.javaClass.simpleName)
+            }
+            runOnUiThread {
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+                refreshSaves()
+            }
+        }.start()
     }
 
     private fun pathsText(): String =
