@@ -94,6 +94,41 @@ class MlSquadTest {
     }
 
     @Test
+    fun onePlayerEveryFigureOnItsOwn() {
+        val data = save()
+        val players = MlSquad.players(data, 0)
+        assertNotNull(players)
+        assertEquals(5, players!!.size)
+        assertEquals("PLAYER 0", players[0].name)
+        assertEquals(26, players[0].values.size)
+        // Speed alone to 99 and age to 17; the rest stays as read.
+        val values = players[0].values.mapIndexed { field, value ->
+            value.coerceIn(MlSquad.RANGES[field])
+        }.toMutableList()
+        values[12] = 99
+        values[25] = 17
+        val edited = MlSquad.applyPlayer(data, players[0].id, values)
+        assertNotNull(edited)
+        assertEquals(1, edited!!.edited)
+        val after = MlSquad.players(edited.data, 0)!!
+        assertEquals(values, after[0].values)
+        assertEquals(players[1].values, after[1].values)
+        // Every figure at its top also writes and reads back.
+        val topped = MlSquad.RANGES.map { it.last }
+        val maxed = MlSquad.applyPlayer(edited.data, players[0].id, topped)
+        assertNotNull(maxed)
+        assertEquals(topped, MlSquad.players(maxed!!.data, 0)!![0].values)
+        // Out of range and short lists are refused whole.
+        assertNull(MlSquad.applyPlayer(data, players[0].id, values.dropLast(1)))
+        assertNull(
+            MlSquad.applyPlayer(
+                data, players[0].id,
+                values.toMutableList().also { it[12] = 100 },
+            ),
+        )
+    }
+
+    @Test
     fun refusesGarbage() {
         assertNull(MlSquad.teams(ByteArray(1024)))
         assertNull(MlSquad.apply(ByteArray(1024), 0, MlSquad.Action.MAX))

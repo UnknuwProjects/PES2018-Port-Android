@@ -43,6 +43,13 @@ object MlSquad {
 
     data class Team(val index: Int, val name: String, val squadIds: List<Int>, val resolved: Int)
 
+    /** One player and every editable figure, in [BITS] order. */
+    data class Player(val id: Int, val name: String, val values: List<Int>)
+
+    /** The range each of the twenty-six figures may be set to. */
+    val RANGES: List<IntRange> =
+        List(ABILITIES) { 1..99 } + listOf(1..8, 1..3, 15..50)
+
     data class Result(val data: ByteArray, val edited: Int, val skipped: Int)
 
     private const val CHUNKS = 18
@@ -126,6 +133,40 @@ object MlSquad {
         }
     }
 
+    /** [team]'s players the database holds, or null when unreadable. */
+    fun players(data: ByteArray, team: Int): List<Player>? {
+        val save = try {
+            Save(data)
+        } catch (_: Throwable) {
+            return null
+        }
+        return try {
+            save.players(team)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Every figure of one player set at once, so a single ability can
+     * be raised on its own -- speed to 99, the rest left as read.
+     * Refused whole when any figure is outside its range.
+     */
+    fun applyPlayer(data: ByteArray, playerId: Int, values: List<Int>): Result? {
+        if (values.size != RANGES.size) return null
+        if (values.indices.any { values[it] !in RANGES[it] }) return null
+        val save = try {
+            Save(data)
+        } catch (_: Throwable) {
+            return null
+        }
+        return try {
+            save.applyPlayer(playerId, values)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private class Save(private val data: ByteArray) {
         private val chunks: List<Chunk>
         private val tableAt: Int
@@ -160,6 +201,32 @@ object MlSquad {
                 teams.add(Team(index, name, ids, ids.count { byId.containsKey(it) }))
             }
             return teams
+        }
+
+        fun players(team: Int): List<Player> =
+            squadIds(team).mapNotNull { id ->
+                val pos = byId[id]?.firstOrNull() ?: return@mapNotNull null
+                Player(
+                    id,
+                    cString(players, pos + 8, 32),
+                    BITS.indices.map { get(players, pos, it) },
+                )
+            }
+
+        fun applyPlayer(playerId: Int, values: List<Int>): Result? {
+            val positions = byId[playerId] ?: return null
+            val editedPlayers = players.copyOf()
+            for (pos in positions) {
+                for (field in values.indices) set(editedPlayers, pos, field, values[field])
+            }
+            val rebuilt = rebuild(editedPlayers) ?: return null
+            val check = Save(rebuilt)
+            for (pos in check.byId[playerId] ?: return null) {
+                if (values.indices.any { get(check.players, pos, it) != values[it] }) {
+                    return null
+                }
+            }
+            return Result(rebuilt, 1, 0)
         }
 
         fun apply(team: Int, action: Action): Result? {

@@ -185,12 +185,18 @@ class PausePanel(
     private lateinit var mlSquadActions: View
     private lateinit var mlSquadTitle: TextView
     private lateinit var mlSquadButtons: List<Button>
+    private lateinit var mlPlayerScroll: View
+    private lateinit var mlPlayerTitle: TextView
+    private lateinit var mlPlayerFields: LinearLayout
+    private var mlPlayerBars: List<SeekBar> = emptyList()
     private lateinit var mlBack: Button
     private lateinit var mlApply: Button
     private var mlChosen: MlFunds.Slot? = null
     private var mlTeam: MlSquad.Team? = null
+    private var mlPlayer: MlSquad.Player? = null
     private var mlSquadMode = false
-    private var mlStep = 0 // 0 saves, 1 teams or figures, 2 squad actions
+    // 0 saves, 1 teams or figures, 2 squad actions, 3 players, 4 one player
+    private var mlStep = 0
 
     // Live colour-grade widgets (Graphics page): stored and pushed to
     // the presenter the moment a slider moves, never staged.
@@ -1074,7 +1080,11 @@ class PausePanel(
             panel.findViewById(R.id.panel_ml_squad_max),
             panel.findViewById(R.id.panel_ml_squad_young),
             panel.findViewById(R.id.panel_ml_squad_form),
+            panel.findViewById(R.id.panel_ml_squad_players),
         )
+        mlPlayerScroll = panel.findViewById(R.id.panel_ml_player_scroll)
+        mlPlayerTitle = panel.findViewById(R.id.panel_ml_player_title)
+        mlPlayerFields = panel.findViewById(R.id.panel_ml_player_fields)
         mlBack = panel.findViewById(R.id.panel_ml_back)
         mlApply = panel.findViewById(R.id.panel_ml_apply)
         panel.findViewById<View>(R.id.panel_cheat_ml_funds_row)
@@ -1083,10 +1093,13 @@ class PausePanel(
             .setOnClickListener { openMlFunds(squad = true) }
         mlOverlay.setOnClickListener { mlBackStep() }
         mlBack.setOnClickListener { mlBackStep() }
-        mlApply.setOnClickListener { applyMlFunds() }
+        mlApply.setOnClickListener {
+            if (mlStep == 4) applyMlPlayer() else applyMlFunds()
+        }
         mlSquadButtons[0].setOnClickListener { applyMlSquad(MlSquad.Action.MAX) }
         mlSquadButtons[1].setOnClickListener { applyMlSquad(MlSquad.Action.YOUNG) }
         mlSquadButtons[2].setOnClickListener { applyMlSquad(MlSquad.Action.FORM) }
+        mlSquadButtons[3].setOnClickListener { showMlPlayers() }
     }
 
     private fun openMlFunds(squad: Boolean) {
@@ -1094,12 +1107,14 @@ class PausePanel(
         mlStep = 0
         mlChosen = null
         mlTeam = null
+        mlPlayer = null
         mlTitle.setText(
             if (squad) R.string.panel_cheat_ml_squad else R.string.panel_cheat_ml_funds,
         )
         mlNote.setText(if (squad) R.string.panel_ml_squad_note else R.string.panel_ml_note)
         mlEdit.visibility = View.GONE
         mlSquadActions.visibility = View.GONE
+        mlPlayerScroll.visibility = View.GONE
         mlApply.visibility = View.GONE
         mlSlotsScroll.visibility = View.VISIBLE
         mlBack.setText(R.string.cancel)
@@ -1170,6 +1185,8 @@ class PausePanel(
         mlSlots.removeAllViews()
         mlSlotsScroll.visibility = View.VISIBLE
         mlSquadActions.visibility = View.GONE
+        mlPlayerScroll.visibility = View.GONE
+        mlApply.visibility = View.GONE
         Thread {
             val teams = try {
                 MlSquad.teams(slot.dataBin.readBytes())
@@ -1222,6 +1239,159 @@ class PausePanel(
         mlSquadButtons[0].requestFocus()
     }
 
+    /** The chosen team's players, by the names the save carries. */
+    private fun showMlPlayers() {
+        val slot = mlChosen ?: return
+        val team = mlTeam ?: return
+        mlStep = 3
+        mlSquadActions.visibility = View.GONE
+        mlPlayerScroll.visibility = View.GONE
+        mlApply.visibility = View.GONE
+        mlSlots.removeAllViews()
+        mlSlotsScroll.visibility = View.VISIBLE
+        mlStatus.visibility = View.GONE
+        Thread {
+            val players = try {
+                MlSquad.players(slot.dataBin.readBytes(), team.index)
+            } catch (_: Throwable) {
+                null
+            }
+            activity.runOnUiThread {
+                if (!isOpen || mlOverlay.visibility != View.VISIBLE ||
+                    mlChosen != slot || mlTeam != team || mlStep != 3
+                ) {
+                    return@runOnUiThread
+                }
+                if (players.isNullOrEmpty()) {
+                    mlStatus.text = activity.getString(R.string.ml_squad_none)
+                    mlStatus.visibility = View.VISIBLE
+                    mlBack.requestFocus()
+                    return@runOnUiThread
+                }
+                players.forEach { player ->
+                    val row = TextView(activity).apply {
+                        text = activity.getString(
+                            R.string.ml_player_row, player.name, player.values[25],
+                        )
+                        tag = player.id
+                        setTextColor(ContextCompat.getColor(activity, R.color.pes_on_dark))
+                        textSize = 14f
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        setBackgroundResource(R.drawable.bg_pause_row)
+                        isClickable = true
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        foreground = ContextCompat.getDrawable(
+                            activity, R.drawable.bg_pause_focus,
+                        )?.constantState?.newDrawable()?.mutate()
+                        setOnClickListener { chooseMlPlayer(player) }
+                    }
+                    mlSlots.addView(row)
+                }
+                mlSlots.getChildAt(0)?.requestFocus()
+            }
+        }.start()
+    }
+
+    /**
+     * Every figure of one player on its own slider: the twenty-three
+     * abilities, form, injury tolerance and age, so speed alone can
+     * go to 99 while the rest stay as the save holds them.
+     */
+    private fun chooseMlPlayer(player: MlSquad.Player) {
+        mlPlayer = player
+        mlStep = 4
+        mlPlayerTitle.text = player.name
+        mlPlayerFields.removeAllViews()
+        val labels = listOf(
+            R.string.ml_ability_0, R.string.ml_ability_1, R.string.ml_ability_2,
+            R.string.ml_ability_3, R.string.ml_ability_4, R.string.ml_ability_5,
+            R.string.ml_ability_6, R.string.ml_ability_7, R.string.ml_ability_8,
+            R.string.ml_ability_9, R.string.ml_ability_10, R.string.ml_ability_11,
+            R.string.ml_ability_12, R.string.ml_ability_13, R.string.ml_ability_14,
+            R.string.ml_ability_15, R.string.ml_ability_16, R.string.ml_ability_17,
+            R.string.ml_ability_18, R.string.ml_ability_19, R.string.ml_ability_20,
+            R.string.ml_ability_21, R.string.ml_ability_22, R.string.ml_ability_23,
+            R.string.ml_ability_24, R.string.ml_ability_25,
+        )
+        val wash = ContextCompat.getDrawable(activity, R.drawable.bg_pause_focus)
+        mlPlayerBars = labels.mapIndexed { field, label ->
+            val range = MlSquad.RANGES[field]
+            val value = TextView(activity).apply {
+                text = player.values[field].coerceIn(range).toString()
+                setTextColor(ContextCompat.getColor(activity, R.color.pes_gold))
+                textSize = 14f
+                gravity = android.view.Gravity.END
+            }
+            val bar = SeekBar(activity).apply {
+                min = range.first
+                max = range.last
+                progress = player.values[field].coerceIn(range)
+                isFocusable = true
+                isFocusableInTouchMode = true
+                foreground = wash?.constantState?.newDrawable()?.mutate()
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(
+                        seekBar: SeekBar?, progress: Int, fromUser: Boolean,
+                    ) {
+                        value.text = progress.toString()
+                    }
+
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                })
+            }
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                addView(TextView(activity).apply {
+                    setText(label)
+                    setTextColor(ContextCompat.getColor(activity, R.color.pes_on_dark))
+                    textSize = 13f
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
+                addView(value, LinearLayout.LayoutParams(dp(36), LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            mlPlayerFields.addView(row)
+            bar
+        }
+        mlSlotsScroll.visibility = View.GONE
+        mlPlayerScroll.visibility = View.VISIBLE
+        mlApply.visibility = View.VISIBLE
+        mlStatus.visibility = View.GONE
+        mlPlayerBars.firstOrNull()?.requestFocus()
+    }
+
+    private fun applyMlPlayer() {
+        val slot = mlChosen ?: return
+        val player = mlPlayer ?: return
+        val values = mlPlayerBars.map { it.progress }
+        mlApply.isEnabled = false
+        mlPlayerBars.forEach { it.isEnabled = false }
+        Thread {
+            val message = try {
+                val result = MlSquad.applyPlayer(
+                    slot.dataBin.readBytes(), player.id, values,
+                ) ?: throw IllegalStateException(
+                    activity.getString(R.string.ml_squad_none),
+                )
+                MlFundsApply.applyBytes(activity, prefs, slot, result.data, "data.bin.ml-player")
+                activity.getString(R.string.ml_player_done, player.name, slot.name)
+            } catch (t: Throwable) {
+                activity.getString(
+                    R.string.ml_squad_failed, t.message ?: t.javaClass.simpleName,
+                )
+            }
+            activity.runOnUiThread {
+                mlApply.isEnabled = true
+                mlPlayerBars.forEach { it.isEnabled = true }
+                mlStatus.text = message
+                mlStatus.visibility = View.VISIBLE
+            }
+        }.start()
+    }
+
     private fun applyMlSquad(action: MlSquad.Action) {
         val slot = mlChosen ?: return
         val team = mlTeam ?: return
@@ -1247,16 +1417,36 @@ class PausePanel(
         }.start()
     }
 
-    /** Back one step: actions to teams, teams or figures to saves, saves out. */
+    /**
+     * Back one step: one player to the players, players to the squad
+     * actions, actions to the teams (read again, since the list above
+     * held players), teams or figures to the saves, saves out.
+     */
     private fun mlBackStep() {
         when {
-            mlStep == 2 -> {
-                mlTeam = null
-                mlStep = 1
-                mlSquadActions.visibility = View.GONE
+            mlStep == 4 -> {
+                mlPlayer = null
+                mlStep = 3
+                mlPlayerScroll.visibility = View.GONE
+                mlApply.visibility = View.GONE
                 mlSlotsScroll.visibility = View.VISIBLE
                 mlStatus.visibility = View.GONE
                 mlSlots.getChildAt(0)?.requestFocus()
+            }
+            mlStep == 3 -> {
+                mlStep = 2
+                mlSlotsScroll.visibility = View.GONE
+                mlSquadActions.visibility = View.VISIBLE
+                mlStatus.visibility = View.GONE
+                mlSquadButtons[3].requestFocus()
+            }
+            mlStep == 2 -> {
+                val slot = mlChosen
+                mlTeam = null
+                mlStep = 1
+                mlSquadActions.visibility = View.GONE
+                mlStatus.visibility = View.GONE
+                if (slot != null) showMlTeams(slot) else mlBackStep()
             }
             mlStep == 1 -> {
                 mlChosen = null
