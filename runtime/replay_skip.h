@@ -26,6 +26,18 @@
 // 2026-12-07: upstream v0.3.2 plus a cheat menu, no input/replay
 // change) -- its replay simply reaches the control state. The assist
 // does not fake the prompt; it makes the press work without one.
+//
+// Beta-0c44ac2 proved that is not enough: the latch armed and kind 42
+// was answered for every player id (log 2026-12-12 11:03 WIB, presses
+// #4/#5, mode 2 phase 1 owner 255) and the replay played through.
+// The consumer is gated by the same phase 5 / owner state as the
+// stock remap, so injecting the kind alone changes nothing. The
+// assist therefore also opens that gate for the latch window: phase
+// is held at 5 and the owner id follows the player being mapped, so
+// whichever id the human controls matches. The original phase/owner
+// are restored when the window expires, but only while still in
+// mode 2 with the forced phase in place -- if the state moved on
+// (the skip landed, the replay ended), the title's own values stand.
 #pragma once
 
 #include <cstdint>
@@ -101,6 +113,46 @@ namespace replay_skip
             if (answered & bit) return false;
             answered |= bit;
             return true;
+        }
+    };
+
+    // The stock gate the DEMO_SKIP consumer checks (sub_82A971B8):
+    // mode 2, phase 5, owner id matching the caller. Held open for
+    // one latch window; see the header note.
+    inline constexpr uint32_t kControlPhase = 5;
+
+    struct GateForce
+    {
+        bool active = false;
+        uint32_t phase = 0; // originals, restored on expiry
+        uint32_t owner = 0;
+
+        // A press in mode 2: remember the gate as found (once -- a
+        // second press inside the window must not record the forced
+        // values as the originals).
+        void Arm(uint32_t mode, uint32_t phaseNow, uint32_t ownerNow)
+        {
+            if (mode != 2 || active) return;
+            active = true;
+            phase = phaseNow;
+            owner = ownerNow;
+        }
+
+        // True while the gate should read phase 5 / owner = player:
+        // assist on, demo mode, latch window open.
+        bool Hold(bool assistOn, uint32_t mode, bool latchArmed) const
+        {
+            return active && assistOn && mode == 2 && latchArmed;
+        }
+
+        // The window closed. Restore the originals only if the title
+        // is still in the forced state; a state it moved to itself
+        // (mode left 2, or phase changed under us) is left alone.
+        bool Restore(uint32_t mode, uint32_t phaseNow)
+        {
+            if (!active) return false;
+            active = false;
+            return mode == 2 && phaseNow == kControlPhase;
         }
     };
 

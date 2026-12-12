@@ -361,6 +361,7 @@ namespace replayprobe
     // since the human's press never becomes a command there.
     struct LockGate
     {
+        uint32_t object = 0;
         uint32_t mode = 0xDEADDEADu;
         uint32_t phase = 0xDEADDEADu;
         uint32_t owner = 0xDEADDEADu;
@@ -373,6 +374,7 @@ namespace replayprobe
         const uint32_t match = Word(0x83DDF890u);
         const uint32_t object = EdgeReadable(match) ? Word(match + 292) : 0;
         if (!EdgeReadable(object)) return gate;
+        gate.object = object;
         gate.mode = Word(object + 4460);
         gate.phase = Word(object + 5364);
         gate.owner = Word(object + 4524);
@@ -427,7 +429,15 @@ namespace replayprobe
     // The latch it arms, answered per player id by the command
     // mapper below (replay_skip::SkipLatch).
     replay_skip::SkipLatch gSkipLatch;
+    replay_skip::GateForce gGateForce;
     std::mutex gSkipLatchMutex;
+
+    void WriteGate(const LockGate& gate, uint32_t phase, uint32_t owner)
+    {
+        if (!EdgeReadable(gate.object)) return;
+        *GuestPtr<be32>(gate.object + 5364) = phase;
+        *GuestPtr<be32>(gate.object + 4524) = owner;
+    }
 
     bool SkipPressEdge(const LockGate& gate, bool assist)
     {
@@ -466,6 +476,14 @@ namespace replayprobe
         {
             std::lock_guard<std::mutex> latchLock(gSkipLatchMutex);
             gSkipLatch.Arm(now);
+            // Kind 42 alone was ignored on device (beta-0c44ac2):
+            // hold the consumer's phase/owner gate open for the
+            // window, owner following the mapped player below.
+            gGateForce.Arm(gate.mode, gate.phase, gate.owner);
+            WriteGate(gate, replay_skip::kControlPhase, gate.owner);
+            LOGI("replaycensus: DEMO_SKIP gate forced phase %u->%u "
+                 "owner %u (restored after the window)",
+                 gate.phase, replay_skip::kControlPhase, gate.owner);
         }
         return true;
     }
@@ -696,6 +714,32 @@ GUEST_HOOK(82A97400)
     const replayprobe::LockGate gate = replayprobe::Gate();
     replayprobe::NoteState(gate);
     replayprobe::SkipPressEdge(gate, assist); // arms the latch on a press
+    {
+        // While the latch window is open the gate reads phase 5 with
+        // the owner following the player being mapped, so the human's
+        // id matches whichever it is; when the window closes the
+        // original phase/owner go back (replay_skip::GateForce).
+        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now().time_since_epoch())
+                                  .count();
+        std::lock_guard<std::mutex> latchLock(replayprobe::gSkipLatchMutex);
+        if (replayprobe::gGateForce.Hold(assist, gate.mode,
+                                         replayprobe::gSkipLatch.Armed(nowMs)))
+            replayprobe::WriteGate(gate, replay_skip::kControlPhase, player);
+        else if (replayprobe::gGateForce.active &&
+                 !replayprobe::gSkipLatch.Armed(nowMs))
+        {
+            const uint32_t phase = replayprobe::gGateForce.phase;
+            const uint32_t owner = replayprobe::gGateForce.owner;
+            if (replayprobe::gGateForce.Restore(gate.mode, gate.phase))
+            {
+                replayprobe::WriteGate(gate, phase, owner);
+                LOGI("replaycensus: DEMO_SKIP gate restored phase %u "
+                     "owner %u",
+                     phase, owner);
+            }
+        }
+    }
     GUEST_ORIG(82A97400)(ctx, base);
     uint32_t kind = ctx.r3.u32;
     bool injected = false;
