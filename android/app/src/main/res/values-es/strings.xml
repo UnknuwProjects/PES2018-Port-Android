@@ -85,6 +85,12 @@
     <string name="panel_cheat_bal_points">Puntos de desarrollo de Become a Legend</string>
     <string name="panel_cheat_soon">Aún no disponible</string>
     <string name="panel_cheat_ml_where">En Ajustes &gt; Datos guardados</string>
+    <string name="panel_cheat_no_foul">Sin faltas</string>
+    <string name="panel_cheat_no_offside">Sin fuera de juego</string>
+    <string name="panel_cheat_super_shot">Tiro potente</string>
+    <string name="panel_cheat_hide_referee">Ocultar árbitro</string>
+    <string name="panel_cheat_hide_linesmen">Ocultar linieres</string>
+    <string name="panel_cheat_turbo">Turbo (tiempo del juego 20x)</string>
     <string name="ml_funds_button">Fondos de Master League</string>
     <string name="ml_funds_title">Fondos de Master League</string>
     <string name="ml_funds_slot">%1$s — Fichajes $%2$s, Tope salarial $%3$s</string>

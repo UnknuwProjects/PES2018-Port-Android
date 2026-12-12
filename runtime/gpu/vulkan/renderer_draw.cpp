@@ -15,6 +15,7 @@
 #include "ambient_cull.h"
 #include "primitive_restart.h"
 #include "ball_draw.h"
+#include "../../cheats.h"
 #include <atomic>
 
 #include <algorithm>
@@ -70,6 +71,24 @@ namespace vk::renderer::detail
         g_crowdAtlasReady[0] = g_crowdAtlasReady[1] = false;
         LOGI("renderer: crowd mode changed live to %s; atlas readiness cleared",
              off ? "off" : reduced ? "reduced" : "full");
+    }
+    // Hide the referee / linesmen (panel > Cheats): their geometry is
+    // identified by where it stands (cheats.h) and its draws dropped
+    // here, before they cost the recorder or the GPU anything. The model
+    // translation is the w of the first and third vertex constants.
+    bool OfficialDrawDropped(const gpu::RegisterFile& r, const DrawCall& call)
+    {
+        static env::LiveValue& referee = env::Live("PES17_HIDE_REFEREE");
+        static env::LiveValue& linesmen = env::Live("PES17_HIDE_LINESMEN");
+        const bool hideReferee = env::LiveFlag(referee);
+        const bool hideLinesmen = env::LiveFlag(linesmen);
+        if (!hideReferee && !hideLinesmen) return false;
+        const uint32_t base = r[gpu::SQ_VS_CONST] & 0x1FF;
+        const float x = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * base + 3]);
+        const float z = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * (base + 2) + 3]);
+        static cheats::Officials officials;
+        return officials.Drop(g.frames, call.indexed, call.indexCount,
+                              call.indexAddress, x, z, hideReferee, hideLinesmen);
     }
     bool CrowdOff()
     {
@@ -1899,6 +1918,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // dropped, before they cost the recorder or the GPU anything; the
     // billboards and composite still draw, from the retained atlas copy.
     if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
+    if (OfficialDrawDropped(r, call)) { Skip("official hidden"); return; }
     if (CrowdAtlasDrawDropped(call.pixelHash)) { Skip("crowd atlas reduced"); return; }
     // Ambient culling (ambient_cull.h): a verified cameraman/staff/board/
     // flag tuple is dropped here, before it costs the recorder or the

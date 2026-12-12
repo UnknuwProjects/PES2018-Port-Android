@@ -169,6 +169,7 @@ class PausePanel(
     private lateinit var widescreenSwitch: SwitchCompat
     private lateinit var fillSwitch: SwitchCompat
     private lateinit var lockFpsSwitch: SwitchCompat
+    private lateinit var cheatSwitches: List<Pair<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>>
 
     // Live colour-grade widgets (Graphics page): stored and pushed to
     // the presenter the moment a slider moves, never staged.
@@ -420,6 +421,27 @@ class PausePanel(
             if (!quiet) { values.lockFps = on; refreshFooter() }
         }
 
+        // The match cheats: live like lock FPS, no preset's business.
+        cheatSwitches = listOf(
+            panel.findViewById<SwitchCompat>(R.id.panel_cheat_no_foul) to
+                { v: QuickGraphics.Values, on: Boolean -> v.cheatNoFoul = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_cheat_no_offside) to
+                { v: QuickGraphics.Values, on: Boolean -> v.cheatNoOffside = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_cheat_super_shot) to
+                { v: QuickGraphics.Values, on: Boolean -> v.cheatSuperShot = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_cheat_hide_referee) to
+                { v: QuickGraphics.Values, on: Boolean -> v.cheatHideReferee = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_cheat_hide_linesmen) to
+                { v: QuickGraphics.Values, on: Boolean -> v.cheatHideLinesmen = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_cheat_turbo) to
+                { v: QuickGraphics.Values, on: Boolean -> v.cheatTurbo = on },
+        )
+        cheatSwitches.forEach { (switch, set) ->
+            switch.setOnCheckedChangeListener { _, on ->
+                if (!quiet) { set(values, on); refreshFooter() }
+            }
+        }
+
         // The crowd's three levels, on the Graphics page. A preset sets it,
         // so moving it by hand touches the preset like any picture setting.
         crowdGroup = panel.findViewById(R.id.panel_crowd)
@@ -661,6 +683,12 @@ class PausePanel(
         widescreenSwitch.isChecked = values.widescreen
         fillSwitch.isChecked = values.fillScreen
         lockFpsSwitch.isChecked = values.lockFps
+        cheatSwitches.map { it.first }.zip(
+            listOf(
+                values.cheatNoFoul, values.cheatNoOffside, values.cheatSuperShot,
+                values.cheatHideReferee, values.cheatHideLinesmen, values.cheatTurbo,
+            ),
+        ).forEach { (switch, on) -> switch.isChecked = on }
         crowdGroup.check(crowdIds[values.crowd.ordinal])
         testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
         testingGpuDynResSwitch.isChecked = values.testingGpuDynRes

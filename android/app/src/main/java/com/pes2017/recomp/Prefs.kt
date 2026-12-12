@@ -274,6 +274,26 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_UPLOAD_TRIM, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_UPLOAD_TRIM, value).apply()
 
+    /** Match cheats (pause panel > Cheats), all off by default, all live. */
+    var cheatNoFoul: Boolean
+        get() = store.getBoolean(KEY_CHEAT_NO_FOUL, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_NO_FOUL, value).apply()
+    var cheatNoOffside: Boolean
+        get() = store.getBoolean(KEY_CHEAT_NO_OFFSIDE, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_NO_OFFSIDE, value).apply()
+    var cheatSuperShot: Boolean
+        get() = store.getBoolean(KEY_CHEAT_SUPER_SHOT, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_SUPER_SHOT, value).apply()
+    var cheatHideReferee: Boolean
+        get() = store.getBoolean(KEY_CHEAT_HIDE_REFEREE, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_HIDE_REFEREE, value).apply()
+    var cheatHideLinesmen: Boolean
+        get() = store.getBoolean(KEY_CHEAT_HIDE_LINESMEN, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_HIDE_LINESMEN, value).apply()
+    var cheatTurbo: Boolean
+        get() = store.getBoolean(KEY_CHEAT_TURBO, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_TURBO, value).apply()
+
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
         get() = store.getInt(KEY_ARENA_MB, 0)
@@ -740,6 +760,12 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_AMBIENT_CULL = "testingAmbientCull"
         private const val KEY_TESTING_CONST_TRIM = "testingConstTrim"
         private const val KEY_TESTING_UPLOAD_TRIM = "testingUploadTrim"
+        private const val KEY_CHEAT_NO_FOUL = "cheatNoFoul"
+        private const val KEY_CHEAT_NO_OFFSIDE = "cheatNoOffside"
+        private const val KEY_CHEAT_SUPER_SHOT = "cheatSuperShot"
+        private const val KEY_CHEAT_HIDE_REFEREE = "cheatHideReferee"
+        private const val KEY_CHEAT_HIDE_LINESMEN = "cheatHideLinesmen"
+        private const val KEY_CHEAT_TURBO = "cheatTurbo"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_GRADE_BRIGHTNESS = "gradeBrightness"
         private const val KEY_GRADE_CONTRAST = "gradeContrast"

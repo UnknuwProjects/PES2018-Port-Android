@@ -85,6 +85,12 @@
     <string name="panel_cheat_bal_points">Become a Legend development points</string>
     <string name="panel_cheat_soon">Not available yet</string>
     <string name="panel_cheat_ml_where">In Settings &gt; Save data</string>
+    <string name="panel_cheat_no_foul">No foul</string>
+    <string name="panel_cheat_no_offside">No offside</string>
+    <string name="panel_cheat_super_shot">Super shot</string>
+    <string name="panel_cheat_hide_referee">Hide referee</string>
+    <string name="panel_cheat_hide_linesmen">Hide linesmen</string>
+    <string name="panel_cheat_turbo">Turbo (game time 20x)</string>
     <string name="ml_funds_button">Master League funds</string>
     <string name="ml_funds_title">Master League funds</string>
     <string name="ml_funds_slot">%1$s — Transfer $%2$s, Salary cap $%3$s</string>

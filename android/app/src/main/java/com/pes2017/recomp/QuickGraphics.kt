@@ -44,6 +44,12 @@ object QuickGraphics {
     private const val X_TESTING_AMBIENT_CULL = "gfx_testing_ambient_cull"
     private const val X_TESTING_CONST_TRIM = "gfx_testing_const_trim"
     private const val X_TESTING_UPLOAD_TRIM = "gfx_testing_upload_trim"
+    private const val X_CHEAT_NO_FOUL = "gfx_cheat_no_foul"
+    private const val X_CHEAT_NO_OFFSIDE = "gfx_cheat_no_offside"
+    private const val X_CHEAT_SUPER_SHOT = "gfx_cheat_super_shot"
+    private const val X_CHEAT_HIDE_REFEREE = "gfx_cheat_hide_referee"
+    private const val X_CHEAT_HIDE_LINESMEN = "gfx_cheat_hide_linesmen"
+    private const val X_CHEAT_TURBO = "gfx_cheat_turbo"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -111,6 +117,13 @@ object QuickGraphics {
         var testingAmbientCull: Boolean,
         var testingConstTrim: Boolean,
         var testingUploadTrim: Boolean,
+        /** Match cheats (pause panel > Cheats), staged and live like the rest. */
+        var cheatNoFoul: Boolean = false,
+        var cheatNoOffside: Boolean = false,
+        var cheatSuperShot: Boolean = false,
+        var cheatHideReferee: Boolean = false,
+        var cheatHideLinesmen: Boolean = false,
+        var cheatTurbo: Boolean = false,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -139,7 +152,12 @@ object QuickGraphics {
                 testingDeepQueue == prefs.testingDeepQueue &&
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
-                testingUploadTrim == prefs.testingUploadTrim
+                testingUploadTrim == prefs.testingUploadTrim &&
+                cheatNoFoul == prefs.cheatNoFoul && cheatNoOffside == prefs.cheatNoOffside &&
+                cheatSuperShot == prefs.cheatSuperShot &&
+                cheatHideReferee == prefs.cheatHideReferee &&
+                cheatHideLinesmen == prefs.cheatHideLinesmen &&
+                cheatTurbo == prefs.cheatTurbo
 
         /** True while every live setting is exactly what is already stored. */
         fun liveSameAs(prefs: Prefs): Boolean =
@@ -159,7 +177,12 @@ object QuickGraphics {
                 testingFramegenLite == prefs.testingFramegenLite &&
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
-                testingUploadTrim == prefs.testingUploadTrim
+                testingUploadTrim == prefs.testingUploadTrim &&
+                cheatNoFoul == prefs.cheatNoFoul && cheatNoOffside == prefs.cheatNoOffside &&
+                cheatSuperShot == prefs.cheatSuperShot &&
+                cheatHideReferee == prefs.cheatHideReferee &&
+                cheatHideLinesmen == prefs.cheatHideLinesmen &&
+                cheatTurbo == prefs.cheatTurbo
 
         /** True while every restart-only setting is exactly what is stored. */
         fun restartSameAs(prefs: Prefs): Boolean =
@@ -203,6 +226,12 @@ object QuickGraphics {
             prefs.testingAmbientCull = testingAmbientCull
             prefs.testingConstTrim = testingConstTrim
             prefs.testingUploadTrim = testingUploadTrim
+            prefs.cheatNoFoul = cheatNoFoul
+            prefs.cheatNoOffside = cheatNoOffside
+            prefs.cheatSuperShot = cheatSuperShot
+            prefs.cheatHideReferee = cheatHideReferee
+            prefs.cheatHideLinesmen = cheatHideLinesmen
+            prefs.cheatTurbo = cheatTurbo
             if (restartSameAs(prefs)) prefs.preset = preset
         }
 
@@ -222,6 +251,8 @@ object QuickGraphics {
                 prefs.testingAmbientCull,
                 prefs.testingConstTrim,
                 prefs.testingUploadTrim,
+                prefs.cheatNoFoul, prefs.cheatNoOffside, prefs.cheatSuperShot,
+                prefs.cheatHideReferee, prefs.cheatHideLinesmen, prefs.cheatTurbo,
             )
         }
     }
@@ -256,6 +287,12 @@ object QuickGraphics {
             .putExtra(X_TESTING_AMBIENT_CULL, v.testingAmbientCull)
             .putExtra(X_TESTING_CONST_TRIM, v.testingConstTrim)
             .putExtra(X_TESTING_UPLOAD_TRIM, v.testingUploadTrim)
+            .putExtra(X_CHEAT_NO_FOUL, v.cheatNoFoul)
+            .putExtra(X_CHEAT_NO_OFFSIDE, v.cheatNoOffside)
+            .putExtra(X_CHEAT_SUPER_SHOT, v.cheatSuperShot)
+            .putExtra(X_CHEAT_HIDE_REFEREE, v.cheatHideReferee)
+            .putExtra(X_CHEAT_HIDE_LINESMEN, v.cheatHideLinesmen)
+            .putExtra(X_CHEAT_TURBO, v.cheatTurbo)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -356,6 +393,18 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_UPLOAD_TRIM)) {
             prefs.testingUploadTrim =
                 intent.getBooleanExtra(X_TESTING_UPLOAD_TRIM, prefs.testingUploadTrim)
+        }
+        if (intent.hasExtra(X_CHEAT_NO_FOUL)) {
+            prefs.cheatNoFoul = intent.getBooleanExtra(X_CHEAT_NO_FOUL, prefs.cheatNoFoul)
+            prefs.cheatNoOffside =
+                intent.getBooleanExtra(X_CHEAT_NO_OFFSIDE, prefs.cheatNoOffside)
+            prefs.cheatSuperShot =
+                intent.getBooleanExtra(X_CHEAT_SUPER_SHOT, prefs.cheatSuperShot)
+            prefs.cheatHideReferee =
+                intent.getBooleanExtra(X_CHEAT_HIDE_REFEREE, prefs.cheatHideReferee)
+            prefs.cheatHideLinesmen =
+                intent.getBooleanExtra(X_CHEAT_HIDE_LINESMEN, prefs.cheatHideLinesmen)
+            prefs.cheatTurbo = intent.getBooleanExtra(X_CHEAT_TURBO, prefs.cheatTurbo)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

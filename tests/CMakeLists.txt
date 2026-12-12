@@ -328,3 +328,11 @@ add_executable(replay-skip-test
     "${CMAKE_CURRENT_SOURCE_DIR}/replay_skip_test.cpp")
 target_include_directories(replay-skip-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME replay-skip COMMAND replay-skip-test)
+
+# ---- the match cheats -------------------------------------------------------
+# The turbo clock's anchoring and the officials' identification
+# (runtime/cheats.h). Header-only.
+add_executable(cheats-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/cheats_test.cpp")
+target_include_directories(cheats-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME cheats COMMAND cheats-test)

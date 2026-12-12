@@ -85,6 +85,12 @@
     <string name="panel_cheat_bal_points">Poin perkembangan Menjadi Legenda</string>
     <string name="panel_cheat_soon">Belum tersedia</string>
     <string name="panel_cheat_ml_where">Di Pengaturan &gt; Data save</string>
+    <string name="panel_cheat_no_foul">Tanpa pelanggaran</string>
+    <string name="panel_cheat_no_offside">Tanpa offside</string>
+    <string name="panel_cheat_super_shot">Tendangan geledek</string>
+    <string name="panel_cheat_hide_referee">Wasit ngilang</string>
+    <string name="panel_cheat_hide_linesmen">Hakim garis ngilang</string>
+    <string name="panel_cheat_turbo">Turbo (waktu game 20x)</string>
     <string name="ml_funds_button">Dana Liga Master</string>
     <string name="ml_funds_title">Dana Liga Master</string>
     <string name="ml_funds_slot">%1$s — Transfer $%2$s, Batas gaji $%3$s</string>

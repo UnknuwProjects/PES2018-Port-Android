@@ -1159,6 +1159,49 @@
                         android:visibility="gone"
                         android:text="@string/ball_scale_hint" />
 
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_no_foul"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_no_foul" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_no_offside"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_no_offside" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_super_shot"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_super_shot" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_hide_referee"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_hide_referee" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_hide_linesmen"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_hide_linesmen" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_turbo"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_turbo" />
+
                     <TextView
                         style="@style/PanelSection"
                         android:layout_width="match_parent"

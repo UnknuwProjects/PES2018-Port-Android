@@ -9,6 +9,7 @@
 #include "match_state.h"
 #include "env.h"
 #include "replay_skip.h"
+#include "cheats.h"
 #ifdef PES17_ANDROID
 #include "android/android.h"
 #endif
@@ -1072,3 +1073,47 @@ unsigned heaptrace::Snapshot(Entry* out, unsigned max)
 #else
 unsigned heaptrace::Snapshot(heaptrace::Entry*, unsigned) { return 0; }
 #endif
+
+// The match cheats (panel > Cheats), live switches like the rest. The
+// guest addresses are the title's own decision points: the foul call is
+// made by two functions that do nothing when skipped, the offside check
+// answers the offending player's index or 255 for none, and the
+// shot-power scale's answer grows by the super-shot factor.
+namespace
+{
+    bool CheatOn(const char* name)
+    {
+        // One registry entry per name; the lookup is a map find on a
+        // guest thread a few times a match, not a per-frame path.
+        return env::LiveFlag(env::Live(name));
+    }
+}
+
+GUEST_HOOK(8273CD90)
+{
+    if (CheatOn("PES17_NO_FOUL")) return;
+    GUEST_ORIG(8273CD90)(ctx, base);
+}
+
+GUEST_HOOK(8273E7F0)
+{
+    if (CheatOn("PES17_NO_FOUL")) return;
+    GUEST_ORIG(8273E7F0)(ctx, base);
+}
+
+GUEST_HOOK(8273B6A8)
+{
+    if (CheatOn("PES17_NO_OFFSIDE"))
+    {
+        ctx.r3.u64 = 255;
+        return;
+    }
+    GUEST_ORIG(8273B6A8)(ctx, base);
+}
+
+GUEST_HOOK(828E7368)
+{
+    GUEST_ORIG(828E7368)(ctx, base);
+    if (CheatOn("PES17_SUPER_SHOT"))
+        ctx.f1.f64 = double(float(ctx.f1.f64 * cheats::kSuperShotScale));
+}
