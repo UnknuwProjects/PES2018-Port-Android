@@ -256,7 +256,7 @@ namespace replayprobe
 
     void LogCensus(const char* why)
     {
-        for (uint32_t i = 1; i < replay_skip::kContexts; i++)
+        for (uint32_t i = 0; i < replay_skip::kContexts; i++)
         {
             const Census& c = gCensus[i];
             LOGI("replaycensus: %s [%s] demo entries %llu presses %llu "
@@ -439,6 +439,28 @@ namespace replayprobe
         *GuestPtr<be32>(gate.object + 4524) = owner;
     }
 
+    // Wide snapshot of the match object around the mode/phase/owner
+    // fields, logged at replay entry and on a skip press. If holding
+    // the control state still draws no Skip/Replay Control prompt,
+    // the official-match restriction flag is one of these words and
+    // an exhibition run's snapshot names it by difference.
+    void Snapshot(const LockGate& gate, const char* why)
+    {
+        if (!EdgeReadable(gate.object)) return;
+        LOGI("replaycensus: snapshot %s mode %u phase %u owner %u "
+             "4456=%u 4520=%u 4528=%u 5360=%u 5368=%u 5772=%u 5776=%u "
+             "5829=%u 5830=%u 5831=%u 5832=%u",
+             why, gate.mode, gate.phase, gate.owner,
+             Word(gate.object + 4456), Word(gate.object + 4520),
+             Word(gate.object + 4528), Word(gate.object + 5360),
+             Word(gate.object + 5368), Word(gate.object + 5772),
+             Word(gate.object + 5776),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5829)),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5830)),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5831)),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5832)));
+    }
+
     bool SkipPressEdge(const LockGate& gate, bool assist)
     {
         static std::mutex mutex;
@@ -472,18 +494,11 @@ namespace replayprobe
              gate.demo ? (assist ? " (demo: DEMO_SKIP latch armed)"
                                  : " (demo, assist off: log only)")
                        : " (not demo)");
+        if (gate.demo) Snapshot(gate, "press");
         if (assist && gate.demo)
         {
             std::lock_guard<std::mutex> latchLock(gSkipLatchMutex);
             gSkipLatch.Arm(now);
-            // Kind 42 alone was ignored on device (beta-0c44ac2):
-            // hold the consumer's phase/owner gate open for the
-            // window, owner following the mapped player below.
-            gGateForce.Arm(gate.mode, gate.phase, gate.owner);
-            WriteGate(gate, replay_skip::kControlPhase, gate.owner);
-            LOGI("replaycensus: DEMO_SKIP gate forced phase %u->%u "
-                 "owner %u (restored after the window)",
-                 gate.phase, replay_skip::kControlPhase, gate.owner);
         }
         return true;
     }
@@ -715,27 +730,42 @@ GUEST_HOOK(82A97400)
     replayprobe::NoteState(gate);
     replayprobe::SkipPressEdge(gate, assist); // arms the latch on a press
     {
-        // While the latch window is open the gate reads phase 5 with
-        // the owner following the player being mapped, so the human's
-        // id matches whichever it is; when the window closes the
-        // original phase/owner go back (replay_skip::GateForce).
-        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                  std::chrono::steady_clock::now().time_since_epoch())
-                                  .count();
+        // Hold the replay-control state for the whole mode 2 stretch,
+        // from entry, with a stable owner: forcing phase 5 only after
+        // the press, with the owner cycling through mapped players,
+        // drew no prompt and skipped nothing on device
+        // (beta-bf92438). The originals go back when mode 2 ends
+        // (replay_skip::GateForce).
         std::lock_guard<std::mutex> latchLock(replayprobe::gSkipLatchMutex);
-        if (replayprobe::gGateForce.Hold(assist, gate.mode,
-                                         replayprobe::gSkipLatch.Armed(nowMs)))
-            replayprobe::WriteGate(gate, replay_skip::kControlPhase, player);
-        else if (replayprobe::gGateForce.active &&
-                 !replayprobe::gSkipLatch.Armed(nowMs))
+        if (assist && gate.demo && !replayprobe::gGateForce.active)
+        {
+            replayprobe::Snapshot(gate, "replay entry");
+            replayprobe::gGateForce.Arm(gate.mode, gate.phase, gate.owner);
+            LOGI("replaycensus: DEMO_SKIP control state held phase %u->%u "
+                 "owner %u->%u for the replay",
+                 gate.phase, replay_skip::kControlPhase, gate.owner,
+                 replayprobe::gGateForce.HeldOwner());
+        }
+        if (replayprobe::gGateForce.Hold(assist, gate.mode))
+            replayprobe::WriteGate(gate, replay_skip::kControlPhase,
+                                   replayprobe::gGateForce.HeldOwner());
+        else if (replayprobe::gGateForce.active)
         {
             const uint32_t phase = replayprobe::gGateForce.phase;
             const uint32_t owner = replayprobe::gGateForce.owner;
-            if (replayprobe::gGateForce.Restore(gate.mode, gate.phase))
+            if (!assist && gate.demo &&
+                replayprobe::gGateForce.Restore(gate.mode, gate.phase))
             {
                 replayprobe::WriteGate(gate, phase, owner);
-                LOGI("replaycensus: DEMO_SKIP gate restored phase %u "
-                     "owner %u",
+                LOGI("replaycensus: DEMO_SKIP control state restored "
+                     "phase %u owner %u (assist off)",
+                     phase, owner);
+            }
+            else if (gate.mode != 2)
+            {
+                replayprobe::gGateForce.Restore(gate.mode, gate.phase);
+                LOGI("replaycensus: DEMO_SKIP control state released "
+                     "(was phase %u owner %u)",
                      phase, owner);
             }
         }

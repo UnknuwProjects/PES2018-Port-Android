@@ -30,14 +30,22 @@
 // Beta-0c44ac2 proved that is not enough: the latch armed and kind 42
 // was answered for every player id (log 2026-12-12 11:03 WIB, presses
 // #4/#5, mode 2 phase 1 owner 255) and the replay played through.
-// The consumer is gated by the same phase 5 / owner state as the
-// stock remap, so injecting the kind alone changes nothing. The
-// assist therefore also opens that gate for the latch window: phase
-// is held at 5 and the owner id follows the player being mapped, so
-// whichever id the human controls matches. The original phase/owner
-// are restored when the window expires, but only while still in
-// mode 2 with the forced phase in place -- if the state moved on
-// (the skip landed, the replay ended), the title's own values stand.
+// Beta-bf92438 then held phase 5 for the one-second latch window with
+// the owner id cycling through every mapped player, and that changed
+// nothing either: no Skip/Replay Control prompt appeared in the video
+// and the replay ran its full length (log 2026-12-12 12:16 WIB, kind
+// 42 injected 28 times). Forcing the gate only after the press is too
+// late for whatever draws the prompt, and an owner that changes on
+// every mapper call is not the stable control state the other build's
+// replay sits in. The assist therefore holds the control state for
+// the whole mode 2 stretch, from replay entry, with a stable owner,
+// so the prompt path sees the same state an exhibition replay does;
+// the press latch still answers DEMO_SKIP on top. The original
+// phase/owner are restored when mode 2 ends, but only if the forced
+// phase is still in place -- if the title moved on itself, its own
+// values stand. A wide snapshot of the match object is logged at
+// replay entry and on the press, so one run names the remaining
+// official-match restriction flag if the prompt still does not draw.
 #pragma once
 
 #include <cstdint>
@@ -117,8 +125,8 @@ namespace replay_skip
     };
 
     // The stock gate the DEMO_SKIP consumer checks (sub_82A971B8):
-    // mode 2, phase 5, owner id matching the caller. Held open for
-    // one latch window; see the header note.
+    // mode 2, phase 5, owner id matching the caller. Held for the
+    // whole mode 2 stretch with a stable owner; see the header note.
     inline constexpr uint32_t kControlPhase = 5;
 
     struct GateForce
@@ -138,12 +146,18 @@ namespace replay_skip
             owner = ownerNow;
         }
 
-        // True while the gate should read phase 5 / owner = player:
-        // assist on, demo mode, latch window open.
-        bool Hold(bool assistOn, uint32_t mode, bool latchArmed) const
+        // True while the gate should read phase 5 with the stable
+        // owner: assist on and demo mode, press or no press. The
+        // prompt is drawn (or not) at replay entry, before any press.
+        bool Hold(bool assistOn, uint32_t mode) const
         {
-            return active && assistOn && mode == 2 && latchArmed;
+            return active && assistOn && mode == 2;
         }
+
+        // The owner the gate reads while held: the title's own when
+        // it registered one, else player 0 -- stable either way,
+        // never cycling through the mapped ids.
+        uint32_t HeldOwner() const { return owner == 255 ? 0 : owner; }
 
         // The window closed. Restore the originals only if the title
         // is still in the forced state; a state it moved to itself

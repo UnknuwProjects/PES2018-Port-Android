@@ -90,18 +90,20 @@ int main()
     Check(!latch.Answer(true, 2, 24, 4005), "id out of range answers nothing");
 
     // The gate force: beta-0c44ac2 answered kind 42 for every id in
-    // mode 2 phase 1 owner 255 and the replay played through, so the
-    // phase/owner gate is held open for the latch window and the
+    // mode 2 phase 1 owner 255 and the replay played through, and
+    // beta-bf92438 held phase 5 for the latch window with a cycling
+    // owner and still drew no prompt, so the control state is held
+    // for the whole mode 2 stretch with a stable owner and the
     // originals restored after -- unless the title moved on itself.
     GateForce force;
-    Check(!force.Hold(true, 2, true), "unarmed force holds nothing");
+    Check(!force.Hold(true, 2), "unarmed force holds nothing");
     force.Arm(1, 0, 255);
     Check(!force.active, "live play never arms the force");
     force.Arm(2, 1, 255);
-    Check(force.Hold(true, 2, true), "window open holds the gate");
-    Check(!force.Hold(true, 2, false), "window closed holds nothing");
-    Check(!force.Hold(true, 3, true), "live mode holds nothing");
-    Check(!force.Hold(false, 2, true), "assist off holds nothing");
+    Check(force.Hold(true, 2), "mode 2 holds the gate from entry");
+    Check(force.HeldOwner() == 0, "unregistered owner reads stable 0");
+    Check(!force.Hold(true, 3), "live mode holds nothing");
+    Check(!force.Hold(false, 2), "assist off holds nothing");
     force.Arm(2, kControlPhase, 10);
     Check(force.phase == 1 && force.owner == 255,
           "second press keeps the originals");
