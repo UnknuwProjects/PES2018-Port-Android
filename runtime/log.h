@@ -224,9 +224,8 @@ namespace pes17log
         // One entry per kind of line. Five hundred and twelve kinds, and then
         // the table stops growing: past that a log is not one where counting
         // helps, and growing it further would cost every call a longer walk
-        // under the lock. A kind that does not fit is dropped rather than
-        // written every time it comes -- writing them is what the table exists
-        // to prevent -- and counted for the one line that says so.
+        // under the lock. A new kind evicts the least-seen one (below)
+        // rather than being dropped unseen.
         RepeatTable& table = Repeats();
         const std::string shape = Shape(line);
 
@@ -253,12 +252,22 @@ namespace pes17log
             kind.written = 1;   // it is written now, with no count
             return "";
         }
-        // Full. The first kind that does not fit is the one the warning is
-        // taken for; the counter goes on rising but the line is written once,
-        // a line per suppressed kind being the noise the table is for.
-        const int suppressed = int(++table.suppressed);
-        if (suppressed == 1) table.warning.store(suppressed);
-        return nullptr;
+        // Full. Evict the kind seen least -- a line that only ever
+        // happened once or twice is not the flood the table exists
+        // for, and dropping every new kind forever ate whole probe
+        // reports once 512 shapes had been seen (the score probe's
+        // candidate list, beta-f82ece8). The evicted kind's count is
+        // lost; if it comes back it starts again as a new kind.
+        size_t evict = 0;
+        for (size_t i = 1; i < table.used; i++)
+            if (table.kinds[i].hits < table.kinds[evict].hits) evict = i;
+        RepeatKind& kind = table.kinds[evict];
+        kind.shape = shape;
+        kind.line = line;
+        kind.level = line.size() > 1 && line[0] == '[' ? line[1] : 'i';
+        kind.hits = 1;
+        kind.written = 1;
+        return "";
     }
 
     // The table-full warning, if one is due, and the number of kinds it names.

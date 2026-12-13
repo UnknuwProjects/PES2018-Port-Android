@@ -180,6 +180,48 @@ namespace
     }
 }
 
+// Audio-text registration (sub_836A5F38: self in r3, flag in r4, a
+// struct whose first word is the looked-up object in r5). Starting a
+// second exhibition match after quitting the first one out of a goal
+// replay, the lookup came back empty for every entry: the original
+// dereferences the null object through its vtable slot 12, the call
+// lands nowhere, and loading never finishes -- the screen sits at
+// 0 FPS (beta-f82ece8, 2026-12-13, 103 null calls in three seconds).
+// An entry with no object has nothing to register, so it is skipped
+// and counted instead; the first few log the whole struct so the
+// next run names what the lookup handed back.
+GUEST_HOOK(836A5F38)
+{
+    const uint32_t slot = ctx.r5.u32;
+    const auto readable = [](uint32_t address) {
+        return address >= 0x10000u && address < 0xC0000000u && (address & 3) == 0;
+    };
+    uint32_t object = 0, inner = 0, vtable = 0, entry = 0;
+    if (readable(slot)) object = uint32_t(*GuestPtr<be32>(slot));
+    if (readable(object)) inner = uint32_t(*GuestPtr<be32>(object + 28));
+    if (readable(inner)) vtable = uint32_t(*GuestPtr<be32>(inner));
+    if (readable(vtable)) entry = uint32_t(*GuestPtr<be32>(vtable + 12));
+    if (!entry)
+    {
+        static std::atomic<uint64_t> skipped{ 0 };
+        const uint64_t count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (count <= 8 || count % 100 == 0)
+            LOGW("audiotext: entry %llu has no object to register (self %08X flag %u "
+                 "slot %08X words %08X %08X %08X %08X object %08X inner %08X "
+                 "vtable %08X, from %08X on '%s'); skipped",
+                 (unsigned long long)count, ctx.r3.u32, ctx.r4.u32, slot,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot)) : 0,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot + 4)) : 0,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot + 8)) : 0,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot + 12)) : 0,
+                 object, inner, vtable, uint32_t(ctx.lr),
+                 crash::CurrentThreadName());
+        ctx.r3.u64 = 0;
+        return;
+    }
+    GUEST_ORIG(836A5F38)(ctx, base);
+}
+
 // Replay-skip trigger census (always on, log-only) and the assist
 // behind PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls): the widened edge
 // alone did not make replays skippable on device, and the log said

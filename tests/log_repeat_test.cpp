@@ -205,6 +205,26 @@ int main()
                                      std::to_string(written.size()) + " characters");
     }
 
+    // More kinds than the table holds: a new kind evicts the least-seen
+    // one instead of being dropped unseen, so a report that arrives
+    // after 512 shapes have been seen still lands in the log (the score
+    // probe's candidate list was eaten this way on device).
+    {
+        const std::vector<std::string> lines = Written("evict", []
+        {
+            for (int i = 0; i < 600; i++)
+            {
+                char word[8] = {};
+                int n = i;
+                for (int at = 0; at < 4; at++) { word[at] = char('a' + n % 26); n /= 26; }
+                LOGW("case-evict-%s: filler kind", word);
+            }
+            LOGW("case-evict: candidate list that must survive");
+        });
+        Check(Any(lines, "candidate list that must survive"),
+              "a new kind after the table fills is still written");
+    }
+
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
