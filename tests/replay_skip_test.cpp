@@ -22,6 +22,20 @@ int main()
 {
     using namespace replay_skip;
 
+    // Feature Restrictions: the counterfactual is the stock getter
+    // answering restricted (1) for a special match type while the
+    // menu reads OFF. Assist on clears that answer for every
+    // consumer; assist off preserves it exactly, and an already
+    // unrestricted answer never becomes restricted.
+    Check(FeatureRestrictionsAnswer(true, 1) == 0,
+          "assist clears a restricted Feature Restrictions answer");
+    Check(FeatureRestrictionsAnswer(true, 0) == 0,
+          "assist leaves an unrestricted answer unrestricted");
+    Check(FeatureRestrictionsAnswer(false, 1) == 1,
+          "assist off preserves the stock restricted answer");
+    Check(FeatureRestrictionsAnswer(false, 0) == 0,
+          "assist off preserves the stock unrestricted answer");
+
     // The stock mode-2 mapping, and nothing else moves.
     Check(StockDemoKind(8) == 42, "dive becomes DEMO_SKIP");
     Check(StockDemoKind(9) == 41, "auto-move becomes PAUSE, never DEMO_SKIP");

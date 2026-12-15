@@ -226,20 +226,20 @@ GUEST_HOOK(836A5F38)
 // behind PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls): the widened edge
 // alone did not make replays skippable on device, and the log said
 // nothing about why. The switch is NOT log-only: beside the widened
-// edge (sub_82A92210) it forces the title's own DEMO_SKIP remap
-// (sub_82A971B8 below) in the demo match modes, where the stock remap
-// gate never opens in a Master League replay (mode 2 phase 1, owner
-// 255, no Skip/Replay Control prompt drawn -- the prompt belongs to
-// the phase 5 control state the other build's league replay reaches).
-// The census counts, per competition context (exhibition / master-league / other, from the
-// procedure names), the triggers a skip can travel through: demo-state
-// entries, START/A press edges in and out of demo mode, dive and
-// DEMO_SKIP kinds from the command mapper, stock remap conversions,
-// CheckPadInput calls and hits, and the input lock answering set. It
-// changes no answer the title gets, assist on or off, so one run in
-// Exhibition and one in Master League can be compared line for line:
-// where the counts part is where the ML trigger dies. The sampled
-// probes around the assist answer the rest, from one run.
+// edge (sub_82A92210) it answers the title's Feature Restrictions
+// getter (sub_831B5318 below) unrestricted and forces the title's own
+// DEMO_SKIP remap (sub_82A971B8 below) in the demo match modes, where
+// the stock remap gate never opens in a Master League replay (mode 2
+// phase 1, owner 255, no Skip/Replay Control prompt drawn -- the
+// prompt belongs to the phase 5 control state the other build's
+// league replay reaches). The census counts, per competition context
+// (exhibition / master-league / other, from the procedure names), the
+// triggers a skip can travel through: demo-state entries, START/A
+// press edges in and out of demo mode, dive and DEMO_SKIP kinds from
+// the command mapper, stock remap conversions, CheckPadInput calls
+// and hits, and the input lock answering set. The census itself
+// changes no answer; the sampled probes around the assist answer the
+// rest, from one run.
 //
 // Throttling: CheckPadInput lines are sampled to at most four a second,
 // plus every hit (result 1) up to a hundred; ring pushes are sampled
@@ -263,7 +263,8 @@ namespace replayprobe
         {
             static std::atomic<int> announced{ 0 };
             if (announced++ == 0)
-                LOGI("replayprobe: active (widened edge, DEMO_SKIP forced for "
+                LOGI("replayprobe: active (Feature Restrictions answered "
+                     "unrestricted, widened edge, DEMO_SKIP forced for "
                      "unremapped dive actions in match mode 2, live START/A "
                      "press in mode 2 answered with DEMO_SKIP, state "
                      "transitions and press edges logged, remap/fill/push "
@@ -275,7 +276,8 @@ namespace replayprobe
     std::atomic<uint64_t> gPadCalls{ 0 }, gPadHits{ 0 }, gPushCalls{ 0 },
         gPushFilled{ 0 }, gPushButtons{ 0 }, gWideFired{ 0 }, gEdgeHits{ 0 },
         gFillCalls{ 0 }, gRemapCalls{ 0 }, gRemapForced{ 0 },
-        gInjected{ 0 }, gPadEdges{ 0 }, gDiveMode2{ 0 };
+        gInjected{ 0 }, gPadEdges{ 0 }, gDiveMode2{ 0 },
+        gRestrictionCalls{ 0 }, gRestrictionCleared{ 0 };
 
     // The trigger census, per competition context. Log-only: these
     // counters and the lines below are the whole of it.
@@ -909,6 +911,75 @@ GUEST_HOOK(82A8E6D8)
              (unsigned long long)withButtons,
              (unsigned long long)replayprobe::gEdgeHits.load(std::memory_order_relaxed),
              (unsigned long long)replayprobe::gWideFired.load(std::memory_order_relaxed));
+}
+
+// Official Competition Settings > Feature Restrictions
+// (sub_831B5318: match singleton in r3, restriction answer back in
+// r3). The menu writes bit 30 of the system-data word at buffer
+// +0x15E04 and copies it to singleton byte +232; load paths copy it
+// again. The stock getter then chooses by singleton +40 (match type):
+// some types return byte +232, others tail into the byte +231 getter,
+// and the rest return 0. That match-type choice is why Master League
+// and competition matches can stay restricted -- no cutscene skip, no
+// guest pause, no GP -- while the menu itself reads OFF. The supplied
+// skip-replay APK patches this one guest function to answer 0 before
+// that switch; no dex knob, setting default, remap or command-mapper
+// change is in it. Our own hook does the same only while the assist
+// is on, and logs the caller, match type, both restriction bytes and
+// the saved menu bit so one run names every consumer it clears.
+// Assist off calls the original untouched.
+GUEST_HOOK(831B5318)
+{
+    const bool assist = replayprobe::On();
+    const uint32_t singleton = ctx.r3.u32;
+    const uint32_t caller = uint32_t(ctx.lr);
+    uint32_t matchType = 0xDEADDEADu, byte231 = 0xDEADDEADu,
+             byte232 = 0xDEADDEADu;
+    if (EdgeReadable(singleton))
+    {
+        matchType = replayprobe::Word(singleton + 40);
+        byte231 = uint32_t(*GuestPtr<uint8_t>(singleton + 231));
+        byte232 = uint32_t(*GuestPtr<uint8_t>(singleton + 232));
+    }
+    const uint32_t systemObject = replayprobe::Word(0x83E1F41Cu);
+    const uint32_t systemBuffer =
+        EdgeReadable(systemObject) ? replayprobe::Word(systemObject + 52) : 0;
+    const uint32_t menuWord =
+        EdgeReadable(systemBuffer)
+            ? replayprobe::Word(systemBuffer + 0x15E04u)
+            : 0xDEADDEADu;
+    const uint32_t menuBit =
+        menuWord == 0xDEADDEADu ? menuWord : (menuWord >> 30) & 1u;
+
+    uint32_t stock = 0;
+    if (!assist)
+    {
+        GUEST_ORIG(831B5318)(ctx, base);
+        stock = ctx.r3.u32 & 0xFFu;
+    }
+    const uint32_t answer =
+        replay_skip::FeatureRestrictionsAnswer(assist, stock);
+    ctx.r3.u64 = answer;
+
+    const uint64_t calls =
+        replayprobe::gRestrictionCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool cleared = assist && (byte231 != 0 || byte232 != 0);
+    if (cleared)
+        replayprobe::gRestrictionCleared.fetch_add(1, std::memory_order_relaxed);
+    if (calls <= 64 || cleared || calls % 512 == 0)
+    {
+        const replayprobe::LockGate gate = replayprobe::Gate();
+        LOGI("replaycensus: [%s] feature restrictions call #%llu from %08X "
+             "match-type %u bytes231/232 %u/%u menu-bit %u assist %u "
+             "stock %u answer %u (match mode %u phase %u owner %u, "
+             "cleared %llu)",
+             replay_skip::ContextName(replayprobe::Context()),
+             (unsigned long long)calls, caller, matchType, byte231, byte232,
+             menuBit, assist ? 1u : 0u, stock, answer, gate.mode, gate.phase,
+             gate.owner,
+             (unsigned long long)replayprobe::gRestrictionCleared.load(
+                 std::memory_order_relaxed));
+    }
 }
 
 // The DEMO_SKIP remap itself (sub_82A971B8: caller id in r3, pointer

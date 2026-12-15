@@ -591,7 +591,8 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_PAD_P2, value).apply()
 
     /**
-     * Replay-skip assist (PES17_REPLAY_EDGE_WIDE): widen the guest's
+     * Replay-skip assist (PES17_REPLAY_EDGE_WIDE): answer Official
+     * Competition Feature Restrictions unrestricted, widen the guest's
      * press-edge test by one history slot and answer a fresh START/A
      * press in the demo/replay state with the title's own DEMO_SKIP,
      * the command an exhibition replay already travels through. A

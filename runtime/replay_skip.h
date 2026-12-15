@@ -22,10 +22,14 @@
 // the phase 5 replay-control state; the ML replay log sits in mode 2
 // phase 1 with owner 255 for the whole replay, so the stock remap
 // gate (phase 5, owner matching the caller) never opens and no prompt
-// is drawn. There is no skip patch in the other APK (dissected
-// 2026-12-07: upstream v0.3.2 plus a cheat menu, no input/replay
-// change) -- its replay simply reaches the control state. The assist
-// does not fake the prompt; it makes the press work without one.
+// is drawn. The first dissection of the supplied APK missed the
+// mechanism because it looked for an input/replay hook: its guest
+// Feature Restrictions getter (sub_831B5318) is patched to answer 0
+// immediately, before the stock match-type switch can return either
+// restriction byte. The title's own consumers then see restrictions
+// off for the cutscene-skip state, the pause-feature decision and GP.
+// Our hook answers the same way while the assist is on; the DEMO_SKIP
+// paths below stay as the fallback they already were.
 //
 // Beta-0c44ac2 proved that is not enough: the latch armed and kind 42
 // was answered for every player id (log 2026-12-12 11:03 WIB, presses
@@ -58,6 +62,18 @@ namespace replay_skip
     inline constexpr uint32_t kPause = 41, kDemoSkip = 42, kResume = 43;
 
     inline bool IsDiveClass(uint32_t kind) { return kind >= kDive && kind <= kFreeKick2ndPass; }
+
+    // Official Competition Settings > Feature Restrictions. The stock
+    // getter (sub_831B5318) chooses a restriction byte by match type;
+    // in the special-match types that byte can keep cutscene skip,
+    // pause and GP restricted even when the menu reads OFF. While the
+    // assist is on, every consumer is answered unrestricted. With it
+    // off, the stock answer stands byte for byte.
+    inline uint32_t FeatureRestrictionsAnswer(bool assistOn,
+                                              uint32_t stockAnswer)
+    {
+        return assistOn ? 0 : stockAnswer;
+    }
 
     // The stock remap's mode-2 mapping (sub_82A971B8): 8->42, 9->41,
     // 10->43, anything else unchanged.
