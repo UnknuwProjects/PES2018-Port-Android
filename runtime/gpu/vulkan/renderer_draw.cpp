@@ -2348,6 +2348,46 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                                     lowestVertex, highestVertex, rectangles,
                                     isBall ? g.ballScale : 1.0f); }();
     if (!constants.ok) { Skip("frame arena full"); return; }
+    // Geometry probe: exploded polygons with the interface intact mean a
+    // world draw's matrix, indices or vertex window went wrong. Name the
+    // first draws whose model rows are non-finite/huge or whose index span
+    // is wildly sparse, with the arena state that could have fed them.
+    {
+        const uint32_t base = std::min(
+            gpu::ConstantWindow{r[gpu::SQ_VS_CONST]}.Base(), 256u);
+        const uint32_t first = gpu::kConstantBaseAlu + base * 4;
+        bool suspect = false;
+        float worst = 0.0f;
+        for (uint32_t i = 0; i < 12; i++)
+        {
+            const float value = std::bit_cast<float>(r.values[first + i]);
+            if (!std::isfinite(value) || std::fabs(value) > 1.0e6f)
+            {
+                suspect = true;
+                worst = value;
+                break;
+            }
+        }
+        const uint64_t span = uint64_t(highestVertex) - lowestVertex + 1;
+        const bool sparse = call.indexed && call.indexCount >= 48 &&
+                            span > uint64_t(call.indexCount) * 64;
+        if (suspect || sparse)
+        {
+            static uint64_t told = 0;
+            if (told++ < 24)
+                LOGI("geometryprobe: suspect draw frame %llu slot %u arena %u KB "
+                     "vs %016llX ps %016llX primitive %u indices %u vertices "
+                     "%u..%u span %llu restart %u pass %ux%u scale %.4f "
+                     "model-worst %.4g",
+                     (unsigned long long)g.frames, g.slot, g.arenaUsed / 1024,
+                     (unsigned long long)call.vertexHash,
+                     (unsigned long long)call.pixelHash, call.primitive,
+                     call.indexCount, lowestVertex, highestVertex,
+                     (unsigned long long)span, primitiveRestart ? 1u : 0u,
+                     passWidth, passHeight, double(g.currentScale),
+                     double(worst));
+        }
+    }
     // From here to the first command recorded: the pipeline key, the texture
     // descriptor set and the viewport.
     const auto stateFrom = Timing() ? std::chrono::steady_clock::now()

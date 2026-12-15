@@ -215,6 +215,14 @@ add_executable(primitive-restart-test
 target_include_directories(primitive-restart-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME primitive-restart COMMAND primitive-restart-test)
 
+# ---- fetch-block reuse -------------------------------------------------------
+# A cached fetch block points at arena copies of vertex buffers; matching
+# fetch registers do not prove the title left those buffers alone.
+add_executable(fetch-cache-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/fetch_cache_test.cpp")
+target_include_directories(fetch-cache-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME fetch-cache COMMAND fetch-cache-test)
+
 # ---- the disc table ----------------------------------------------------------
 # The root of the disc as one table from an image or an extracted folder
 # (runtime/kernel/disc_table.cpp), and the installer's source over it

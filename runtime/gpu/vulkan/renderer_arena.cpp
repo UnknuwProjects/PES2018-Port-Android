@@ -2,6 +2,7 @@
 // copied out of guest memory and the register file into the frame arena.
 #include "renderer_state.h"
 #include "primitive_restart.h"
+#include "fetch_cache.h"
 #include "../memory_watch.h"
 #include "../../guest.h"
 #include "../../env.h"
@@ -83,6 +84,7 @@ namespace vk::renderer::detail
         {
             uint64_t constBytesCopied = 0, constHits = 0, constMisses = 0;
             uint64_t fetchHits = 0, fetchRebuilds = 0;
+            uint64_t fetchWrittenRefusals = 0, fetchUntrackedRefusals = 0;
             uint64_t lastLogFrame = 0;
             bool primed = false;
         };
@@ -112,8 +114,17 @@ namespace vk::renderer::detail
                      100.0 * double(c.constHits) / double(windows),
                      (unsigned long long)c.fetchRebuilds,
                      (unsigned long long)c.fetchHits);
+            if (c.fetchWrittenRefusals || c.fetchUntrackedRefusals)
+                LOGI("geometryprobe: fetch-block reuse refused %llu written, "
+                     "%llu untracked in the last %llu frames; arena peak %u KB, "
+                     "overflows %llu",
+                     (unsigned long long)c.fetchWrittenRefusals,
+                     (unsigned long long)c.fetchUntrackedRefusals,
+                     (unsigned long long)frames, g.arenaPeak / 1024,
+                     (unsigned long long)g.arenaOverflows);
             c.constBytesCopied = c.constHits = c.constMisses = 0;
             c.fetchHits = c.fetchRebuilds = 0;
+            c.fetchWrittenRefusals = c.fetchUntrackedRefusals = 0;
         }
 
         // Four windows a stage (trim only), so draws alternating between two
@@ -129,6 +140,9 @@ namespace vk::renderer::detail
         };
         WindowEntry g_windowCache[2][4];
         uint32_t g_windowCursor[2]{};
+        // Vertex ranges the cached fetch block points at, with the watch
+        // stamp each was copied under (fetch_cache.h).
+        std::vector<fetchcache::Range> g_fetchRanges;
     }
 
     // The file holds 512 vec4 and a stage sees 256 from wherever its base says --
@@ -292,10 +306,44 @@ namespace vk::renderer::detail
         const uint64_t fetchStamp = r.StampOf(gpu::kConstantBaseFetch, 32 * 6);
         // A rectangle list gets a copy of its own, with the corners it does not
         // carry written into it -- so it can never share one with another draw.
-        const bool fetchCached = !rectangles &&
+        const bool fetchKeyMatches = !rectangles &&
                                  g.fetchBlock.valid && g.fetchBlock.stamp == fetchStamp &&
                                  g.fetchBlock.base == VertexRange(lowestVertex, highestVertex) &&
                                  std::equal(subs, subs + 3, g.fetchSubs);
+        const fetchcache::Verdict fetchVerdict = fetchcache::Decide(
+            fetchKeyMatches, g_fetchRanges, [](const fetchcache::Range& range) {
+                if (range.stamp)
+                    return gpu::watch::Unwritten(range.physical, range.bytes,
+                                                 range.stamp);
+                const uint32_t va = kernel::FromPhysical(range.physical);
+                if (!va) return false;
+                uint64_t signature = 0xCBF29CE484222325ull;
+                const uint32_t* words =
+                    reinterpret_cast<const uint32_t*>(guest::Base() + va);
+                for (uint32_t i = 0; i < range.bytes / 4; i++)
+                {
+                    signature ^= words[i];
+                    signature *= 0x100000001B3ull;
+                }
+                return signature == range.signature;
+            });
+        const bool fetchCached = fetchVerdict == fetchcache::Verdict::Reuse;
+        if (fetchKeyMatches && !fetchCached)
+        {
+            if (fetchVerdict == fetchcache::Verdict::Written)
+                g_arenaCounters.fetchWrittenRefusals++;
+            else
+                g_arenaCounters.fetchUntrackedRefusals++;
+            static uint64_t told = 0;
+            if (told++ < 24)
+                LOGI("geometryprobe: fetch-block reuse refused (%s) frame %llu "
+                     "slot %u arena %u KB, %zu vertex ranges, vertices %u..%u",
+                     fetchVerdict == fetchcache::Verdict::Written
+                         ? "vertex memory rewritten"
+                         : "vertex range untracked",
+                     (unsigned long long)g.frames, g.slot, g.arenaUsed / 1024,
+                     g_fetchRanges.size(), lowestVertex, highestVertex);
+        }
 
         // The fetch window is 32 groups of six dwords; the shader sees 96
         // constants of two dwords each, padded to a vec4.
@@ -312,6 +360,7 @@ namespace vk::renderer::detail
         }
         out.fetch = Allocate(96 * 16, kArenaConstants);
         if (out.fetch == UINT32_MAX) return out;
+        std::vector<fetchcache::Range> fetchRanges;
         g_arenaCounters.fetchRebuilds++;
         // Assembled here and copied across once: the arena is write-combined
         // memory, and the rewriting below reads back what it has just written.
@@ -381,6 +430,7 @@ namespace vk::renderer::detail
                     std::memcpy(g.arenaMapped + at, vertices, corners.size() * 4);
                     if (g.drawRecord) NoteVertexWindow(guest::Base() + va, have * 4);
                     entry[0] = (at - g.arenaBase) | type;   // from the slot's window
+                    fetchRanges.push_back({0, 0, 0});
                     continue;
                 }
 
@@ -417,6 +467,7 @@ namespace vk::renderer::detail
                 {
                     g.arenaReused[kArenaVertices] += words * 4;
                     entry[0] = (g.shadowBase + physical) | type;
+                    fetchRanges.push_back({0, 0, 0});
                     continue;
                 }
 
@@ -443,11 +494,13 @@ namespace vk::renderer::detail
                     // range, if the watch vouches that nothing has written it since.
                     const uint64_t copyKey = (uint64_t(physical) << 32) | first;
                     uint32_t at = UINT32_MAX;
+                    uint64_t rangeStamp = 0;
                     if (auto it = g.vertexCopies.find(copyKey);
                         !g_noVertexReuse && it != g.vertexCopies.end() && it->second.words >= words &&
                         gpu::watch::Unwritten(physical + first * 4, words * 4, it->second.stamp))
                     {
                         at = it->second.at;
+                        rangeStamp = it->second.stamp;
                         g.vertexBytesReused += words * 4;
                     }
                     else
@@ -459,9 +512,24 @@ namespace vk::renderer::detail
                             ? gpu::watch::Track(physical + first * 4, words * 4, CompletedSerial, g.frames) : 0;
                         at = CopyIntoArena(guest::Base() + va + first * 4, words * 4, kArenaVertices);
                         if (at == UINT32_MAX) return out;
+                        rangeStamp = stamp;
                         g.vertexBytesCopied += words * 4;
                         if (stamp) g.vertexCopies[copyKey] = { words, at, stamp };
                     }
+                    uint64_t signature = 0;
+                    if (!rangeStamp)
+                    {
+                        signature = 0xCBF29CE484222325ull;
+                        const uint32_t* source = reinterpret_cast<const uint32_t*>(
+                            guest::Base() + va + first * 4);
+                        for (uint32_t i = 0; i < words; i++)
+                        {
+                            signature ^= source[i];
+                            signature *= 0x100000001B3ull;
+                        }
+                    }
+                    fetchRanges.push_back({physical + first * 4, words * 4,
+                                           rangeStamp, signature});
                     if (!found) found = &made[madeCount++];
                     *found = { entry[0] & ~3u, at - first * 4, first, words };
                 }
@@ -496,6 +564,7 @@ namespace vk::renderer::detail
         }
 
         std::memcpy(g.arenaMapped + out.fetch, fetch, sizeof fetch);
+        g_fetchRanges = std::move(fetchRanges);
         g.fetchBlock = { fetchStamp, VertexRange(lowestVertex, highestVertex), out.fetch, true };
         std::copy(subs, subs + 3, g.fetchSubs);
         out.ok = true;
