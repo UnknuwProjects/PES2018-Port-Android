@@ -473,7 +473,6 @@
                         android:layout_height="wrap_content"
                         android:text="@string/prefer_60_hint" />
 
-
                 </LinearLayout>
 
                 <TextView
@@ -657,19 +656,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/gamepad_mapping_settings_hint" />
-
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/replay_edge_wide"
-                        style="@style/SettingSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/replay_edge_wide" />
-
-                    <TextView
-                        style="@style/SettingHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/replay_edge_wide_hint" />
 
                 </LinearLayout>
 

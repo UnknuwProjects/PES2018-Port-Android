@@ -590,21 +590,6 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_PAD_P2, false)
         set(value) = store.edit().putBoolean(KEY_PAD_P2, value).apply()
 
-    /**
-     * Replay-skip assist (PES17_REPLAY_EDGE_WIDE): answer Official
-     * Competition Feature Restrictions unrestricted, widen the guest's
-     * press-edge test by one history slot and answer a fresh START/A
-     * press in the demo/replay state with the title's own DEMO_SKIP,
-     * the command an exhibition replay already travels through. A
-     * Master League replay draws no Skip/Replay Control prompt at all
-     * (it never reaches the phase 5 control state), so the press
-     * never becomes a command there. On by default; live play modes
-     * are never touched. Read at the next start.
-     */
-    var replayEdgeWide: Boolean
-        get() = store.getBoolean(KEY_REPLAY_EDGE_WIDE, true)
-        set(value) = store.edit().putBoolean(KEY_REPLAY_EDGE_WIDE, value).apply()
-
     var vibration: Boolean
         get() = store.getBoolean(KEY_VIBRATION, true)
         set(value) = store.edit().putBoolean(KEY_VIBRATION, value).apply()
@@ -803,7 +788,6 @@ class Prefs(context: Context) {
         private const val KEY_TOUCH = "touchControls"
         private const val KEY_GAMEPAD = "gamepad"
         private const val KEY_PAD_P2 = "padAsPlayer2"
-        private const val KEY_REPLAY_EDGE_WIDE = "replayEdgeWide"
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_BUTTON_STYLE = "buttonStyle"
         private const val STYLE_PLAYSTATION = "playstation"

@@ -58,6 +58,16 @@ namespace vk::dynscale
     // scale 1 while its depth surface followed the scene scale down, and
     // once that fell under half, the pass's render area (the smaller of
     // the two host images) cut the picture's right side off black.
+    // A resolve copy keeps the scale it was written at. The shader's
+    // guest-size correction has to use that scale, not the scene scale
+    // current when the copy is sampled: after a step from 8/16 to 6/16,
+    // correcting an 8/16 copy by 6/16 makes its guest width 4/3 too
+    // large and the picture occupies only the left 75%.
+    inline constexpr float CopyGuestFactor(float internalScale, float copyScale)
+    {
+        return 1.0f / (internalScale * copyScale);
+    }
+
     inline constexpr float ScaleForSurface(uint32_t pitch, uint32_t samples,
                                            float sceneScale, uint32_t internalScale)
     {

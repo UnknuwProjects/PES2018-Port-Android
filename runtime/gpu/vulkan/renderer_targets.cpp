@@ -788,20 +788,36 @@ namespace vk::renderer::detail
         // pass still clips, and at what scales.
         if (colourView && depthView &&
             (colour.scale != depth.scale ||
-             maxW < HostOf(colour.width, colour.scale)))
+             maxW < HostOf(colour.width, colour.scale) ||
+             maxH < HostOf(colour.height, colour.scale)))
         {
-            static uint64_t told = 0;
+            // Every distinct pairing once, heights and the opened area
+            // included: the log's repeat shaping hides later lines of
+            // the same shape, so the scales are also named in words.
+            static std::unordered_set<uint64_t> told;
             const uint64_t signature =
-                (uint64_t(colour.width) << 48) | (uint64_t(depth.width) << 32) |
-                (uint64_t(uint32_t(colour.scale * 16.0f)) << 16) |
+                (uint64_t(colour.width) << 52) | (uint64_t(colour.height) << 40) |
+                (uint64_t(depth.width) << 28) | (uint64_t(depth.height) << 16) |
+                (uint64_t(uint32_t(colour.scale * 16.0f)) << 8) |
                 uint64_t(uint32_t(depth.scale * 16.0f));
-            if (signature != told)
+            if (told.insert(signature).second)
             {
-                told = signature;
-                LOGW("renderer: a pass pairs a %ux%u colour surface at scale %.4g with a %ux%u depth surface at %.4g; render area %ux%u of %ux%u",
+                static const char* kSixteenths[] = {
+                    "zero", "one", "two", "three", "four", "five", "six", "seven",
+                    "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+                    "fourteen", "fifteen", "sixteen",
+                };
+                const uint32_t colourSixteenths =
+                    std::min(16u, uint32_t(colour.scale * 16.0f));
+                const uint32_t depthSixteenths =
+                    std::min(16u, uint32_t(depth.scale * 16.0f));
+                LOGW("renderer: a pass pairs colour-%s depth-%s: %ux%u colour surface at scale %.4g with a %ux%u depth surface at %.4g; pass %ux%u render area %ux%u of %ux%u frame %llu",
+                     kSixteenths[colourSixteenths], kSixteenths[depthSixteenths],
                      colour.width, colour.height, colour.scale, depth.width, depth.height,
-                     depth.scale, maxW, maxH, HostOf(colour.width, colour.scale),
-                     HostOf(colour.height, colour.scale));
+                     depth.scale, width, height, maxW, maxH,
+                     HostOf(colour.width, colour.scale),
+                     HostOf(colour.height, colour.scale),
+                     (unsigned long long)g.frames);
             }
         }
         const VkExtent2D full{ std::max(1u, maxW), std::max(1u, maxH) };

@@ -1441,9 +1441,12 @@ namespace vk::renderer::detail
     }
 
     VkDescriptorSet TextureSetFor(const gpu::RegisterFile& r, uint32_t mask, const uint8_t* kinds,
-                                  uint32_t& scaled, uint32_t* indices)
+                                  uint32_t& scaled, float& copyScale, uint32_t* indices)
     {
         scaled = 0;
+        copyScale = g.sceneScale;
+        float scaledScales[vk::textures::kSlots]{};
+        uint64_t scaledAreas[vk::textures::kSlots]{};
         Stopwatch watch(g.textureNanoseconds);
         const bool hunt = FetchHunt();
         const bool probe = FetchProbeActive();
@@ -1554,7 +1557,31 @@ namespace vk::renderer::detail
                 if (ids[slot])
                 {
                     // Only a copy whose image is not the title's size.
-                    if (g.scale > 1 || newest->scale != 1.0f) scaled |= 1u << slot;
+                    // Its own scale is kept: a copy can outlive the
+                    // scene scale it was written at, and correcting it
+                    // by the current scale cuts the picture (an 8/16
+                    // copy sampled at 6/16 filled only the left 75%).
+                    if (g.scale > 1 || newest->scale != 1.0f)
+                    {
+                        scaledScales[slot] = newest->scale;
+                        scaledAreas[slot] = uint64_t(fetch.Width()) * fetch.Height();
+                        if (fetch.Width() >= 1152 && newest->scale != g.sceneScale)
+                        {
+                            static uint64_t told = 0;
+                            const uint64_t signature =
+                                (uint64_t(fetch.BaseAddress()) << 16) |
+                                (uint64_t(uint32_t(newest->scale * 16.0f)) << 8) |
+                                uint64_t(uint32_t(g.sceneScale * 16.0f));
+                            if (signature != told)
+                            {
+                                told = signature;
+                                LOGW("renderer: full-frame copy %08X fetch %ux%u written at scale %.4g sampled at scene scale %.4g frame %llu",
+                                     fetch.BaseAddress(), fetch.Width(), fetch.Height(),
+                                     newest->scale, g.sceneScale,
+                                     (unsigned long long)g.frames);
+                            }
+                        }
+                    }
                     if (g.drawRecord)
                         NoteDrawTexture(slot, fetch, ids[slot], true, newest->writtenFrame, false);
                     if (hunt || probe)
@@ -1659,6 +1686,20 @@ namespace vk::renderer::detail
                     ids[slot] = vk::textures::NoteDrawnInWorld(ids[slot]);
             if (g.drawRecord) NoteDrawTexture(slot, fetch, ids[slot], false, 0, writtenBack);
         }
+        // One correction factor serves the draw, so it follows the
+        // largest scaled copy -- the scene, when there is one. Copies
+        // at another scale are left unmarked rather than corrected by
+        // a scale that is not theirs.
+        uint64_t largest = 0;
+        for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
+            if (scaledAreas[slot] > largest)
+            {
+                largest = scaledAreas[slot];
+                copyScale = scaledScales[slot];
+            }
+        for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
+            if (scaledAreas[slot] && scaledScales[slot] == copyScale)
+                scaled |= 1u << slot;
         return static_cast<VkDescriptorSet>(
             vk::textures::DescriptorSet(ids, kinds, mask, indices));
     }
@@ -2638,11 +2679,12 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                        ? pixel->translation.textureKinds[s]
                        : vertex->translation.textureKinds[s];
     uint32_t scaledSlots = 0;
+    float copyScale = g.sceneScale;
     uint32_t textureIndices[bindings::kTextureSlots]{};
     gpu::detail::SetCurrentDrawStage("Draw_TextureSetFor");
     VkDescriptorSet textureSet = TextureSetFor(
         r, vertex->translation.textureMask | pixel->translation.textureMask, kinds, scaledSlots,
-        textureIndices);
+        copyScale, textureIndices);
     if (!textureSet) { Skip("no texture descriptor set"); return; }
 
     VkViewport viewport{};
@@ -2850,7 +2892,8 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // gave it, by how much, and how much smaller this pass is drawn: texture
     // sizes and the pixel position the shader sees are the title's.
     {
-        const float factors[2] = { 1.0f / (float(g.scale) * (g.sceneScale)), 1.0f / hostScale };
+        const float factors[2] = { dynscale::CopyGuestFactor(float(g.scale), copyScale),
+                                   1.0f / hostScale };
         if (!bound.scaledValid || bound.scaled != scaledSlots ||
             std::memcmp(bound.scaledFactors, factors, sizeof factors))
         {

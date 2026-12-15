@@ -128,7 +128,7 @@ GUEST_HOOK(82F9CCE8)
 // the edge already rotated to depth+1 and misses the tap entirely, while
 // level reads (menus, gameplay) never notice.
 //
-// PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls, off by default) also
+// The replay hooks also
 // accepts the edge one slot deeper. An edge that already fired at its own
 // depth is remembered by record, bit and slot, so the widened test cannot
 // fire it a second time on the next sample; an edge first seen a slot
@@ -222,10 +222,9 @@ GUEST_HOOK(836A5F38)
     GUEST_ORIG(836A5F38)(ctx, base);
 }
 
-// Replay-skip trigger census (always on, log-only) and the assist
-// behind PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls): the widened edge
+// Replay-skip trigger census and the always-on replay hooks: the widened edge
 // alone did not make replays skippable on device, and the log said
-// nothing about why. The switch is NOT log-only: beside the widened
+// nothing about why. Beside the widened
 // edge (sub_82A92210) it answers the title's Feature Restrictions
 // getter (sub_831B5318 below) unrestricted and forces the title's own
 // DEMO_SKIP remap (sub_82A971B8 below) in the demo match modes, where
@@ -250,27 +249,18 @@ namespace replayprobe
 {
     bool On()
     {
-        // Live (Settings > Controls, via the pause panel): loaded on
-        // every hook call, so flipping it mid-match arms or disarms the
-        // widened edge, the input-lock unlock and the probes together
-        // from the next call. The fired-edge memory is left as it is
-        // across a flip -- remembering an edge while off cannot happen
-        // (the hooks pass through), and stale entries age out of the
-        // half-turn window on their own.
-        static env::LiveValue& live = env::Live("PES17_REPLAY_EDGE_WIDE");
-        const bool on = env::LiveFlag(live);
-        if (on)
-        {
-            static std::atomic<int> announced{ 0 };
-            if (announced++ == 0)
-                LOGI("replayprobe: active (Feature Restrictions answered "
-                     "unrestricted, widened edge, DEMO_SKIP forced for "
-                     "unremapped dive actions in match mode 2, live START/A "
-                     "press in mode 2 answered with DEMO_SKIP, state "
-                     "transitions and press edges logged, remap/fill/push "
-                     "counters; sampled, see pes_hooks.cpp)");
-        }
-        return on;
+        // Always on: league and Master League replays skip like
+        // exhibition ones, with no player setting. An old off
+        // preference is simply never read again.
+        static std::atomic<int> announced{ 0 };
+        if (announced++ == 0)
+            LOGI("replayprobe: active (Feature Restrictions answered "
+                 "unrestricted, widened edge, DEMO_SKIP forced for "
+                 "unremapped dive actions in match mode 2, live START/A "
+                 "press in mode 2 answered with DEMO_SKIP, state "
+                 "transitions and press edges logged, remap/fill/push "
+                 "counters; sampled, see pes_hooks.cpp)");
+        return true;
     }
 
     std::atomic<uint64_t> gPadCalls{ 0 }, gPadHits{ 0 }, gPushCalls{ 0 },

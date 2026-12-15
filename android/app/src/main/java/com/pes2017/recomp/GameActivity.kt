@@ -884,8 +884,6 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             if (prefs.widescreen) String.format(Locale.US, "%.4f", screenAspect()) else "",
         )
         NativeBridge.nativeSetOption("PES17_FILL_SCREEN", if (prefs.fillScreen) "1" else "")
-        // The replay-skip assist (Settings > Controls), off unless asked for.
-        NativeBridge.nativeSetOption("PES17_REPLAY_EDGE_WIDE", if (prefs.replayEdgeWide) "1" else "")
         NativeBridge.nativeSetOption("PES17_NO_SHADOW", if (prefs.lowMemory) "1" else "")
         // Full synchronous precompile at boot when the player asked for it in
         // Settings; otherwise the tiered instant-boot budget + background warmup.

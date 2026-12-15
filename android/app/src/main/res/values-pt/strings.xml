@@ -886,7 +886,5 @@
     <string name="gamepad_axis_vertical">Vertical</string>
     <string name="gamepad_axis_auto">Automático</string>
     <string name="gamepad_axis_invert">Inverter</string>
-    <string name="replay_edge_wide">Ajuda para pular replay</string>
-    <string name="replay_edge_wide_hint">Permite que START/A pule replays de gol na liga e na Liga Master, como no amistoso. Ligado por padrão. Vale na próxima inicialização.</string>
     <string name="battery_saver_on">A economia de bateria está ligada: o jogo roda mais lento e menos fluido. Desligue para 60 fps.</string>
 </resources>
