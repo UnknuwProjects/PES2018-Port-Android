@@ -33,10 +33,130 @@ namespace vk::renderer::detail
 #endif
         return false;
     }();
+    namespace
+    {
+        // The persistent upload economy (fetch_cache.h): a reserved head
+        // on each slot's arena share holding constant-window and
+        // fetch-block rings and a vertex block store, so unchanged
+        // constants and vertex ranges are not recopied every frame. The
+        // bump allocator below starts past the reserve; a slot is only
+        // revisited after its fence, so the reserve's bytes are never
+        // overwritten under a submission the GPU is still reading.
+        struct FetchEntry
+        {
+            uint64_t stamp = 0;
+            uint64_t range = 0;
+            uint32_t subs[3]{};
+            uint32_t at = 0;
+            uint64_t epoch = 0;      // submission that assembled it
+            bool persistent = false; // every range resident or shadow
+            bool valid = false;
+            uint64_t pin = 0, lastUse = 0;
+            std::vector<fetchcache::Range> ranges;
+        };
+        struct SlotCache
+        {
+            fetchcache::ConstantRing<fetchcache::kWindowPlaces> windows[2];
+            fetchcache::ConstantRing<fetchcache::kBoolPlaces> bools;
+            fetchcache::ConstantRing<fetchcache::kLoopPlaces> loops;
+            FetchEntry fetches[fetchcache::kFetchPlaces];
+            fetchcache::BlockStore store;
+            uint32_t baseSeen = UINT32_MAX;
+        };
+        SlotCache g_slotCaches[kMaxFrameSlots];
+        fetchcache::Layout g_layout;
+        const uint8_t* g_mappedSeen = nullptr;
+        uint32_t g_slotBytesSeen = 0, g_frameSlotsSeen = 0, g_alignmentSeen = 0;
+        uint32_t g_epochSlot = UINT32_MAX, g_epochBase = UINT32_MAX;
+        uint64_t g_epochToken = 0, g_tick = 0;
+        constexpr uint64_t kReserveMagic = 0x50455355504C4F44ull;  // PESUPLOD
+
+        uint64_t Tick() { return ++g_tick; }
+        // The submission being recorded. Entries a draw references pin to
+        // it and cannot be overwritten until the slot comes round again.
+        uint64_t EpochToken() { return g.submissionSerial + 1; }
+
+        void ClearSlotCache(SlotCache& cache)
+        {
+            cache.windows[0].Clear();
+            cache.windows[1].Clear();
+            cache.bools.Clear();
+            cache.loops.Clear();
+            for (FetchEntry& entry : cache.fetches) entry = FetchEntry{};
+            cache.store.Reset(g_layout.vertexBytes);
+        }
+
+        // Once a submission: settle the layout, and check the reserve
+        // still holds what the caches claim. A recreated arena at the
+        // same address with the same sizes would otherwise inherit
+        // entries pointing at uninitialised bytes; the header magic is
+        // what a fresh buffer does not have.
+        void EnsureEpoch()
+        {
+            if (!g.arenaMapped || !g.arenaSlotBytes || g.slot >= kMaxFrameSlots)
+                return;
+            if (g_mappedSeen != g.arenaMapped ||
+                g_slotBytesSeen != g.arenaSlotBytes ||
+                g_frameSlotsSeen != g.frameSlots ||
+                g_alignmentSeen != g.uniformAlignment)
+            {
+                g_mappedSeen = g.arenaMapped;
+                g_slotBytesSeen = g.arenaSlotBytes;
+                g_frameSlotsSeen = g.frameSlots;
+                g_alignmentSeen = g.uniformAlignment;
+                g_layout = fetchcache::MakeLayout(g.uniformAlignment,
+                                                  g.arenaSlotBytes);
+                for (SlotCache& cache : g_slotCaches)
+                {
+                    ClearSlotCache(cache);
+                    cache.baseSeen = UINT32_MAX;
+                }
+                g_epochSlot = UINT32_MAX;
+                LOGI("renderer: upload reserve %u KB a slot (constants ring "
+                     "%ux2 windows, %u fetch blocks, vertex store %u MB)",
+                     g_layout.reserve / 1024, fetchcache::kWindowPlaces,
+                     fetchcache::kFetchPlaces, g_layout.vertexBytes >> 20);
+            }
+            if (g_epochSlot == g.slot && g_epochBase == g.arenaBase &&
+                g_epochToken == EpochToken())
+                return;
+            g_epochSlot = g.slot;
+            g_epochBase = g.arenaBase;
+            g_epochToken = EpochToken();
+            if (!g_layout.reserve) return;
+            SlotCache& cache = g_slotCaches[g.slot];
+            uint64_t magic = 0;
+            uint32_t header[2]{};
+            std::memcpy(&magic, g.arenaMapped + g.arenaBase, sizeof magic);
+            std::memcpy(header, g.arenaMapped + g.arenaBase + 8, sizeof header);
+            if (cache.baseSeen != g.arenaBase || magic != kReserveMagic ||
+                header[0] != g_layout.reserve || header[1] != g_layout.vertexBytes)
+            {
+                ClearSlotCache(cache);
+                cache.baseSeen = g.arenaBase;
+                std::memcpy(g.arenaMapped + g.arenaBase, &kReserveMagic,
+                            sizeof kReserveMagic);
+                header[0] = g_layout.reserve;
+                header[1] = g_layout.vertexBytes;
+                std::memcpy(g.arenaMapped + g.arenaBase + 8, header,
+                            sizeof header);
+            }
+        }
+
+        SlotCache& CurrentCache()
+        {
+            EnsureEpoch();
+            return g_slotCaches[g.slot];
+        }
+    }
+
     // A draw's constants, vertex data and indices are copied here and addressed by
-    // offset, and it is reset when the frame is submitted.
+    // offset, and it is reset when the frame is submitted. The reset starts
+    // past the slot's persistent reserve, which is never bump-allocated.
     uint32_t Allocate(uint32_t bytes, ArenaKind kind)
     {
+        EnsureEpoch();
+        if (g.arenaUsed < g_layout.reserve) g.arenaUsed = g_layout.reserve;
         const uint32_t aligned = (g.arenaUsed + g.uniformAlignment - 1) & ~(g.uniformAlignment - 1);
         if (aligned + bytes > g.arenaSlotBytes)
         {
@@ -83,8 +203,10 @@ namespace vk::renderer::detail
         struct ArenaCounters
         {
             uint64_t constBytesCopied = 0, constHits = 0, constMisses = 0;
-            uint64_t fetchHits = 0, fetchRebuilds = 0;
+            uint64_t fetchHits = 0, fetchRebuilds = 0, fetchCrossEpochHits = 0;
             uint64_t fetchWrittenRefusals = 0, fetchUntrackedRefusals = 0;
+            uint64_t vertexPersistCopied = 0, vertexPersistReused = 0;
+            uint64_t vertexEvictions = 0, signatureBytes = 0;
             uint64_t lastLogFrame = 0;
             bool primed = false;
         };
@@ -114,6 +236,15 @@ namespace vk::renderer::detail
                      100.0 * double(c.constHits) / double(windows),
                      (unsigned long long)c.fetchRebuilds,
                      (unsigned long long)c.fetchHits);
+            if (c.vertexPersistCopied || c.vertexPersistReused)
+                LOGI("perf: vertex store %.2f MB copied, %.2f MB reused a frame "
+                     "(%llu evictions); signature validation %.2f MB a frame; "
+                     "fetch blocks %llu reused across frames",
+                     double(c.vertexPersistCopied) / double(frames) / 1048576.0,
+                     double(c.vertexPersistReused) / double(frames) / 1048576.0,
+                     (unsigned long long)c.vertexEvictions,
+                     double(c.signatureBytes) / double(frames) / 1048576.0,
+                     (unsigned long long)c.fetchCrossEpochHits);
             if (c.fetchWrittenRefusals || c.fetchUntrackedRefusals)
                 LOGI("geometryprobe: fetch-block reuse refused %llu written, "
                      "%llu untracked in the last %llu frames; arena peak %u KB, "
@@ -123,42 +254,11 @@ namespace vk::renderer::detail
                      (unsigned long long)frames, g.arenaPeak / 1024,
                      (unsigned long long)g.arenaOverflows);
             c.constBytesCopied = c.constHits = c.constMisses = 0;
-            c.fetchHits = c.fetchRebuilds = 0;
+            c.fetchHits = c.fetchRebuilds = c.fetchCrossEpochHits = 0;
             c.fetchWrittenRefusals = c.fetchUntrackedRefusals = 0;
+            c.vertexPersistCopied = c.vertexPersistReused = 0;
+            c.vertexEvictions = c.signatureBytes = 0;
         }
-
-        // Sixteen windows a stage: a match alternates far more than
-        // four materials, and the four-entry cache hit only 49% there,
-        // recopying 1.5 MB of constants a frame. The arena is
-        // reset by BeginFrame, which clears g.constantWindows; that flag is
-        // the epoch sentinel here -- a copy below sets it, so finding it
-        // clear with entries held means the arena moved on without us.
-        struct WindowEntry
-        {
-            uint64_t stamp = 0;
-            uint32_t base = 0, at = 0, count = 0;
-            bool valid = false;
-        };
-        WindowEntry g_windowCache[2][16];
-        uint32_t g_windowCursor[2]{};
-        // Sixteen fetch blocks, for the same reason as the constant
-        // windows: four entries still rebuilt 266 times a frame in a
-        // match -- each rebuild
-        // reassembles the block and revalidates or recopies every vertex
-        // range it names. Each entry keeps its own ranges, validated the
-        // same way before reuse (fetch_cache.h), so a wider cache is no
-        // less safe than the single one was.
-        struct FetchEntry
-        {
-            uint64_t stamp = 0;
-            uint64_t range = 0;
-            uint32_t subs[3]{};
-            uint32_t at = 0;
-            bool valid = false;
-            std::vector<fetchcache::Range> ranges;
-        };
-        FetchEntry g_fetchCache[16];
-        uint32_t g_fetchCursor = 0;
     }
 
     // The file holds 512 vec4 and a stage sees 256 from wherever its base says --
@@ -187,39 +287,94 @@ namespace vk::renderer::detail
         const uint64_t stamp = r.StampOf(first, count * 4);
 
         State::Cached& cache = g.constantWindows[slot];
-        // Sixteen windows a stage either way: draws alternating between
-        // materials otherwise recopy 4 KB constants each time. Trim only changes
-        // how much of a window is copied, never which copies are kept.
-        if (!cache.valid)
-            for (WindowEntry& entry : g_windowCache[slot]) entry.valid = false;
-        for (const WindowEntry& entry : g_windowCache[slot])
+        // The slot's ring of windows, kept across frames in the reserve:
+        // a match alternates far more materials than the old four-entry
+        // per-frame cache held (49% hits, 1.5 MB recopied a frame), and
+        // even sixteen died at every arena reset. Trim only changes how
+        // much of a window is copied, never which copies are kept. A hit
+        // pins its place to this submission; a miss claims an unpinned
+        // place, or copies transiently when every place is live.
+        SlotCache& slotCache = CurrentCache();
+        const uint64_t token = EpochToken();
+        if (g_layout.reserve)
         {
-            // A copy holding at least `count` vec4 whose stamp still matches
-            // over those vec4: a write inside them would have moved the
-            // stamp past the copy's, and one past them is not read.
-            if (entry.valid && entry.base == base && entry.count >= count &&
-                entry.stamp == stamp)
+            auto& ring = slotCache.windows[slot];
+            const auto placeAt = [&](int place) {
+                return g.arenaBase + g_layout.windows +
+                       (slot * fetchcache::kWindowPlaces + uint32_t(place)) *
+                           g_layout.windowStride;
+            };
+            if (const int place = ring.Find(base, stamp, count, token, Tick());
+                place >= 0)
             {
                 g.arenaReused[kArenaConstants] += kWindowCount * 16;
                 g_arenaCounters.constHits++;
-                return entry.at;
+                cache = { stamp, base, placeAt(place), true, count };
+                return placeAt(place);
+            }
+            if (const int place = ring.Claim(base, stamp, count, token, Tick());
+                place >= 0)
+            {
+                const uint32_t at = placeAt(place);
+                std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
+                g.arenaWritten[kArenaConstants] += bytes;
+                cache = { stamp, base, at, true, count };
+                g_arenaCounters.constMisses++;
+                g_arenaCounters.constBytesCopied += bytes;
+                return at;
             }
         }
 
         const uint32_t at = Allocate(kWindowCount * 16, kArenaConstants);
         if (at == UINT32_MAX) return at;
         std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
-        // Replace an empty place, else this base's stale copy, else round
-        // the ring.
-        WindowEntry* place = nullptr;
-        for (WindowEntry& entry : g_windowCache[slot])
-            if (!entry.valid || entry.base == base) { place = &entry; break; }
-        if (!place) place = &g_windowCache[slot][g_windowCursor[slot]++ & 15];
-        *place = { stamp, base, at, count, true };
         cache = { stamp, base, at, true, count };
         g_arenaCounters.constMisses++;
         g_arenaCounters.constBytesCopied += bytes;
         return at;
+    }
+
+    namespace
+    {
+        // Booleans and loops: the same ring in miniature, keyed by stamp
+        // alone. One place each used to be recopied whenever the other
+        // draw's values differed, and died at the reset either way.
+        template <uint32_t Places>
+        uint32_t WriteSmallWindow(const gpu::RegisterFile& r, uint32_t first,
+                                  uint32_t dwords,
+                                  fetchcache::ConstantRing<Places>& ring,
+                                  uint32_t ringOffset, uint32_t stride,
+                                  State::Cached& cache)
+        {
+            const uint64_t stamp = r.StampOf(first, dwords);
+            const uint64_t token = EpochToken();
+            if (g_layout.reserve)
+            {
+                if (const int place = ring.Find(0, stamp, 1, token, Tick());
+                    place >= 0)
+                {
+                    const uint32_t at = g.arenaBase + ringOffset +
+                                        uint32_t(place) * stride;
+                    g.arenaReused[kArenaConstants] += dwords * 4;
+                    cache = { stamp, 0, at, true };
+                    return at;
+                }
+                if (const int place = ring.Claim(0, stamp, 1, token, Tick());
+                    place >= 0)
+                {
+                    const uint32_t at = g.arenaBase + ringOffset +
+                                        uint32_t(place) * stride;
+                    std::memcpy(g.arenaMapped + at, &r.values[first], dwords * 4);
+                    g.arenaWritten[kArenaConstants] += dwords * 4;
+                    cache = { stamp, 0, at, true };
+                    return at;
+                }
+            }
+            const uint32_t at =
+                CopyIntoArena(&r.values[first], dwords * 4, kArenaConstants);
+            if (at != UINT32_MAX) cache = { stamp, 0, at, true };
+            return at;
+        }
     }
 
     // What a program needs copied: one past the highest constant it names, or
@@ -302,41 +457,27 @@ namespace vk::renderer::detail
         if (g.drawRecord)
             NoteConstantWindows(r, vertexNeeded, pixelNeeded);
 
-        // Booleans and loops resolve through their own stamp caches first:
+        // Booleans and loops resolve through their own stamp rings first:
         // a fetch-block hit must not hand back the previous draw's, which
         // the old single-entry hit did whenever only they had changed.
-        const uint64_t boolStamp = r.StampOf(gpu::kConstantBaseBool, 8);
-        if (g.booleans.valid && g.booleans.stamp == boolStamp)
-        {
-            g.arenaReused[kArenaConstants] += 8 * 4;
-            out.booleans = g.booleans.at;
-        }
-        else
-        {
-            out.booleans = CopyIntoArena(&r.values[gpu::kConstantBaseBool], 8 * 4, kArenaConstants);
-            if (out.booleans == UINT32_MAX) return out;
-            g.booleans = { boolStamp, 0, out.booleans, true };
-        }
-        const uint64_t loopStamp = r.StampOf(gpu::kConstantBaseLoop, 32);
-        if (g.loops.valid && g.loops.stamp == loopStamp)
-        {
-            g.arenaReused[kArenaConstants] += 32 * 4;
-            out.loops = g.loops.at;
-        }
-        else
-        {
-            out.loops = CopyIntoArena(&r.values[gpu::kConstantBaseLoop], 32 * 4, kArenaConstants);
-            if (out.loops == UINT32_MAX) return out;
-            g.loops = { loopStamp, 0, out.loops, true };
-        }
+        SlotCache& slotCache = CurrentCache();
+        const uint64_t token = EpochToken();
+        const uint64_t drawTick = Tick();
+        out.booleans = WriteSmallWindow(r, gpu::kConstantBaseBool, 8,
+                                        slotCache.bools, g_layout.bools,
+                                        g_layout.boolStride, g.booleans);
+        if (out.booleans == UINT32_MAX) return out;
+        out.loops = WriteSmallWindow(r, gpu::kConstantBaseLoop, 32,
+                                     slotCache.loops, g_layout.loops,
+                                     g_layout.loopStride, g.loops);
+        if (out.loops == UINT32_MAX) return out;
 
-        // The assembled block depends on the fetch registers and on which groups
-        // the shader reads, and the vertex copies it points at stay where they are
-        // for the rest of the frame -- so an unchanged pair is the same block.
-        // BeginFrame clears g.fetchBlock.valid; that flag is the epoch
-        // sentinel for the four entries, as with the constant windows.
-        if (!g.fetchBlock.valid)
-            for (FetchEntry& entry : g_fetchCache) entry.valid = false;
+        // The assembled block depends on the fetch registers and on which
+        // groups the shader reads. In the reserve it also outlives the
+        // frame -- but only while every vertex copy it points at is still
+        // resident at the generation it was assembled against and still
+        // holds what guest memory holds (fetch_cache.h). A block naming a
+        // transient copy is good for its own submission only.
         g.fetchBlock.valid = true;
         const uint64_t fetchStamp = r.StampOf(gpu::kConstantBaseFetch, 32 * 6);
         const uint64_t vertexRange = VertexRange(lowestVertex, highestVertex);
@@ -345,30 +486,62 @@ namespace vk::renderer::detail
         FetchEntry* fetchHit = nullptr;
         fetchcache::Verdict fetchVerdict = fetchcache::Verdict::KeyChanged;
         if (!rectangles)
-            for (FetchEntry& entry : g_fetchCache)
+            for (FetchEntry& entry : slotCache.fetches)
             {
                 if (!entry.valid || entry.stamp != fetchStamp ||
                     entry.range != vertexRange ||
-                    !std::equal(subs, subs + 3, entry.subs))
+                    !std::equal(subs, subs + 3, entry.subs) ||
+                    (!entry.persistent && entry.epoch != token) ||
+                    (g_noVertexReuse && entry.epoch != token))
                     continue;
-                fetchVerdict = fetchcache::Decide(
-                    true, entry.ranges, [](const fetchcache::Range& range) {
+                const fetchcache::Verdict verdict = fetchcache::Decide(
+                    true, entry.ranges,
+                    [&](const fetchcache::Range& range) {
                         if (range.shadow)
                             return gpu::watch::Serve(range.physical, range.bytes,
                                                      g.submissionSerial + 1,
                                                      CompletedSerial, g.frames);
+                        // Evicted or overwritten since assembly: the block
+                        // points at somebody else's vertices now.
+                        if (range.copyKey &&
+                            !slotCache.store.Resident(range.copyKey,
+                                                      range.generation))
+                            return false;
+                        fetchcache::BlockStore::Block* block =
+                            range.copyKey ? slotCache.store.Find(range.copyKey)
+                                          : nullptr;
+                        if (block && block->checkedTick == drawTick)
+                            return true;
+                        bool unwritten = false;
                         if (range.stamp)
-                            return gpu::watch::Unwritten(range.physical, range.bytes,
-                                                         range.stamp);
-                        const uint32_t va = kernel::FromPhysical(range.physical);
-                        if (!va) return false;
-                        const uint32_t* words =
-                            reinterpret_cast<const uint32_t*>(guest::Base() + va);
-                        return fetchcache::Signature(words, range.bytes / 4) ==
-                               range.signature;
+                            unwritten = gpu::watch::Unwritten(
+                                range.physical, range.bytes, range.stamp);
+                        else
+                        {
+                            const uint32_t va =
+                                kernel::FromPhysical(range.physical);
+                            if (!va) return false;
+                            const uint32_t* words =
+                                reinterpret_cast<const uint32_t*>(guest::Base() + va);
+                            g_arenaCounters.signatureBytes += range.bytes;
+                            unwritten =
+                                fetchcache::Signature(words, range.bytes / 4) ==
+                                range.signature;
+                        }
+                        // Vouched for this draw, so the vertex lookup below
+                        // does not read the range again to sign it. The
+                        // next draw revalidates.
+                        if (unwritten && block) block->checkedTick = drawTick;
+                        return unwritten;
                     });
-                if (fetchVerdict == fetchcache::Verdict::Reuse) fetchHit = &entry;
-                break;
+                if (verdict == fetchcache::Verdict::Reuse)
+                {
+                    fetchHit = &entry;
+                    fetchVerdict = verdict;
+                    break;
+                }
+                if (fetchVerdict == fetchcache::Verdict::KeyChanged)
+                    fetchVerdict = verdict;
             }
         if (!rectangles && !fetchHit &&
             fetchVerdict != fetchcache::Verdict::KeyChanged)
@@ -393,14 +566,22 @@ namespace vk::renderer::detail
         if (fetchHit)
         {
             if (g.drawRecord) NoteVertexWindow(nullptr, 0);   // the previous draw's
+            // Pin the block and every vertex copy it names: neither may be
+            // overwritten while this submission's draws reference them.
+            fetchHit->pin = token;
+            fetchHit->lastUse = Tick();
+            for (const fetchcache::Range& range : fetchHit->ranges)
+                if (range.copyKey)
+                    slotCache.store.Pin(range.copyKey, token, Tick());
             g.arenaReused[kArenaConstants] += 96 * 16;
             g_arenaCounters.fetchHits++;
+            if (fetchHit->epoch != token) g_arenaCounters.fetchCrossEpochHits++;
             out.fetch = fetchHit->at;
             out.ok = true;
             return out;
         }
-        out.fetch = Allocate(96 * 16, kArenaConstants);
-        if (out.fetch == UINT32_MAX) return out;
+        // The block's own place is claimed at the end, once it is known
+        // the draw can be assembled at all.
         // Reused across rebuilds (hundreds a frame): swapping with the
         // cached ranges at the end keeps both capacities alive, so a
         // rebuild allocates nothing for its range list.
@@ -523,16 +704,22 @@ namespace vk::renderer::detail
                     continue;
                 }
 
-                // One copy serves the other fetch slots of THIS draw that name
-                // the same buffer, and no draw after it. Nothing stamps a write
-                // to guest memory the way the register file stamps its own, so a
-                // copy made earlier in the frame cannot be told apart from one
-                // the title has overwritten since -- and it does overwrite, into
-                // a ring of dynamic geometry it reuses within the frame. Serving
-                // that stale copy draws one mesh through another's indices,
-                // which is a triangle stretched across the screen. Measured:
-                // holding the copies for a whole frame saved 3 MB of the 12 MB
-                // copied per frame here, and cost correctness for it.
+                // One copy serves the other fetch slots of THIS draw that
+                // name the same buffer. A later draw may reuse a copy too,
+                // but only one that can prove it is not stale: the title
+                // overwrites a ring of dynamic geometry within the frame,
+                // and serving that stale copy draws one mesh through
+                // another's indices -- a triangle stretched across the
+                // screen. The proof is the page-watch stamp when the watch
+                // issues one, else a signature over every word, checked
+                // again on every draw that would reuse the copy. What
+                // changed is where the copy lives: the slot's persistent
+                // store, so an unchanged range is reused across frames
+                // instead of recopied on every fetch rebuild (12 MB a
+                // frame, 0 reused, while the watch is off). A copy pinned
+                // by an earlier draw of this submission is never
+                // overwritten; a stale one then falls back to a transient
+                // copy for this draw.
                 Made* found = nullptr;
                 for (uint32_t i = 0; i < madeCount; i++)
                     if (made[i].address == (entry[0] & ~3u)) { found = &made[i]; break; }
@@ -542,40 +729,168 @@ namespace vk::renderer::detail
                     g.arenaReused[kArenaVertices] += words * 4;
                 else
                 {
-                    // A copy an earlier draw of this submission made of the same
-                    // range, if the watch vouches that nothing has written it since.
                     const uint64_t copyKey = (uint64_t(physical) << 32) | first;
+                    const uint32_t bytes = words * 4;
+                    const uint32_t* guestWords = reinterpret_cast<const uint32_t*>(
+                        guest::Base() + va + first * 4);
                     uint32_t at = UINT32_MAX;
-                    uint64_t rangeStamp = 0;
-                    if (auto it = g.vertexCopies.find(copyKey);
-                        !g_noVertexReuse && it != g.vertexCopies.end() && it->second.words >= words &&
-                        gpu::watch::Unwritten(physical + first * 4, words * 4, it->second.stamp))
+                    uint64_t rangeStamp = 0, signature = 0, generation = 0;
+                    bool resident = false;
+                    const bool persist = g_layout.vertexBytes &&
+                                         !g_noVertexReuse &&
+                                         bytes >= fetchcache::kPersistMinBytes &&
+                                         bytes <= g_layout.vertexBytes;
+                    if (persist)
                     {
-                        at = it->second.at;
-                        rangeStamp = it->second.stamp;
-                        g.vertexBytesReused += words * 4;
+                        fetchcache::BlockStore& store = slotCache.store;
+                        bool haveBlock = false;
+                        if (auto* block = store.Find(copyKey))
+                        {
+                            haveBlock = true;
+                            bool valid = false;
+                            if (block->words >= words)
+                            {
+                                if (block->checkedTick == drawTick)
+                                    valid = true;
+                                else if (block->stamp)
+                                    valid = gpu::watch::Unwritten(
+                                        physical + first * 4, bytes, block->stamp);
+                                else if (block->words == words)
+                                {
+                                    g_arenaCounters.signatureBytes += bytes;
+                                    signature =
+                                        fetchcache::Signature(guestWords, words);
+                                    valid = signature == block->signature;
+                                }
+                            }
+                            if (valid)
+                            {
+                                block->pin = token;
+                                block->lastUse = Tick();
+                                block->checkedTick = drawTick;
+                                at = g.arenaBase + g_layout.vertex + block->offset;
+                                rangeStamp = block->stamp;
+                                signature = block->signature;
+                                generation = block->generation;
+                                resident = true;
+                                g.vertexBytesReused += bytes;
+                                g_arenaCounters.vertexPersistReused += bytes;
+                            }
+                            else if (block->pin != token &&
+                                     block->capacity >= bytes)
+                            {
+                                // Stale, but ours to overwrite: recopy in
+                                // place. Track and sign before the copy, so
+                                // a write racing it leaves a stamp or
+                                // signature the next check refuses.
+                                block->pin = token;
+                                block->lastUse = Tick();
+                                if (++block->generation == 0) block->generation = 1;
+                                block->checkedTick = 0;
+                                rangeStamp = bytes >= 4096
+                                    ? gpu::watch::Track(physical + first * 4, bytes,
+                                                        CompletedSerial, g.frames, true)
+                                    : 0;
+                                if (!rangeStamp && !signature)
+                                {
+                                    g_arenaCounters.signatureBytes += bytes;
+                                    signature =
+                                        fetchcache::Signature(guestWords, words);
+                                }
+                                at = g.arenaBase + g_layout.vertex + block->offset;
+                                std::memcpy(g.arenaMapped + at, guestWords, bytes);
+                                g.arenaWritten[kArenaVertices] += bytes;
+                                block->words = words;
+                                block->stamp = rangeStamp;
+                                block->signature = rangeStamp ? 0 : signature;
+                                generation = block->generation;
+                                resident = true;
+                                g.vertexBytesCopied += bytes;
+                                g_arenaCounters.vertexPersistCopied += bytes;
+                            }
+                            else if (block->pin != token)
+                            {
+                                store.Release(block);   // too small now
+                                haveBlock = false;
+                            }
+                            // Pinned and stale: transient copy below; the
+                            // pinned copy keeps serving the earlier draw.
+                        }
+                        if (!resident && !haveBlock)
+                        {
+                            const uint64_t evictions = store.evictions;
+                            if (auto* block = store.Allocate(copyKey, bytes,
+                                                             token, Tick()))
+                            {
+                                g_arenaCounters.vertexEvictions +=
+                                    store.evictions - evictions;
+                                rangeStamp = bytes >= 4096
+                                    ? gpu::watch::Track(physical + first * 4, bytes,
+                                                        CompletedSerial, g.frames, true)
+                                    : 0;
+                                if (!rangeStamp && !signature)
+                                {
+                                    g_arenaCounters.signatureBytes += bytes;
+                                    signature =
+                                        fetchcache::Signature(guestWords, words);
+                                }
+                                at = g.arenaBase + g_layout.vertex + block->offset;
+                                std::memcpy(g.arenaMapped + at, guestWords, bytes);
+                                g.arenaWritten[kArenaVertices] += bytes;
+                                block->words = words;
+                                block->stamp = rangeStamp;
+                                block->signature = rangeStamp ? 0 : signature;
+                                block->generation = 1;
+                                generation = 1;
+                                resident = true;
+                                g.vertexBytesCopied += bytes;
+                                g_arenaCounters.vertexPersistCopied += bytes;
+                            }
+                        }
                     }
-                    else
+                    if (!resident)
                     {
-                        // Never the union with what was cached: draws reaching into a
-                        // shared heap from both ends would ratchet it out to the whole
-                        // buffer, and every later miss would copy all of it.
-                        const uint64_t stamp = (words * 4 >= 4096)
-                            ? gpu::watch::Track(physical + first * 4, words * 4, CompletedSerial, g.frames) : 0;
-                        at = CopyIntoArena(guest::Base() + va + first * 4, words * 4, kArenaVertices);
-                        if (at == UINT32_MAX) return out;
-                        rangeStamp = stamp;
-                        g.vertexBytesCopied += words * 4;
-                        if (stamp) g.vertexCopies[copyKey] = { words, at, stamp };
+                        // Transient, as before: small ranges, a store that
+                        // cannot make room without evicting a pinned copy,
+                        // no store on a small arena, or the debug switch.
+                        // A watch-stamped copy from earlier in this
+                        // submission may still serve.
+                        if (auto it = g.vertexCopies.find(copyKey);
+                            !g_noVertexReuse && it != g.vertexCopies.end() &&
+                            it->second.words >= words &&
+                            gpu::watch::Unwritten(physical + first * 4, bytes,
+                                                  it->second.stamp))
+                        {
+                            at = it->second.at;
+                            rangeStamp = it->second.stamp;
+                            g.vertexBytesReused += bytes;
+                        }
+                        else
+                        {
+                            // Never the union with what was cached: draws
+                            // reaching into a shared heap from both ends
+                            // would ratchet it out to the whole buffer, and
+                            // every later miss would copy all of it.
+                            rangeStamp = bytes >= 4096
+                                ? gpu::watch::Track(physical + first * 4, bytes,
+                                                    CompletedSerial, g.frames, true)
+                                : 0;
+                            if (!rangeStamp && !signature)
+                            {
+                                g_arenaCounters.signatureBytes += bytes;
+                                signature =
+                                    fetchcache::Signature(guestWords, words);
+                            }
+                            at = CopyIntoArena(guestWords, bytes, kArenaVertices);
+                            if (at == UINT32_MAX) return out;
+                            g.vertexBytesCopied += bytes;
+                            if (rangeStamp)
+                                g.vertexCopies[copyKey] = { words, at, rangeStamp };
+                        }
                     }
-                    const uint64_t signature = rangeStamp
-                        ? 0
-                        : fetchcache::Signature(
-                              reinterpret_cast<const uint32_t*>(
-                                  guest::Base() + va + first * 4),
-                              words);
-                    noteRange({physical + first * 4, words * 4, rangeStamp,
-                               signature});
+                    noteRange({physical + first * 4, bytes, rangeStamp,
+                               rangeStamp ? 0 : signature, false,
+                               resident ? copyKey : 0, generation});
                     if (!found) found = &made[madeCount++];
                     *found = { entry[0] & ~3u, at - first * 4, first, words };
                 }
@@ -583,23 +898,64 @@ namespace vk::renderer::detail
             }
         }
 
-        std::memcpy(g.arenaMapped + out.fetch, fetch, sizeof fetch);
-        if (fetchCacheable)
+        // Claim a ring place for the assembled block: an invalid place,
+        // else this key's stale entry, else the least recently used
+        // unpinned place. Every place pinned by live draws, or no
+        // reserve, and the block is a transient copy as before. The block
+        // outlives the frame only if every range it names is resident in
+        // the vertex store or served from the shadow.
+        bool fetchPersistent = fetchCacheable;
+        for (const fetchcache::Range& range : fetchRanges)
+            if (!range.shadow && !range.copyKey) fetchPersistent = false;
+        FetchEntry* place = nullptr;
+        if (fetchCacheable && g_layout.reserve)
         {
-            FetchEntry* place = nullptr;
-            for (FetchEntry& entry : g_fetchCache)
-                if (!entry.valid ||
-                    (entry.stamp == fetchStamp && entry.range == vertexRange &&
-                     std::equal(subs, subs + 3, entry.subs)))
-                { place = &entry; break; }
-            if (!place) place = &g_fetchCache[g_fetchCursor++ & 15];
+            for (FetchEntry& entry : slotCache.fetches)
+                if (!entry.valid) { place = &entry; break; }
+            if (!place)
+                for (FetchEntry& entry : slotCache.fetches)
+                    if (entry.stamp == fetchStamp && entry.range == vertexRange &&
+                        std::equal(subs, subs + 3, entry.subs) &&
+                        entry.pin != token)
+                    { place = &entry; break; }
+            if (!place)
+            {
+                bool valid[fetchcache::kFetchPlaces];
+                uint64_t pins[fetchcache::kFetchPlaces];
+                uint64_t lastUse[fetchcache::kFetchPlaces];
+                for (uint32_t i = 0; i < fetchcache::kFetchPlaces; i++)
+                {
+                    valid[i] = slotCache.fetches[i].valid;
+                    pins[i] = slotCache.fetches[i].pin;
+                    lastUse[i] = slotCache.fetches[i].lastUse;
+                }
+                const int victim = fetchcache::PickVictim(
+                    valid, pins, lastUse, fetchcache::kFetchPlaces, token);
+                if (victim >= 0) place = &slotCache.fetches[victim];
+            }
+        }
+        if (place)
+        {
+            out.fetch = g.arenaBase + g_layout.fetches +
+                        uint32_t(place - slotCache.fetches) * g_layout.fetchStride;
             place->stamp = fetchStamp;
             place->range = vertexRange;
             std::copy(subs, subs + 3, place->subs);
             place->at = out.fetch;
+            place->epoch = token;
+            place->persistent = fetchPersistent;
             place->valid = true;
+            place->pin = token;
+            place->lastUse = Tick();
             place->ranges.swap(fetchRanges);
         }
+        else
+        {
+            out.fetch = Allocate(96 * 16, kArenaConstants);
+            if (out.fetch == UINT32_MAX) return out;
+        }
+        std::memcpy(g.arenaMapped + out.fetch, fetch, sizeof fetch);
+        if (place) g.arenaWritten[kArenaConstants] += sizeof fetch;
         out.ok = true;
         return out;
     }

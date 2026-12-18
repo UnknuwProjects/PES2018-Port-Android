@@ -1,14 +1,38 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
-// A cached fetch block points into arena copies of guest vertex buffers.
-// Matching fetch registers alone do not make it reusable: the title can
-// rewrite a dynamic vertex buffer between two draws in one submission
-// without touching those registers. Reuse therefore also needs every
-// copied range to carry a page-watch stamp and still be unwritten, a
-// content signature that still matches, or a shadow range the watch can
-// refresh before the block is reused.
+// Upload economy for what a draw reads besides its textures.
+//
+// The frame arena is a bump allocator reset every submission, so the old
+// caches died with it: constant windows were recopied every frame (1.5 MB
+// a frame in a match, window cache 49% at four entries), and vertex ranges
+// were copied on every fetch rebuild (12 MB a frame, 0 reused -- the
+// page-watch stamp that was meant to vouch for a copy is never issued
+// while the guest-memory shadow is off, so no copy was ever reusable).
+//
+// The fix is a reserved head on each frame slot's share of the arena
+// (Layout below). The bump allocator starts past it, so its bytes survive
+// from one visit to a slot to the next -- and a slot is only revisited
+// after its fence, so nothing the GPU is still reading is overwritten.
+// Inside the reserve: rings of constant windows and fetch blocks, and a
+// block store of vertex copies that persist across frames.
+//
+// Two rules keep it honest:
+//  - Pinning. An entry a draw of the current submission references is
+//    pinned to that submission and is never overwritten or evicted until
+//    the slot comes round again. A ring that cannot claim an unpinned
+//    place falls back to a transient arena copy, exactly as before.
+//  - Validation. A cached fetch block points into arena copies of guest
+//    vertex buffers. Matching fetch registers alone do not make it
+//    reusable: the title can rewrite a dynamic vertex buffer between two
+//    draws without touching those registers. Reuse therefore also needs
+//    every copied range to still be resident (same generation), and to
+//    carry a page-watch stamp that is still unwritten, a content
+//    signature that still matches, or a shadow range the watch can
+//    refresh before the block is reused.
 namespace vk::renderer::detail::fetchcache
 {
     struct Range
@@ -18,6 +42,13 @@ namespace vk::renderer::detail::fetchcache
         uint64_t stamp = 0;   // zero: fall back to the signature
         uint64_t signature = 0;
         bool shadow = false;  // validated by refreshing the shadow pages
+        // The persistent vertex copy this range points at, if any. A fetch
+        // block outlives the frame only while every range it names is
+        // still resident at the generation it was assembled against; a
+        // range with no copy key points at a transient copy and the block
+        // is good for its own submission only.
+        uint64_t copyKey = 0;
+        uint64_t generation = 0;
     };
 
     enum class Verdict { Reuse, KeyChanged, Untracked, Written };
@@ -64,4 +95,329 @@ namespace vk::renderer::detail::fetchcache
         }
         return Verdict::Reuse;
     }
+
+    // ---- the reserved head of a slot ------------------------------------
+    //
+    // Offsets are from the slot's base. Every ring place is strided to the
+    // uniform alignment so its offset can go straight into a dynamic
+    // descriptor. The vertex store is sized off the slot: a share under
+    // 64 MB keeps constants only, because there the transient copies need
+    // the room more than persistence does. A reserve that would take half
+    // the slot is no reserve at all (reserve == 0: everything transient,
+    // as before this economy existed).
+    inline constexpr uint32_t kWindowPlaces = 32;  // a stage
+    inline constexpr uint32_t kFetchPlaces = 64;
+    inline constexpr uint32_t kBoolPlaces = 8;
+    inline constexpr uint32_t kLoopPlaces = 8;
+    inline constexpr uint32_t kWindowBytes = 256 * 16;
+    inline constexpr uint32_t kFetchBytes = 96 * 16;
+    // Below this a vertex range is copied transiently: the store's block
+    // overhead and the signature read are not repaid on a small range, and
+    // the fetch block naming it simply stays a one-submission block.
+    inline constexpr uint32_t kPersistMinBytes = 1024;
+
+    struct Layout
+    {
+        uint32_t header = 0;       // magic + sizes, checked on each visit
+        uint32_t windows = 0;      // [2][kWindowPlaces] of windowStride
+        uint32_t windowStride = 0;
+        uint32_t bools = 0;        // [kBoolPlaces] of boolStride
+        uint32_t boolStride = 0;
+        uint32_t loops = 0;        // [kLoopPlaces] of loopStride
+        uint32_t loopStride = 0;
+        uint32_t fetches = 0;      // [kFetchPlaces] of fetchStride
+        uint32_t fetchStride = 0;
+        uint32_t vertex = 0;       // the block store's region
+        uint32_t vertexBytes = 0;
+        uint32_t reserve = 0;      // the bump allocator starts here
+    };
+
+    inline uint32_t AlignUp(uint32_t value, uint32_t alignment)
+    {
+        return (value + alignment - 1) & ~(alignment - 1);
+    }
+
+    inline Layout MakeLayout(uint32_t alignment, uint32_t slotBytes)
+    {
+        Layout layout;
+        const uint32_t align = std::max(alignment, 256u);
+        layout.windowStride = AlignUp(kWindowBytes, align);
+        layout.boolStride = AlignUp(8 * 4, align);
+        layout.loopStride = AlignUp(32 * 4, align);
+        layout.fetchStride = AlignUp(kFetchBytes, align);
+        uint32_t at = AlignUp(64, align);   // the header's place
+        layout.windows = at;
+        at += 2 * kWindowPlaces * layout.windowStride;
+        layout.bools = at;
+        at += kBoolPlaces * layout.boolStride;
+        layout.loops = at;
+        at += kLoopPlaces * layout.loopStride;
+        layout.fetches = at;
+        at += kFetchPlaces * layout.fetchStride;
+        layout.vertex = AlignUp(at, 64u << 10);
+        if (slotBytes >= (64u << 20))
+            layout.vertexBytes =
+                std::min(8u << 20, (slotBytes / 16) & ~((1u << 20) - 1));
+        layout.reserve = layout.vertex + layout.vertexBytes;
+        if (!slotBytes || layout.reserve > slotBytes / 2)
+        {
+            layout.vertexBytes = 0;
+            layout.reserve = layout.vertex;
+            if (!slotBytes || layout.reserve > slotBytes / 2)
+                layout.reserve = 0;
+        }
+        return layout;
+    }
+
+    // ---- victim choice ---------------------------------------------------
+    //
+    // An invalid place first, else the least recently used place that the
+    // current submission has not pinned. -1 when every place is pinned:
+    // the caller copies transiently rather than overwrite a live draw.
+    inline int PickVictim(const bool* valid, const uint64_t* pins,
+                          const uint64_t* lastUse, uint32_t places,
+                          uint64_t token)
+    {
+        int best = -1;
+        for (uint32_t i = 0; i < places; i++)
+        {
+            if (!valid[i]) return int(i);
+            if (pins[i] == token) continue;
+            if (best < 0 || lastUse[i] < lastUse[best]) best = int(i);
+        }
+        return best;
+    }
+
+    // ---- a ring of constant windows --------------------------------------
+    //
+    // Keyed by the window base and the register stamp over the vec4 the
+    // copy holds: a write inside them moves the stamp past the copy's, and
+    // one past them is not read. A hit pins the place to the submission.
+    template <uint32_t Places>
+    struct ConstantRing
+    {
+        struct Entry
+        {
+            uint64_t stamp = 0;
+            uint32_t base = 0, count = 0;
+            uint64_t pin = 0, lastUse = 0;
+            bool valid = false;
+        };
+        Entry entries[Places];
+
+        void Clear() { for (Entry& entry : entries) entry = Entry{}; }
+
+        // The place holding at least `count` vec4 of this window at this
+        // stamp, pinned and touched; -1 on a miss.
+        int Find(uint32_t base, uint64_t stamp, uint32_t count,
+                 uint64_t token, uint64_t tick)
+        {
+            for (uint32_t i = 0; i < Places; i++)
+            {
+                Entry& entry = entries[i];
+                if (entry.valid && entry.base == base &&
+                    entry.count >= count && entry.stamp == stamp)
+                {
+                    entry.pin = token;
+                    entry.lastUse = tick;
+                    return int(i);
+                }
+            }
+            return -1;
+        }
+
+        // A place to copy into, pinned to this submission and marked with
+        // the new key; -1 when every place is pinned by a live draw.
+        // Prefers an invalid place, then this base's stale copy, then the
+        // least recently used unpinned place.
+        int Claim(uint32_t base, uint64_t stamp, uint32_t count,
+                  uint64_t token, uint64_t tick)
+        {
+            int place = -1;
+            for (uint32_t i = 0; i < Places && place < 0; i++)
+                if (!entries[i].valid) place = int(i);
+            for (uint32_t i = 0; i < Places && place < 0; i++)
+                if (entries[i].base == base && entries[i].pin != token)
+                    place = int(i);
+            if (place < 0)
+            {
+                bool valid[Places];
+                uint64_t pins[Places], lastUse[Places];
+                for (uint32_t i = 0; i < Places; i++)
+                {
+                    valid[i] = entries[i].valid;
+                    pins[i] = entries[i].pin;
+                    lastUse[i] = entries[i].lastUse;
+                }
+                place = PickVictim(valid, pins, lastUse, Places, token);
+            }
+            if (place < 0) return -1;
+            entries[place] = { stamp, base, count, token, tick, true };
+            return place;
+        }
+    };
+
+    // ---- the persistent vertex store -------------------------------------
+    //
+    // Variable-size blocks in the slot's vertex region, keyed by the
+    // caller (physical address and first dword). A block survives across
+    // submissions until it is evicted least-recently-used to make room;
+    // a block pinned by the current submission is never evicted, and an
+    // allocation that cannot be satisfied without one fails so the caller
+    // copies transiently. Every overwrite bumps the generation, so a
+    // fetch block assembled against the old contents can tell.
+    struct BlockStore
+    {
+        struct Block
+        {
+            uint32_t offset = 0;     // from the vertex region's start
+            uint32_t capacity = 0;   // bytes the block owns
+            uint32_t words = 0;      // dwords of guest data it holds
+            uint64_t key = 0;
+            uint64_t signature = 0;  // of the held words; 0 with a stamp
+            uint64_t stamp = 0;      // page-watch stamp, when issued
+            uint64_t generation = 0;
+            uint64_t pin = 0, lastUse = 0;
+            // The draw whose validation last vouched for the held
+            // contents, so a fetch-block check and the vertex lookup of
+            // the same draw do not both read the range to sign it. A
+            // later draw revalidates: the title may have written since.
+            uint64_t checkedTick = 0;
+            bool used = false;
+        };
+
+        std::vector<Block> blocks;   // sorted by offset, tiling the region
+        std::unordered_map<uint64_t, uint32_t> byKey;   // key -> offset
+        uint32_t regionBytes = 0;
+        uint64_t evictions = 0, evictedBytes = 0;
+
+        void Reset(uint32_t bytes)
+        {
+            blocks.clear();
+            byKey.clear();
+            regionBytes = bytes;
+            evictions = evictedBytes = 0;
+            if (bytes) blocks.push_back(Block{0, bytes});
+        }
+
+        // By key through the index, then by offset through the sorted
+        // list: a store of small ranges holds thousands of blocks and a
+        // linear scan a lookup would cost more than the copy it saves.
+        // The returned pointer dies at the next Allocate or Release.
+        Block* Find(uint64_t key)
+        {
+            const auto it = byKey.find(key);
+            if (it == byKey.end()) return nullptr;
+            const auto at = std::lower_bound(
+                blocks.begin(), blocks.end(), it->second,
+                [](const Block& block, uint32_t offset) {
+                    return block.offset < offset;
+                });
+            return at != blocks.end() && at->offset == it->second && at->used
+                       ? &*at
+                       : nullptr;
+        }
+        const Block* Find(uint64_t key) const
+        {
+            return const_cast<BlockStore*>(this)->Find(key);
+        }
+
+        // Still the copy a fetch block was assembled against?
+        bool Resident(uint64_t key, uint64_t generation) const
+        {
+            const Block* block = Find(key);
+            return block && block->generation == generation;
+        }
+
+        void Pin(uint64_t key, uint64_t token, uint64_t tick)
+        {
+            if (Block* block = Find(key))
+            {
+                block->pin = token;
+                block->lastUse = tick;
+            }
+        }
+
+        // Merge free neighbours after a release or an eviction.
+        void Coalesce()
+        {
+            for (size_t i = 0; i + 1 < blocks.size();)
+            {
+                if (!blocks[i].used && !blocks[i + 1].used)
+                {
+                    blocks[i].capacity += blocks[i + 1].capacity;
+                    blocks.erase(blocks.begin() + i + 1);
+                }
+                else i++;
+            }
+        }
+
+        // Drop a copy (its contents are stale and it cannot hold the new
+        // range, or the caller is done with it).
+        void Release(Block* block)
+        {
+            if (block->used) byKey.erase(block->key);
+            *block = Block{block->offset, block->capacity};
+            Coalesce();
+        }
+
+        // A block of at least `bytes`, marked used under `key` and pinned
+        // to `token`, evicting least-recently-used unpinned copies as
+        // needed. Null when the region cannot hold it without evicting a
+        // pinned copy. The caller fills words/signature/stamp and copies.
+        Block* Allocate(uint64_t key, uint32_t bytes, uint64_t token,
+                        uint64_t tick)
+        {
+            if (!regionBytes || bytes > regionBytes) return nullptr;
+            const uint32_t want = AlignUp(std::max(bytes, 256u), 256u);
+            for (;;)
+            {
+                // Best fit among the free blocks.
+                Block* best = nullptr;
+                for (Block& block : blocks)
+                    if (!block.used && block.capacity >= want &&
+                        (!best || block.capacity < best->capacity))
+                        best = &block;
+                if (best)
+                {
+                    const uint32_t offset = best->offset;
+                    const uint32_t capacity = best->capacity;
+                    const size_t at = size_t(best - blocks.data());
+                    // Split only a remainder worth keeping as its own block.
+                    const uint32_t owned =
+                        capacity - want >= 512 ? want : capacity;
+                    blocks[at] = Block{offset, owned};
+                    blocks[at].used = true;
+                    blocks[at].key = key;
+                    byKey[key] = offset;
+                    blocks[at].pin = token;
+                    blocks[at].lastUse = tick;
+                    if (owned < capacity)
+                        blocks.insert(blocks.begin() + at + 1,
+                                      Block{offset + owned, capacity - owned});
+                    return &blocks[at];
+                }
+                // Evict the least recently used copy this submission has
+                // not pinned, then look again -- neighbours may merge
+                // into a block that fits.
+                Block* victim = nullptr;
+                for (Block& block : blocks)
+                    if (block.used && block.pin != token &&
+                        (!victim || block.lastUse < victim->lastUse))
+                        victim = &block;
+                if (!victim) return nullptr;
+                evictions++;
+                evictedBytes += victim->words * 4ull;
+                Release(victim);
+            }
+        }
+
+        uint32_t UsedBytes() const
+        {
+            uint32_t used = 0;
+            for (const Block& block : blocks)
+                if (block.used) used += block.capacity;
+            return used;
+        }
+    };
 }

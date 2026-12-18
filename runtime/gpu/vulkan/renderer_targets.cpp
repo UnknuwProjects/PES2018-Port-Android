@@ -12,6 +12,143 @@
 
 namespace vk::renderer::detail
 {
+    // Deferred clears and dead twin resolves (pass_trim.h): the pending
+    // clear and the twin fill of each target image, kept here rather than
+    // in Target so the economy is one file's business. Keyed by image and
+    // erased in DestroyTarget, so a reused handle starts empty. Touched
+    // only on the consumer thread, where g.targets itself is touched; the
+    // recorded lambdas capture values, never this map.
+    namespace
+    {
+        struct Economy
+        {
+            passtrim::PendingClear pending;
+            passtrim::TwinFill twin;
+        };
+        std::unordered_map<VkImage, Economy> economy;
+        // Bumped by every clear, deferred or landed: with the draw count
+        // it names every write a target can have had (pass_trim.h).
+        uint64_t clearEpoch = 0;
+        struct EconomyCounts
+        {
+            uint64_t deferred = 0, inPass = 0, transfer = 0, twinReused = 0, passKept = 0;
+        };
+        EconomyCounts economyCounts;
+
+        // PES17_NO_DEFERRED_CLEAR=1 / PES17_NO_TWIN_REUSE=1: the old work,
+        // exactly. Live, so a flip lands on the next clear or read; a
+        // clear already pending still materialises either way.
+        bool DeferClears()
+        {
+            static env::LiveValue& off = env::Live("PES17_NO_DEFERRED_CLEAR");
+            return !env::LiveFlag(off);
+        }
+        bool ReuseTwins()
+        {
+            static env::LiveValue& off = env::Live("PES17_NO_TWIN_REUSE");
+            return !env::LiveFlag(off);
+        }
+
+        Economy& EconomyOf(const Target& target) { return economy[target.image]; }
+
+        passtrim::PendingClear* PendingOf(const Target& target)
+        {
+            auto found = economy.find(target.image);
+            return found == economy.end() ? nullptr : &found->second.pending;
+        }
+
+        // A clear of a target the open pass binds ends the pass first: it
+        // has already LOADed what the clear replaces. Any other target's
+        // clear leaves the pass running (the merge).
+        bool EndPassIfBound(const Target& target)
+        {
+            if (!target.view || (target.view != g.currentColour && target.view != g.currentDepth))
+                return false;
+            EndPass();
+            return true;
+        }
+
+        // The pending clear lands as the transfer clear it always was,
+        // barriers and all. For a read, a partial pass, an undefined
+        // layout, and a switch flipped off with a clear still pending.
+        void MaterialiseClear(const Target& target)
+        {
+            passtrim::PendingClear* pending = PendingOf(target);
+            if (!pending || !pending->Any() || !target.image) return;
+            EndPassIfBound(target);
+            const passtrim::PendingClear clear = *pending;
+            passtrim::ConsumeClear(*pending);
+            clearEpoch++;
+            economyCounts.transfer++;
+            const VkImageAspectFlags aspect = target.depth
+                ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                : VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT);
+            const VkImageLayout attachment = target.depth
+                ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            RecordBarrier(target.image, aspect,
+                          clear.undefinedLayout ? VK_IMAGE_LAYOUT_UNDEFINED : attachment,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          clear.undefinedLayout ? VkAccessFlags(0)
+                              : (target.depth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                                              : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT),
+                          VK_ACCESS_TRANSFER_WRITE_BIT,
+                          clear.undefinedLayout ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                              : (target.depth ? kDepthStages : kColourStages),
+                          VK_PIPELINE_STAGE_TRANSFER_BIT);
+            const VkImage image = target.image;
+            if (target.depth)
+            {
+                const VkClearDepthStencilValue value{ clear.depthValue, clear.stencilValue };
+                const VkImageSubresourceRange range{
+                    VkImageAspectFlags((clear.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) |
+                                       (clear.stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)),
+                    0, 1, 0, 1 };
+                Record([=](VkCommandBuffer command) {
+                    vkCmdClearDepthStencilImage(command, image,
+                                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                &value, 1, &range);
+                });
+            }
+            else
+            {
+                VkClearColorValue value{};
+                for (int i = 0; i < 4; i++) value.float32[i] = clear.colourValue[i];
+                const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+                Record([=](VkCommandBuffer command) {
+                    vkCmdClearColorImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                         &value, 1, &range);
+                });
+            }
+            RecordBarrier(target.image, aspect,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, attachment,
+                          VK_ACCESS_TRANSFER_WRITE_BIT,
+                          target.depth ? kDepthAccess : kColourAccess,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT,
+                          target.depth ? kDepthStages : kColourStages);
+        }
+
+        // One line every 600 frames while the counts move, so a device log
+        // says how much of the economy actually happened.
+        void ReportEconomy()
+        {
+            static uint64_t reportedFrame = 0;
+            static EconomyCounts reported;
+            if (g.frames < reportedFrame + 600) return;
+            if (economyCounts.deferred == reported.deferred &&
+                economyCounts.twinReused == reported.twinReused) return;
+            reportedFrame = g.frames;
+            reported = economyCounts;
+            LOGI("renderer: pass economy: %llu clears deferred, %llu landed as CLEAR loads, "
+                 "%llu by transfer, %llu twin resolves reused, %llu passes kept open over a clear",
+                 (unsigned long long)economyCounts.deferred,
+                 (unsigned long long)economyCounts.inPass,
+                 (unsigned long long)economyCounts.transfer,
+                 (unsigned long long)economyCounts.twinReused,
+                 (unsigned long long)economyCounts.passKept);
+        }
+    }
+
     bool MakeImage(Target& target, VkImageUsageFlags usage, VkImageAspectFlags aspect)
     {
         VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
@@ -158,6 +295,8 @@ namespace vk::renderer::detail
 
     void ClearAliasedDepth(uint32_t fromTile, uint32_t endTile, float depth, bool clearStencil, uint32_t stencilValue)
     {
+        const bool defer = DeferClears();
+        const bool wasOpen = g.currentColour || g.currentDepth;
         bool ended = false;
         for (auto& [key, target] : g.targets)
         {
@@ -173,7 +312,24 @@ namespace vk::renderer::detail
             // clears before it draws, so without this every target is cleared
             // several times a frame for nothing.
             if (target.clearedAtDraw == g.drawsRecorded) continue;
+            if (defer && target.image)
+            {
+                // Remembered, not recorded (pass_trim.h): it lands as the
+                // next whole-image pass's CLEAR load, or by transfer at a
+                // read. The open pass ends only if it binds this image.
+                EndPassIfBound(target);
+                passtrim::DeferDepthClear(EconomyOf(target).pending,
+                                          std::clamp(depth, 0.0f, 1.0f),
+                                          clearStencil, stencilValue);
+                clearEpoch++;
+                economyCounts.deferred++;
+                target.clearedAtDraw = g.drawsRecorded;
+                target.depthClearedIn = g.frames;
+                continue;
+            }
             if (!ended) { EndPass(); ended = true; }
+            MaterialiseClear(target);   // a clear pending from before a switch flip
+            clearEpoch++;
             const VkImageAspectFlags aspect =
                 VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
             RecordBarrier(target.image, aspect,
@@ -205,6 +361,7 @@ namespace vk::renderer::detail
             target.clearedAtDraw = g.drawsRecorded;
             target.depthClearedIn = g.frames;
         }
+        if (wasOpen && (g.currentColour || g.currentDepth)) economyCounts.passKept++;
     }
 
     // A clearing rectangle that replaces the stencil clears it in every depth image at the same tile, not
@@ -215,12 +372,26 @@ namespace vk::renderer::detail
     // through its text).
     void ClearAliasedStencil(const Target& except, uint32_t baseTile, uint32_t value)
     {
+        const bool defer = DeferClears();
+        const bool wasOpen = g.currentColour || g.currentDepth;
         bool ended = false;
         for (auto& [key, target] : g.targets)
         {
             if (!target.depth || key.baseTile != baseTile || target.image == except.image) continue;
             if (g_dumpDraws) LOGW("DUMP   stencil of the %ux depth image at tile %u cleared to %u along with the clear's own image", unsigned(target.samples), baseTile, value);
+            if (defer && target.image)
+            {
+                // Stencil only: a pending depth clear on the same image
+                // stands, and this lands with it (pass_trim.h).
+                EndPassIfBound(target);
+                passtrim::DeferStencilClear(EconomyOf(target).pending, value);
+                clearEpoch++;
+                economyCounts.deferred++;
+                continue;
+            }
             if (!ended) { EndPass(); ended = true; }
+            MaterialiseClear(target);
+            clearEpoch++;
             const VkImageAspectFlags both = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
             RecordBarrier(target.image, both,
                           VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -239,6 +410,7 @@ namespace vk::renderer::detail
                           VK_ACCESS_TRANSFER_WRITE_BIT, kDepthAccess,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, kDepthStages);
         }
+        if (wasOpen && (g.currentColour || g.currentDepth)) economyCounts.passKept++;
     }
 
     // EDRAM holds colour and depth in the same memory, and a surface is named
@@ -252,11 +424,24 @@ namespace vk::renderer::detail
     // colour would need the format's packing worked out.
     void ClearAliasedColour(uint32_t tile)
     {
+        const bool defer = DeferClears();
+        const bool wasOpen = g.currentColour || g.currentDepth;
         bool ended = false;
         for (auto& [key, target] : g.targets)
         {
             if (target.depth || key.baseTile != tile || !target.image) continue;
+            if (defer)
+            {
+                EndPassIfBound(target);
+                const float black[4] = {};
+                passtrim::DeferColourClear(EconomyOf(target).pending, black);
+                clearEpoch++;
+                economyCounts.deferred++;
+                continue;
+            }
             if (!ended) { EndPass(); ended = true; }
+            MaterialiseClear(target);
+            clearEpoch++;
             const VkClearColorValue value{};
             const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             RecordBarrier(target.image, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -272,6 +457,7 @@ namespace vk::renderer::detail
                           VK_ACCESS_TRANSFER_WRITE_BIT, kColourAccess,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, kColourStages);
         }
+        if (wasOpen && (g.currentColour || g.currentDepth)) economyCounts.passKept++;
     }
 
     Target* FindTarget(const TargetKey& key)
@@ -289,10 +475,16 @@ namespace vk::renderer::detail
         target.singleImage = VK_NULL_HANDLE;
         target.singleMemory = VK_NULL_HANDLE;
         target.singleReady = false;
+        // The twin is gone; a remade one holds nothing yet.
+        if (auto found = economy.find(target.image); found != economy.end())
+            found->second.twin.valid = false;
     }
 
     void DestroyTarget(Target& target)
     {
+        // A pending clear dies with its image, and the handle may be
+        // handed straight back to a new target.
+        economy.erase(target.image);
         InvalidateFramebuffers();
         if (target.view) vkDestroyImageView(g.device, target.view, nullptr);
         if (target.image) vkDestroyImage(g.device, target.image, nullptr);
@@ -338,6 +530,9 @@ namespace vk::renderer::detail
     // the rectangle is resolved into the twin first. Outside any render pass.
     VkImage BeginReadingColour(Target& target, VkOffset2D at, uint32_t width, uint32_t height)
     {
+        // A read observes the cleared contents, so a pending clear lands
+        // first -- by transfer, the read being no pass (pass_trim.h).
+        MaterialiseClear(target);
         if (target.samples == VK_SAMPLE_COUNT_1_BIT)
         {
             RecordBarrier(target.image, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -347,6 +542,17 @@ namespace vk::renderer::detail
             return target.image;
         }
         if (!EnsureSingle(target)) return VK_NULL_HANDLE;
+        // The twin already holds this rectangle and nothing has written
+        // the source since (pass_trim.h): it stands in TRANSFER_SRC and
+        // the source in its attachment layout, exactly as a fresh resolve
+        // would leave them, so nothing is recorded at all.
+        if (ReuseTwins() &&
+            passtrim::TwinReusable(EconomyOf(target).twin, at.x, at.y, width, height,
+                                   g.drawsRecorded, clearEpoch))
+        {
+            economyCounts.twinReused++;
+            return target.singleImage;
+        }
         RecordBarrier(target.image, VK_IMAGE_ASPECT_COLOR_BIT,
                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
@@ -377,6 +583,8 @@ namespace vk::renderer::detail
                       VK_ACCESS_TRANSFER_READ_BIT, kColourAccess,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, kColourStages);
         target.singleReady = true;
+        EconomyOf(target).twin = { true, at.x, at.y, width, height,
+                                   g.drawsRecorded, clearEpoch };
         return target.singleImage;
     }
 
@@ -393,6 +601,7 @@ namespace vk::renderer::detail
     // rectangle with nothing drawn in it.
     VkImage BeginReadingDepth(Target& target, VkOffset2D at, uint32_t width, uint32_t height)
     {
+        MaterialiseClear(target);   // as BeginReadingColour
         constexpr VkImageAspectFlags kBoth = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
         if (target.samples == VK_SAMPLE_COUNT_1_BIT)
         {
@@ -404,6 +613,15 @@ namespace vk::renderer::detail
             return target.image;
         }
         if (!EnsureSingle(target)) return VK_NULL_HANDLE;
+        // The twin already holds this rectangle (pass_trim.h, as
+        // BeginReadingColour): the empty resolve pass is left out whole.
+        if (ReuseTwins() &&
+            passtrim::TwinReusable(EconomyOf(target).twin, at.x, at.y, width, height,
+                                   g.drawsRecorded, clearEpoch))
+        {
+            economyCounts.twinReused++;
+            return target.singleImage;
+        }
         // A rendering instance with nothing drawn in it, which loads the
         // multisampled depth and resolves it into the twin: a transfer cannot.
         // The first sample, as the console's own depth resolve takes one
@@ -440,7 +658,8 @@ namespace vk::renderer::detail
             depth.resolveImageView = twinView;
             depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
             depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-            depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            depth.storeOp = vk::pipeline::LoadStoreOpNone()
+                ? VK_ATTACHMENT_STORE_OP_NONE_EXT : VK_ATTACHMENT_STORE_OP_STORE;
             VkRenderingInfoKHR info{ VK_STRUCTURE_TYPE_RENDERING_INFO_KHR };
             info.renderArea = area;
             info.layerCount = 1;
@@ -465,6 +684,8 @@ namespace vk::renderer::detail
                                  VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &out);
         });
         target.singleReady = true;
+        EconomyOf(target).twin = { true, at.x, at.y, width, height,
+                                   g.drawsRecorded, clearEpoch };
         return target.singleImage;
     }
 
@@ -615,14 +836,37 @@ namespace vk::renderer::detail
 
     void ApplySceneScale() { ApplySceneScale(false); }
 
-    VkRenderPass GetRenderPass(VkFormat colourFormat, VkFormat depthFormat, VkSampleCountFlagBits samples)
+    namespace
     {
-        static std::mutex s_renderPassMutex;
-        std::lock_guard lock(s_renderPassMutex);
-        const RenderPassKey key{ colourFormat, depthFormat, samples };
-        auto found = g.legacyRenderPasses.find(key);
-        if (found != g.legacyRenderPasses.end()) return found->second;
+        // Which attachments a legacy pass CLEARs instead of LOADs, for a
+        // deferred clear landing in the pass (pass_trim.h). The plain pass
+        // is mask 0 and keeps its cache in State; the clear variants are
+        // this file's, keyed the same way plus the mask.
+        constexpr uint32_t kClearColour = 1, kClearDepth = 2, kClearStencil = 4;
+        struct ClearPassKey
+        {
+            VkFormat colourFormat, depthFormat;
+            VkSampleCountFlagBits samples;
+            uint32_t clearMask;
+            auto operator<=>(const ClearPassKey&) const = default;
+        };
+        std::map<ClearPassKey, VkRenderPass>& ClearPassCache()
+        {
+            static std::map<ClearPassKey, VkRenderPass> cache;
+            return cache;
+        }
+        std::mutex& RenderPassMutex()
+        {
+            static std::mutex mutex;
+            return mutex;
+        }
+    }
 
+    namespace
+    {
+    VkRenderPass MakeRenderPass(VkFormat colourFormat, VkFormat depthFormat,
+                                VkSampleCountFlagBits samples, uint32_t clearMask)
+    {
         VkAttachmentDescription attachments[2]{};
         uint32_t count = 0;
 
@@ -633,7 +877,8 @@ namespace vk::renderer::detail
             VkAttachmentDescription& desc = attachments[count++];
             desc.format = colourFormat;
             desc.samples = samples;
-            desc.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            desc.loadOp = (clearMask & kClearColour) ? VK_ATTACHMENT_LOAD_OP_CLEAR
+                                                     : VK_ATTACHMENT_LOAD_OP_LOAD;
             desc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             desc.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
             desc.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -648,12 +893,16 @@ namespace vk::renderer::detail
             VkAttachmentDescription& desc = attachments[count++];
             desc.format = depthFormat;
             desc.samples = samples;
-            desc.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            desc.loadOp = (clearMask & kClearDepth) ? VK_ATTACHMENT_LOAD_OP_CLEAR
+                                                    : VK_ATTACHMENT_LOAD_OP_LOAD;
             desc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             // Stencil survives the pass too: PES's menus mark a scrolling list's area
             // in stencil and draw its rows with an EQUAL test, often in a later pass
             // than the marking. Discarded, every team name in the list was clipped away.
-            desc.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            // A pending stencil clear is the one exception: it is the title's
+            // own clear, landing here instead of by transfer.
+            desc.stencilLoadOp = (clearMask & kClearStencil) ? VK_ATTACHMENT_LOAD_OP_CLEAR
+                                                             : VK_ATTACHMENT_LOAD_OP_LOAD;
             desc.stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
             desc.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
             desc.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -710,9 +959,35 @@ namespace vk::renderer::detail
                  r, colourFormat, depthFormat, samples);
             return VK_NULL_HANDLE;
         }
-
-        g.legacyRenderPasses[key] = pass;
         return pass;
+    }
+    }   // namespace
+
+    VkRenderPass GetRenderPass(VkFormat colourFormat, VkFormat depthFormat, VkSampleCountFlagBits samples)
+    {
+        std::lock_guard lock(RenderPassMutex());
+        const RenderPassKey key{ colourFormat, depthFormat, samples };
+        auto found = g.legacyRenderPasses.find(key);
+        if (found != g.legacyRenderPasses.end()) return found->second;
+        VkRenderPass pass = MakeRenderPass(colourFormat, depthFormat, samples, 0);
+        if (pass) g.legacyRenderPasses[key] = pass;
+        return pass;
+    }
+
+    namespace
+    {
+        VkRenderPass GetClearRenderPass(VkFormat colourFormat, VkFormat depthFormat,
+                                        VkSampleCountFlagBits samples, uint32_t clearMask)
+        {
+            std::lock_guard lock(RenderPassMutex());
+            const ClearPassKey key{ colourFormat, depthFormat, samples, clearMask };
+            auto& cache = ClearPassCache();
+            auto found = cache.find(key);
+            if (found != cache.end()) return found->second;
+            VkRenderPass pass = MakeRenderPass(colourFormat, depthFormat, samples, clearMask);
+            if (pass) cache[key] = pass;
+            return pass;
+        }
     }
 
     VkFramebuffer GetFramebuffer(VkRenderPass pass, VkImageView colourView, VkImageView depthView,
@@ -763,14 +1038,16 @@ namespace vk::renderer::detail
         for (auto& [k, pass] : g.legacyRenderPasses)
             if (pass) vkDestroyRenderPass(g.device, pass, nullptr);
         g.legacyRenderPasses.clear();
+        for (auto& [k, pass] : ClearPassCache())
+            if (pass) vkDestroyRenderPass(g.device, pass, nullptr);
+        ClearPassCache().clear();
     }
 
     void BeginRendering(const Target& colour, const Target& depth, uint32_t width,
                         uint32_t height, uint32_t areaWidth, uint32_t areaHeight)
     {
-        EndPass();
         const VkImageView colourView = colour.view, depthView = depth.view;
-        if (!colourView && !depthView) return;
+        if (!colourView && !depthView) { EndPass(); return; }
 
         // Both attachments of a pass have to be drawn at one scale.
         const float scale = colourView ? colour.scale : depth.scale;
@@ -836,6 +1113,51 @@ namespace vk::renderer::detail
             area.height = std::clamp(HostOf(coveredH, scale), 1u, full.height);
         }
 
+        EndPass();
+        ReportEconomy();
+        // A deferred clear on either attachment lands here (pass_trim.h):
+        // as this pass's CLEAR load when the pass opens over the whole
+        // image -- no transfer clear before it, no LOAD of cleared
+        // contents into the tiles -- and by transfer when it does not,
+        // a CLEAR load clearing only the render area where the guest
+        // clear cleared the whole surface.
+        uint32_t clearMask = 0;
+        VkClearColorValue colourClearValue{};
+        VkClearDepthStencilValue depthClearValue{};
+        const auto decideClear = [&area](const Target& target) {
+            const passtrim::PendingClear* pending = PendingOf(target);
+            if (!pending || !pending->Any()) return passtrim::ClearAction::None;
+            const bool whole = area.width == HostOf(target.width, target.scale) &&
+                               area.height == HostOf(target.height, target.scale);
+            return passtrim::DecideClear(*pending,
+                                         whole ? passtrim::ClearUse::PassWholeImage
+                                               : passtrim::ClearUse::PassPartialImage);
+        };
+        if (colourView)
+        {
+            if (decideClear(colour) == passtrim::ClearAction::Transfer)
+                MaterialiseClear(colour);
+            else if (decideClear(colour) == passtrim::ClearAction::InPass)
+            {
+                passtrim::PendingClear& pending = EconomyOf(colour).pending;
+                clearMask |= kClearColour;
+                for (int i = 0; i < 4; i++)
+                    colourClearValue.float32[i] = pending.colourValue[i];
+            }
+        }
+        if (depthView)
+        {
+            if (decideClear(depth) == passtrim::ClearAction::Transfer)
+                MaterialiseClear(depth);
+            else if (decideClear(depth) == passtrim::ClearAction::InPass)
+            {
+                passtrim::PendingClear& pending = EconomyOf(depth).pending;
+                if (pending.depth) clearMask |= kClearDepth;
+                if (pending.stencil) clearMask |= kClearStencil;
+                depthClearValue = { pending.depthValue, pending.stencilValue };
+            }
+        }
+
         const bool legacy = vk::pipeline::LegacyMode();
         VkRenderPass legacyPass = VK_NULL_HANDLE;
         VkFramebuffer legacyFb = VK_NULL_HANDLE;
@@ -845,7 +1167,8 @@ namespace vk::renderer::detail
             const VkFormat dFmt = depthView ? depth.format : VK_FORMAT_UNDEFINED;
             VkSampleCountFlagBits samples = (cFmt != VK_FORMAT_UNDEFINED) ? colour.samples : depth.samples;
             if (samples == 0) samples = VK_SAMPLE_COUNT_1_BIT;
-            legacyPass = GetRenderPass(cFmt, dFmt, samples);
+            legacyPass = clearMask ? GetClearRenderPass(cFmt, dFmt, samples, clearMask)
+                                   : GetRenderPass(cFmt, dFmt, samples);
             legacyFb = GetFramebuffer(legacyPass, colourView, depthView, full.width, full.height);
             if (!legacyPass || !legacyFb)
             {
@@ -853,6 +1176,20 @@ namespace vk::renderer::detail
                      legacyPass, legacyFb);
                 return;
             }
+        }
+        // The pass is acquired, so the clears it carries are spent. (A
+        // failed acquisition above returns with them still pending.)
+        if (clearMask & kClearColour)
+        {
+            passtrim::ConsumeClear(EconomyOf(colour).pending);
+            clearEpoch++;
+            economyCounts.inPass++;
+        }
+        if (clearMask & (kClearDepth | kClearStencil))
+        {
+            passtrim::ConsumeClear(EconomyOf(depth).pending);
+            clearEpoch++;
+            economyCounts.inPass++;
         }
         const VkQueryPool timestamps = g.timingOn ? g.passTiming[g.slot].pool : VK_NULL_HANDLE;
         uint32_t timed = ~0u;
@@ -900,21 +1237,42 @@ namespace vk::renderer::detail
                 beginInfo.renderPass = legacyPass;
                 beginInfo.framebuffer = legacyFb;
                 beginInfo.renderArea.extent = area;
+                // Clear values in attachment order: colour, then depth.
+                VkClearValue clearValues[2]{};
+                uint32_t clearCount = 0;
+                if (colourView) clearValues[clearCount++].color = colourClearValue;
+                if (depthView) clearValues[clearCount++].depthStencil = depthClearValue;
+                beginInfo.clearValueCount = clearCount;
+                beginInfo.pClearValues = clearValues;
                 vkCmdBeginRenderPass(command, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
             }
             else
             {
                 // LOAD, not CLEAR: a frame is many rendering instances -- one per
                 // change of target -- and only the title's own draws clear anything.
+                // The exception is a deferred clear landing here: the title
+                // did clear, and CLEAR is that clear stated in the pass
+                // instead of a transfer before it (pass_trim.h).
                 VkRenderingAttachmentInfoKHR colourAttachment{
                     VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR };
                 colourAttachment.imageView = colourView;
                 colourAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                colourAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+                colourAttachment.loadOp = (clearMask & kClearColour)
+                    ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
                 colourAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+                colourAttachment.clearValue.color = colourClearValue;
                 VkRenderingAttachmentInfoKHR depthAttachment = colourAttachment;
                 depthAttachment.imageView = depthView;
                 depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+                depthAttachment.loadOp = (clearMask & kClearDepth)
+                    ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+                depthAttachment.clearValue.depthStencil = depthClearValue;
+                // Stencil has its own attachment info so a depth-only
+                // clear LOADs the stencil it must preserve, and a
+                // stencil-only clear LOADs the depth.
+                VkRenderingAttachmentInfoKHR stencilAttachment = depthAttachment;
+                stencilAttachment.loadOp = (clearMask & kClearStencil)
+                    ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
                 // What the pass has, and no more: a pipeline made for a colour-only or
                 // depth-only target names no attachment of the other kind, and a render
                 // pass instance that lists one (a null view) does not match it. A driver
@@ -925,7 +1283,7 @@ namespace vk::renderer::detail
                 info.colorAttachmentCount = colourView ? 1 : 0;
                 info.pColorAttachments = colourView ? &colourAttachment : nullptr;
                 info.pDepthAttachment = depthView ? &depthAttachment : nullptr;
-                info.pStencilAttachment = depthView ? &depthAttachment : nullptr;
+                info.pStencilAttachment = depthView ? &stencilAttachment : nullptr;
                 dispatch.beginRendering(command, &info);
             }
         });
@@ -974,6 +1332,20 @@ namespace vk::renderer::detail
                 value.float32[1] = ((packed >>  8) & 0xFF) / 255.0f;
                 value.float32[2] = ((packed >>  0) & 0xFF) / 255.0f;
                 value.float32[3] = ((packed >> 24) & 0xFF) / 255.0f;
+                if (DeferClears() && target->image)
+                {
+                    // The frame's clear, remembered: the next frame's
+                    // first pass over this surface CLEARs instead of
+                    // LOADing what this transfer would have written.
+                    EndPassIfBound(*target);
+                    passtrim::DeferColourClear(EconomyOf(*target).pending, value.float32);
+                    clearEpoch++;
+                    economyCounts.deferred++;
+                }
+                else
+                {
+                MaterialiseClear(*target);
+                clearEpoch++;
                 VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
                 RecordBarrier(target->image, VK_IMAGE_ASPECT_COLOR_BIT,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -990,6 +1362,7 @@ namespace vk::renderer::detail
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                               VK_ACCESS_TRANSFER_WRITE_BIT, kColourAccess,
                               VK_PIPELINE_STAGE_TRANSFER_BIT, kColourStages);
+                }
             }
         }
 
@@ -1004,6 +1377,18 @@ namespace vk::renderer::detail
                 const uint32_t packed = r[gpu::RB_DEPTH_CLEAR];
                 VkClearDepthStencilValue value{ float(packed >> 8) / float(0xFFFFFF),
                                                 uint32_t(packed & 0xFF) };
+                if (DeferClears() && target->image)
+                {
+                    EndPassIfBound(*target);
+                    passtrim::DeferDepthClear(EconomyOf(*target).pending,
+                                              value.depth, true, value.stencil);
+                    clearEpoch++;
+                    economyCounts.deferred++;
+                }
+                else
+                {
+                MaterialiseClear(*target);
+                clearEpoch++;
                 constexpr VkImageAspectFlags kBoth =
                     VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
                 VkImageSubresourceRange range{ kBoth, 0, 1, 0, 1 };
@@ -1023,14 +1408,40 @@ namespace vk::renderer::detail
                               VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                               VK_ACCESS_TRANSFER_WRITE_BIT, kDepthAccess,
                               VK_PIPELINE_STAGE_TRANSFER_BIT, kDepthStages);
+                }
             }
         }
     }
 
-    // One-shot, on the set-up command buffer: a new target leaves UNDEFINED
-    // and is cleared before any frame's render pass loads it.
+    // A new target leaves UNDEFINED and is cleared before any frame's
+    // render pass loads it. Deferred, that clear is remembered with the
+    // layout still undefined and lands by transfer at the first use, in
+    // the frame's own command buffer -- making a target (a scene-scale
+    // step remakes the full-frame surfaces) no longer submits on the
+    // set-up buffer and waits for the GPU to drain. With deferral off it
+    // is the one-shot set-up submission it always was.
     void ClearNewTarget(Target& target)
     {
+        if (DeferClears() && target.image)
+        {
+            passtrim::PendingClear& pending = EconomyOf(target).pending;
+            if (target.depth)
+            {
+                // Zero, not one: a level tests GEQUAL, and RB_DEPTH_CLEAR is zero.
+                passtrim::DeferDepthClear(pending, 0.0f, true, 0);
+            }
+            else
+            {
+                // Not black, as below: an undrawn target stays
+                // distinguishable from an empty resolve.
+                const float value[4] = { 0.06f, 0.07f, 0.10f, 1.0f };
+                passtrim::DeferColourClear(pending, value);
+            }
+            pending.undefinedLayout = true;
+            clearEpoch++;
+            economyCounts.deferred++;
+            return;
+        }
         VkCommandBufferBeginInfo begin{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VkCommandBuffer cmd = g.setup;

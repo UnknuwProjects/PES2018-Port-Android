@@ -37,8 +37,20 @@ namespace gpu::watch
 
     // The copy, as mapped for the CPU: physical address N at `shadow + N`.
     // Null leaves every draw on the per-draw copy (PES17_NO_SHADOW=1 does that).
+    // Null also turns the watch itself off and makes every page writable
+    // again, whichever mode it was in.
     void SetShadow(uint8_t* shadow, uint32_t bytes);
     bool Enabled();
+
+    // The watch without the shadow: pages are protected and stamped, so
+    // Track/Unwritten work for readers that keep their own copy (the
+    // texture cache, the arena's vertex copies), but nothing is copied
+    // into a shadow and Serve always refuses. The shadow cost 512 MB and
+    // serving vertex data from it drew players wrong, so it stays gone;
+    // the stamps are the part worth having. False when the host's page
+    // size cannot be protected in watch pages -- then every reader is on
+    // its old path, exactly as with the watch off.
+    bool EnableWatchOnly();
 
     // From the fault handler, before anything else sees the fault, for a write
     // to a page that is there but read-only. True when the page is a watched
@@ -75,7 +87,12 @@ namespace gpu::watch
     // more than the fault that says so. The lighting table is one: without the
     // watch, all 2 MB of it were hashed at each of the fifteen or so points a
     // frame where it has to be looked at again, for eight pages written.
-    uint64_t Track(uint32_t physical, uint32_t bytes, uint64_t (*completed)(), uint64_t frame);
+    // `backOff` for a reader whose copy is cheap to remake (a vertex
+    // range): a page the title keeps writing is left unwatched for a
+    // growing spell instead of being re-protected and faulted on every
+    // frame. Zero stamp then, and the reader copies as before.
+    uint64_t Track(uint32_t physical, uint32_t bytes, uint64_t (*completed)(), uint64_t frame,
+                   bool backOff = false);
     bool Unwritten(uint32_t physical, uint32_t bytes, uint64_t since);
     // Write faults taken so far (each is a SIGSEGV through the signal chain).
     uint64_t FaultCount();

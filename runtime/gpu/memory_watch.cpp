@@ -134,9 +134,14 @@ namespace
             g_armFailures++;
             return false;
         }
-        std::memcpy(g_shadow + size_t(first) * gpu::watch::kPageBytes,
-                    guest::Base() + guest::kPhysicalBase + size_t(first) * gpu::watch::kPageBytes,
-                    size_t(count) * gpu::watch::kPageBytes);
+        // Watch-only mode has no shadow to copy into: the protection and
+        // the stamp are the whole product, and the reader keeps its own
+        // copy. Serve refuses without a shadow, so nothing reads the
+        // bytes that are not there.
+        if (g_shadow)
+            std::memcpy(g_shadow + size_t(first) * gpu::watch::kPageBytes,
+                        guest::Base() + guest::kPhysicalBase + size_t(first) * gpu::watch::kPageBytes,
+                        size_t(count) * gpu::watch::kPageBytes);
         bool all = true;
         for (uint32_t p = first; p < first + count; p++)
         {
@@ -183,6 +188,25 @@ void gpu::watch::SetShadow(uint8_t* shadow, uint32_t bytes)
 #endif
     g_shadow = shadow;
     g_enabled.store(true, std::memory_order_release);
+}
+
+bool gpu::watch::EnableWatchOnly()
+{
+    // Same page-size limit as the shadow: a host page larger than the
+    // unit protected here would spill protection onto pages this code
+    // has not recorded, and their next write would be taken for a crash.
+#ifndef _WIN32
+    const long hostPage = sysconf(_SC_PAGESIZE);
+    if (hostPage > 0 && size_t(hostPage) > kPageBytes)
+    {
+        LOGW("gpu: the host's pages are %ld bytes and the watch works in %u;"
+             " the write watch stays off", hostPage, kPageBytes);
+        return false;
+    }
+#endif
+    g_shadow = nullptr;
+    g_enabled.store(true, std::memory_order_release);
+    return true;
 }
 
 bool gpu::watch::Enabled() { return g_enabled.load(std::memory_order_relaxed); }
@@ -275,7 +299,7 @@ namespace
 
     bool Pages(uint32_t physical, uint32_t bytes, uint32_t& first, uint32_t& last)
     {
-        if (!g_shadow || !bytes) return false;
+        if (!g_enabled.load(std::memory_order_relaxed) || !bytes) return false;
         if (uint64_t(physical) + bytes > kPhysicalBytes) { g_refusedOutside++; return false; }
         first = physical / gpu::watch::kPageBytes;
         last = uint32_t((uint64_t(physical) + bytes - 1) / gpu::watch::kPageBytes);
@@ -311,7 +335,9 @@ bool gpu::watch::Serve(uint32_t physical, uint32_t bytes, uint64_t recording, ui
                        uint64_t frame)
 {
     uint32_t first, last;
-    if (!Pages(physical, bytes, first, last) || !Ready(first, last, completed, frame, true))
+    // No shadow, nothing to serve from -- watch-only mode included.
+    if (!g_shadow || !Pages(physical, bytes, first, last) ||
+        !Ready(first, last, completed, frame, true))
         return false;
     for (uint32_t q = first; q <= last; q++) g_lastServed[q] = recording;
     g_served++;
@@ -319,10 +345,11 @@ bool gpu::watch::Serve(uint32_t physical, uint32_t bytes, uint64_t recording, ui
     return true;
 }
 
-uint64_t gpu::watch::Track(uint32_t physical, uint32_t bytes, uint64_t (*completed)(), uint64_t frame)
+uint64_t gpu::watch::Track(uint32_t physical, uint32_t bytes, uint64_t (*completed)(), uint64_t frame,
+                           bool backOff)
 {
     uint32_t first, last;
-    if (!Pages(physical, bytes, first, last) || !Ready(first, last, completed, frame, false))
+    if (!Pages(physical, bytes, first, last) || !Ready(first, last, completed, frame, backOff))
         return 0;
     g_tracked++;
     return g_stamp;
@@ -342,7 +369,7 @@ bool gpu::watch::Unwritten(uint32_t physical, uint32_t bytes, uint64_t since)
 
 void gpu::watch::Report()
 {
-    if (!g_arms) { LOGI("gpu: no shadow of guest memory was used; every draw copied its vertex data"); return; }
+    if (!g_arms) { LOGI("gpu: the write watch never armed a page; every draw copied its vertex data"); return; }
     uint32_t watched = 0, loose = 0;
     for (uint32_t p = 0; p < kPages; p++)
     {

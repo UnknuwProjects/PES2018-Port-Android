@@ -98,6 +98,77 @@ namespace frame_rate
         }
     };
 
+    // How many renderer submissions may be unfinished at once. Three
+    // slots saturated in the device log (mean depth 3.00): the third
+    // submission only banks a frame of latency and fills the driver's
+    // queue, so the submit that follows it -- and the presenter's,
+    // behind the same queue mutex -- waits inside the driver. Two is
+    // one executing and one queued; the consumer records the next into
+    // the third slot meanwhile, so a GPU-bound title keeps the same
+    // rate with less latency. Frame generation's real frames take
+    // the same budget (the made frame is the presenter's, not a
+    // renderer submission). The deep queue is the player's own opt-in
+    // to depth, so it keeps every slot it asked for.
+    inline uint32_t InFlightBudget(uint32_t slots, bool deepQueue, bool frameGeneration)
+    {
+        (void)frameGeneration;
+        if (deepQueue || slots < 2) return slots;
+        return 2;
+    }
+
+    // The fastest submissions are worth pacing to, or 0 for no pace.
+    // Above the console's 60 the blank already runs at the limit capped
+    // by the refresh, but a fast menu still finishes frames quicker
+    // than the display takes them: each extra present blocks in the
+    // FIFO swapchain holding the queue mutex, and the renderer's next
+    // submit waits behind it. Pacing submissions to the period the
+    // screen can actually show -- the limit, or the refresh when the
+    // limit is past it, from the reported refresh alone, no
+    // present-wait -- removes that block without showing one frame
+    // less. At or under 60 the blank (or PaceSwap) already paces, and
+    // frame generation's real frames are paced by its own half-rate
+    // limit, so neither is paced again here. The slider still names
+    // 300 and the guest still runs in real time; only submissions
+    // faster than the screen are spread out.
+    inline uint64_t SubmitPeriodNs(uint32_t limit, double refreshHz, bool frameGeneration)
+    {
+        if (frameGeneration || (limit != 0 && limit <= kConsole)) return 0;
+        const uint64_t display = refreshHz > 20.0
+                                     ? uint64_t(1'000'000'000.0 / refreshHz)
+                                     : 0;
+        if (!limit) return display;
+        const uint64_t wanted = 1'000'000'000ull / limit;
+        return display ? std::max(wanted, display) : wanted;
+    }
+
+    // The pace brake's grid: one submission a period, woken a lead
+    // early (a slice of the period, at most a millisecond) so sleep
+    // overshoot does not drop a menu under the refresh it is paced to.
+    // A frame that ran long does not owe the ones it missed: a gap of
+    // more than a period re-anchors the grid at that frame, so a pause
+    // or a stall is never followed by a burst catching up.
+    struct PaceBrake
+    {
+        uint64_t nextNs = 0;   // when the next submission is due; 0 = unanchored
+
+        // How long to wait before the submission at `nowNs` is due.
+        // Call once a submission; a period of 0 stands the brake down
+        // and drops the grid, so a limit change re-anchors cleanly.
+        uint64_t WaitNs(uint64_t nowNs, uint64_t periodNs)
+        {
+            if (!periodNs) { nextNs = 0; return 0; }
+            if (!nextNs || nowNs > nextNs + periodNs)
+            {
+                nextNs = nowNs + periodNs;
+                return 0;
+            }
+            const uint64_t lead = std::min(periodNs / 8, uint64_t(1'000'000));
+            const uint64_t wakeNs = nextNs - lead;
+            nextNs += periodNs;
+            return wakeNs > nowNs ? wakeNs - nowNs : 0;
+        }
+    };
+
     // The guest blank's period. At or under the console's 60 the measured
     // display period is followed when it is fresh (0 keeps the title's own
     // 60 Hz clock). Above 60, or unlimited, the blank runs at the chosen

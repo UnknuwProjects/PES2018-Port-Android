@@ -278,6 +278,29 @@ namespace vk::renderer::detail
         }
     }
 
+    // Submissions the GPU has finished, struck off without waiting: a slot's
+    // flag otherwise stays set until the slot is reused, so the depth counted
+    // at each submit read a saturated three even when the oldest frame had
+    // finished long before. Only a submission the recorder has handed to the
+    // queue can be judged -- before that the fence still says what it said
+    // about the one before. The consumer owns the flags, so this runs there.
+    // Returns how many submissions are still unfinished.
+    uint32_t PollCompleted()
+    {
+        uint32_t depth = 0;
+        for (uint32_t i = 0; i < g.frameSlots; i++)
+        {
+            State::Slot& slot = g.slots[i];
+            if (!slot.inFlight) continue;
+            if (vk::record::Done(slot.queuedAt) &&
+                vkGetFenceStatus(g.device, slot.fence) == VK_SUCCESS)
+                slot.inFlight = false;
+            else
+                depth++;
+        }
+        return depth;
+    }
+
     // `wait` when the CPU is about to read what the submission produced -- a
     // frame read back, an occlusion query's count -- or free what it uses.
     // Otherwise it is queued and the caller carries straight on, with up to
@@ -350,18 +373,18 @@ namespace vk::renderer::detail
             }
         });
         slot.inFlight = true;
+        slot.serial = ++g.submissionSerial;
+        slot.queuedAt = vk::record::Position();
         // How deep the queue stands with this one in it, for the report:
-        // the consumer owns inFlight, so the count is exact here.
+        // finished submissions are struck off first, so the count is the
+        // depth the driver actually holds, not the flags' memory of it.
         {
-            uint32_t depth = 0;
-            for (uint32_t i = 0; i < g.frameSlots; i++) depth += g.slots[i].inFlight ? 1 : 0;
+            const uint32_t depth = PollCompleted();
             g.inFlightSum.fetch_add(depth, std::memory_order_relaxed);
             g.inFlightSamples.fetch_add(1, std::memory_order_relaxed);
             if (depth > g.inFlightMax.load(std::memory_order_relaxed))
                 g.inFlightMax.store(depth, std::memory_order_relaxed);
         }
-        slot.serial = ++g.submissionSerial;
-        slot.queuedAt = vk::record::Position();
         g.submits++;
         if (!wait) return true;
 
@@ -598,6 +621,113 @@ namespace vk::renderer::detail
         return true;
     }
 
+    // The shallow queue and its pace (frame_rate.h): at most two renderer
+    // submissions unfinished, and above the console's rate submissions
+    // spread to the period the screen can show. The guest is decoupled
+    // either way -- its commands reach the recorder thread without waiting
+    // on the queue mutex, and the only waits here are the consumer's, on a
+    // fence or a clock, never on present-wait. PES17_NO_QUEUE_PACE=1 stands
+    // both down for a comparison run; the deep queue asked for depth and
+    // keeps it.
+    bool QueuePaceOff()
+    {
+        static const bool off = env::Flag("PES17_NO_QUEUE_PACE");
+        return off || g.deepQueue;
+    }
+
+    struct QueuePaceCounters
+    {
+        uint64_t frames = 0, brakeWaits = 0, brakeNs = 0;
+        uint64_t paceWaits = 0, paceNs = 0;
+        uint64_t loggedDepthSum = 0, loggedDepthSamples = 0;
+        bool stated = false;
+    };
+    QueuePaceCounters queuePace;
+
+    uint64_t SteadyNs()
+    {
+        return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+
+    // Before a frame's submission is queued: if the budget is already
+    // unfinished, wait for the oldest of them here instead of banking a
+    // third and stalling on its slot a frame later. The wait is the same
+    // GPU-bound stall moved one frame earlier, so the rate does not move;
+    // what moves is the latency and how full the driver's queue stands
+    // when the submit -- and the presenter's, behind the queue mutex --
+    // reaches it. A submission something reads back waits for its own
+    // fence anyway and is not braked twice.
+    void BrakeBeforeSubmit(bool wait)
+    {
+        if (wait || QueuePaceOff()) return;
+        const uint32_t budget = frame_rate::InFlightBudget(
+            g.frameSlots, g.deepQueue, vk::framegen::WantsBall());
+        if (!queuePace.stated)
+        {
+            queuePace.stated = true;
+            LOGI("renderer: queue pace on: at most %u submissions in flight of %u slots "
+                 "(PES17_NO_QUEUE_PACE=1 stands it down)", budget, g.frameSlots);
+        }
+        if (PollCompleted() < budget) return;
+        State::Slot* oldest = nullptr;
+        for (uint32_t i = 0; i < g.frameSlots; i++)
+            if (g.slots[i].inFlight && (!oldest || g.slots[i].serial < oldest->serial))
+                oldest = &g.slots[i];
+        if (!oldest) return;
+        const uint64_t from = SteadyNs();
+        // A failed wait has already logged itself; the frame is submitted
+        // over budget rather than dropped with its recording still open.
+        WaitForSlot(*oldest, "the oldest submission's fence");
+        queuePace.brakeWaits++;
+        queuePace.brakeNs += SteadyNs() - from;
+    }
+
+    // After the frame is queued and handed to the window: spread the next
+    // submission to the screen's period when the limit runs past it, so
+    // presents stop blocking in the FIFO swapchain under the queue mutex.
+    // Sleeping here, after the handoff, delays only the next frame's
+    // recording; the presenter already has this one.
+    void PaceAfterSubmit()
+    {
+        if (QueuePaceOff()) return;
+        const uint64_t period = frame_rate::SubmitPeriodNs(
+            frame_rate::Limit(),
+#ifdef PES17_ANDROID
+            android::RefreshHz(),
+#else
+            0.0,
+#endif
+            // Frame generation only runs at its half-rate limit, where
+            // the period is already 0; asked for at a high limit it is
+            // not running and must not stand the pace down.
+            vk::framegen::WantsBall() && frame_rate::Limit() <= frame_rate::kConsole);
+        static frame_rate::PaceBrake brake;
+        const uint64_t wait = brake.WaitNs(SteadyNs(), period);
+        if (wait)
+        {
+            queuePace.paceWaits++;
+            queuePace.paceNs += wait;
+            std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+        }
+        if (++queuePace.frames % 600) return;
+        const uint64_t depthSum = g.inFlightSum.load(std::memory_order_relaxed);
+        const uint64_t depthSamples = g.inFlightSamples.load(std::memory_order_relaxed);
+        const uint64_t samples = depthSamples - queuePace.loggedDepthSamples;
+        LOGI("queue pace: %llu frames, depth %.2f after submit, fence brake %llu waits "
+             "%.2f ms a frame, period pace %llu waits %.2f ms a frame",
+             (unsigned long long)queuePace.frames,
+             samples ? double(depthSum - queuePace.loggedDepthSum) / double(samples) : 0.0,
+             (unsigned long long)queuePace.brakeWaits,
+             double(queuePace.brakeNs) / 600.0 / 1e6,
+             (unsigned long long)queuePace.paceWaits,
+             double(queuePace.paceNs) / 600.0 / 1e6);
+        queuePace.loggedDepthSum = depthSum;
+        queuePace.loggedDepthSamples = depthSamples;
+        queuePace.brakeWaits = queuePace.brakeNs = 0;
+        queuePace.paceWaits = queuePace.paceNs = 0;
+    }
+
     // The frame's image is complete in `present`: submit it, move the frame
     // counters on, look at it if asked to, and hand it to the window.
     void FinishFrame(VkImage present)
@@ -607,6 +737,7 @@ namespace vk::renderer::detail
         // finished first.
         const FrameReadBacks plan = PlanReadBacks();
         if (plan.Any()) RecordReadBack(present);
+        BrakeBeforeSubmit(plan.Any());
         if (!Submit(plan.Any())) { Skip("frame submission failed"); return; }
         g.frames++;
         FlipCrowdEvery();
@@ -706,6 +837,7 @@ namespace vk::renderer::detail
         uint32_t shownIndex = 0;
         if (BlackGuardOn() && GuardReplacement(shown, shownIndex)) g.presentSerial[shownIndex] = frame;
         vk::record::Host([=] { vk::ShowImage(shown, width, height, frame); });
+        PaceAfterSubmit();
     }
 }
 

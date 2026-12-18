@@ -362,3 +362,12 @@ add_executable(cheats-test
     "${CMAKE_CURRENT_SOURCE_DIR}/cheats_test.cpp")
 target_include_directories(cheats-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME cheats COMMAND cheats-test)
+
+# The write watch without the shadow, over a fake guest bank.
+if(NOT WIN32)
+    add_executable(memory-watch-test
+        "${CMAKE_CURRENT_SOURCE_DIR}/memory_watch_test.cpp"
+        "${PES17_RUNTIME}/gpu/memory_watch.cpp")
+    target_include_directories(memory-watch-test PRIVATE "${PES17_RUNTIME}")
+    add_test(NAME memory-watch COMMAND memory-watch-test)
+endif()

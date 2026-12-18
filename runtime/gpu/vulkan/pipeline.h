@@ -56,6 +56,11 @@ namespace vk::pipeline
     bool     HasExtendedDynamicState();
     // Whether the device runs under the legacy Vulkan 1.1 fallback path (traditional VkRenderPass/VkFramebuffer).
     bool     LegacyMode();
+    // Whether VK_EXT_load_store_op_none was offered and enabled at device
+    // creation, so a pass that draws nothing may leave its attachment
+    // unstored with its contents kept (pass_trim.h). False on a borrowed
+    // device, whose extensions this file did not choose.
+    bool     LoadStoreOpNone();
     // Culling and the depth/stencil tests are part of each pipeline (legacy mode, or
     // PES17_STATIC_DEPTH_STATE), not dynamic state set per draw.
     bool     StaticStates();

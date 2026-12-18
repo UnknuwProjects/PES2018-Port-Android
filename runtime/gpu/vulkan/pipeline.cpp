@@ -27,6 +27,7 @@ bool     vk::pipeline::PipelineLibraries() { return false; }
 bool     vk::pipeline::HasDynamicRendering() { return false; }
 bool     vk::pipeline::HasExtendedDynamicState() { return false; }
 bool     vk::pipeline::LegacyMode() { return false; }
+bool     vk::pipeline::LoadStoreOpNone() { return false; }
 bool     vk::pipeline::StaticStates() { return true; }
 bool     vk::pipeline::TextureCompressionBC() { return false; }
 bool     vk::pipeline::BcFormatSampled(uint32_t) { return false; }
@@ -99,6 +100,7 @@ namespace
         bool hasDynamicRendering = false;
         bool hasExtendedDynamicState = false;
         bool legacyMode = false;
+        bool loadStoreOpNone = false;
         // Culling and the depth and stencil tests built into each pipeline instead of set per draw.
         bool staticStates = false;
         bool textureCompressionBC = false;
@@ -636,6 +638,12 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     }
 
     if (dynamicRenderingExtension) extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+    // A pass that draws nothing (the depth resolve's) may leave its
+    // attachment unstored with its contents kept, instead of writing the
+    // tile back over the values memory already holds (pass_trim.h).
+    g.loadStoreOpNone =
+        DeviceHasExtension(physical, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
+    if (g.loadStoreOpNone) extensions.push_back(VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
     if (dynamicStateExtension) extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
     g.pipelineLibraries =
         !g.staticStates &&
@@ -1368,6 +1376,7 @@ bool     vk::pipeline::PipelineLibraries()
 bool     vk::pipeline::HasDynamicRendering() { return g.hasDynamicRendering; }
 bool     vk::pipeline::HasExtendedDynamicState() { return g.hasExtendedDynamicState; }
 bool     vk::pipeline::LegacyMode() { return g.legacyMode; }
+bool     vk::pipeline::LoadStoreOpNone() { return g.loadStoreOpNone; }
 bool     vk::pipeline::StaticStates() { return g.staticStates; }
 bool     vk::pipeline::TextureCompressionBC() { return g.textureCompressionBC; }
 bool     vk::pipeline::AstcSampled() { return g.astcSampled; }

@@ -576,6 +576,9 @@ bool vk::renderer::Initialise()
     g.arenaSlotBytes = share - kWindowHeadroom;
     g.arenaWindow = share;
     for (uint32_t i = 0; i < g.frameSlots; i++) g.slots[i].arenaBase = i * share;
+    if (!env::Flag("PES17_NO_WATCH"))
+        LOGI("renderer: write watch %s (stamps only, no shadow)",
+             gpu::watch::EnableWatchOnly() ? "on" : "unavailable on this host");
     g.command = g.slots[g.slot].buffers[0];
     g.arenaBase = g.slots[g.slot].arenaBase;
     LOGI("renderer: deep queue (Testing) %s (PES17_TESTING_DEEP_QUEUE=%d): submission "
