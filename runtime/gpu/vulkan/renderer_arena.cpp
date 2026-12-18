@@ -365,7 +365,7 @@ namespace vk::renderer::detail
         static std::vector<fetchcache::Range> fetchRanges;
         fetchRanges.clear();
         bool fetchCacheable = !rectangles;
-        const auto noteRange = [&fetchRanges](fetchcache::Range range) {
+        const auto noteRange = [](fetchcache::Range range) {
             for (const fetchcache::Range& seen : fetchRanges)
                 if (seen.physical == range.physical &&
                     seen.bytes == range.bytes && seen.shadow == range.shadow)
