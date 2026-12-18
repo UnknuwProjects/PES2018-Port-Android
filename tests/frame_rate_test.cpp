@@ -29,16 +29,19 @@ int main()
 
     Check(EffectiveTargetFps(30, 120.0, false) == 30, "30 stays 30");
     Check(EffectiveTargetFps(60, 120.0, false) == 60, "60 stays 60");
-    Check(EffectiveTargetFps(166, 120.0, false) == 120,
-          "166 on a 120 Hz screen aims at 120, not 166");
-    Check(EffectiveTargetFps(300, 120.0, false) == 120,
-          "300 on a 120 Hz screen aims at 120");
-    Check(EffectiveTargetFps(0, 120.0, false) == 120,
-          "unlimited on a 120 Hz screen aims at 120");
+    // Counterfactual from the beta-933f077 log: limit 166 aimed the
+    // passes at 120 (6.5 ms) while GPU EMA sat at 12-25 ms, so the
+    // scale hunted at its floor. The budget caps at the console 60.
+    Check(EffectiveTargetFps(166, 120.0, false) == 60,
+          "166 aims the resolution budget at 60, not 120");
+    Check(EffectiveTargetFps(300, 120.0, false) == 60,
+          "300 aims the resolution budget at 60");
+    Check(EffectiveTargetFps(0, 120.0, false) == 60,
+          "unlimited aims the resolution budget at 60");
     Check(EffectiveTargetFps(300, 60.0, false) == 60,
           "300 on a 60 Hz screen aims at 60");
-    Check(EffectiveTargetFps(300, 0.0, false) == 300,
-          "no refresh known keeps the chosen limit");
+    Check(EffectiveTargetFps(300, 0.0, false) == 60,
+          "no refresh known still caps the budget at 60");
     Check(EffectiveTargetFps(166, 120.0, true) == 30,
           "frame generation draws 30 real frames");
 
@@ -59,6 +62,18 @@ int main()
           "30 on a measured 60 Hz display follows it");
     Check(GuestBlankPeriodNs(30, 120.0, 8333333, true, false) == 0,
           "30 on a 120 Hz display keeps the title's clock");
+
+    // Blank governor, from the same log: a match at a 120 Hz blank
+    // retired 61-118 swaps per 600 blanks; menus retired 429.
+    BlankGovernor governor;
+    governor.Observe(429, 600);
+    Check(governor.fast, "a menu filling the fast blank keeps it");
+    governor.Observe(118, 600);
+    Check(!governor.fast, "a match filling 20% of blanks drops to 60");
+    governor.Observe(150, 600);
+    Check(!governor.fast, "still slow at the console blank, stays there");
+    governor.Observe(590, 600);
+    Check(governor.fast, "filling the console blank earns the fast rate back");
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

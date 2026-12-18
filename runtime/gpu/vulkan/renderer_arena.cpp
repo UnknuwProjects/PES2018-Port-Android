@@ -127,8 +127,9 @@ namespace vk::renderer::detail
             c.fetchWrittenRefusals = c.fetchUntrackedRefusals = 0;
         }
 
-        // Four windows a stage, so draws alternating between two
-        // materials do not copy each other's constants again. The arena is
+        // Sixteen windows a stage: a match alternates far more than
+        // four materials, and the four-entry cache hit only 49% there,
+        // recopying 1.5 MB of constants a frame. The arena is
         // reset by BeginFrame, which clears g.constantWindows; that flag is
         // the epoch sentinel here -- a copy below sets it, so finding it
         // clear with entries held means the arena moved on without us.
@@ -138,11 +139,11 @@ namespace vk::renderer::detail
             uint32_t base = 0, at = 0, count = 0;
             bool valid = false;
         };
-        WindowEntry g_windowCache[2][4];
+        WindowEntry g_windowCache[2][16];
         uint32_t g_windowCursor[2]{};
-        // Four fetch blocks, for the same reason as the four constant
-        // windows: draws alternate between materials, and a single cached
-        // block was rebuilt 255 times a frame in a match -- each rebuild
+        // Sixteen fetch blocks, for the same reason as the constant
+        // windows: four entries still rebuilt 266 times a frame in a
+        // match -- each rebuild
         // reassembles the block and revalidates or recopies every vertex
         // range it names. Each entry keeps its own ranges, validated the
         // same way before reuse (fetch_cache.h), so a wider cache is no
@@ -156,7 +157,7 @@ namespace vk::renderer::detail
             bool valid = false;
             std::vector<fetchcache::Range> ranges;
         };
-        FetchEntry g_fetchCache[4];
+        FetchEntry g_fetchCache[16];
         uint32_t g_fetchCursor = 0;
     }
 
@@ -186,9 +187,8 @@ namespace vk::renderer::detail
         const uint64_t stamp = r.StampOf(first, count * 4);
 
         State::Cached& cache = g.constantWindows[slot];
-        // Four windows a stage either way: draws alternating between
-        // materials otherwise recopy 4 KB constants each time (the
-        // one-window cache hit only 47% in a match). Trim only changes
+        // Sixteen windows a stage either way: draws alternating between
+        // materials otherwise recopy 4 KB constants each time. Trim only changes
         // how much of a window is copied, never which copies are kept.
         if (!cache.valid)
             for (WindowEntry& entry : g_windowCache[slot]) entry.valid = false;
@@ -214,7 +214,7 @@ namespace vk::renderer::detail
         WindowEntry* place = nullptr;
         for (WindowEntry& entry : g_windowCache[slot])
             if (!entry.valid || entry.base == base) { place = &entry; break; }
-        if (!place) place = &g_windowCache[slot][g_windowCursor[slot]++ & 3];
+        if (!place) place = &g_windowCache[slot][g_windowCursor[slot]++ & 15];
         *place = { stamp, base, at, count, true };
         cache = { stamp, base, at, true, count };
         g_arenaCounters.constMisses++;
@@ -592,7 +592,7 @@ namespace vk::renderer::detail
                     (entry.stamp == fetchStamp && entry.range == vertexRange &&
                      std::equal(subs, subs + 3, entry.subs)))
                 { place = &entry; break; }
-            if (!place) place = &g_fetchCache[g_fetchCursor++ & 3];
+            if (!place) place = &g_fetchCache[g_fetchCursor++ & 15];
             place->stamp = fetchStamp;
             place->range = vertexRange;
             std::copy(subs, subs + 3, place->subs);

@@ -62,18 +62,41 @@ namespace frame_rate
     }
 
     // The rate dynamic resolution can actually aim at: the chosen limit,
-    // capped by what the display can show. A 300 limit on a 120 Hz screen
-    // aimed the passes at 3.3 ms, a budget no match frame meets, so the
-    // scale sat at its floor and hunted instead of settling. Frame
+    // capped at the console's 60. The title is built for 60; a 166 limit
+    // aimed the passes at a 6.5 ms budget no match frame meets (GPU EMA
+    // 12-25 ms in the device log), so the scale sat at its floor and
+    // hunted, remaking targets instead of settling. The slider still
+    // names up to 300 and the blank still follows it where the title
+    // can use it; only the resolution budget stops chasing it. Frame
     // generation draws 30 real frames whatever the limit says.
     inline uint32_t EffectiveTargetFps(uint32_t limit, double refreshHz, bool frameGeneration)
     {
         if (frameGeneration) return 30;
-        uint32_t target = limit ? std::min(limit, 300u) : 300u;
+        uint32_t target = limit ? std::min(limit, kConsole) : kConsole;
         if (refreshHz > 20.0)
             target = std::min(target, uint32_t(refreshHz + 0.5));
         return std::max(target, 15u);
     }
+
+    // Whether a faster-than-console blank is earning its keep. At a 166
+    // limit the blank ran at the 120 Hz refresh through a whole match
+    // the title could only fill 61-118 swaps of every 600 blanks: the
+    // extra interrupts just woke guest threads to wait on fences, the
+    // submission queue stayed saturated and the phone held thermal
+    // status 3. When fewer than 30% of blanks retire a frame, the
+    // blank falls back to the console's 60; it earns the fast rate
+    // back when 90% of console blanks retire one (menus do, matches
+    // on a hot phone do not). Fed one window of 600 blanks at a time.
+    struct BlankGovernor
+    {
+        bool fast = true;
+        void Observe(uint64_t swaps, uint64_t blanks)
+        {
+            if (!blanks) return;
+            if (fast && swaps * 10 < blanks * 3) fast = false;
+            else if (!fast && swaps * 10 >= blanks * 9) fast = true;
+        }
+    };
 
     // The guest blank's period. At or under the console's 60 the measured
     // display period is followed when it is fresh (0 keeps the title's own
