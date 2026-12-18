@@ -50,11 +50,14 @@ namespace frame_rate
     inline bool Console() { return Limit() == kConsole; }
 
     // What dynamic resolution and the performance hint aim at: the
-    // chosen limit, and for unlimited the slider's top (165), the
-    // fastest rate the panel can name.
+    // chosen limit, and for unlimited the slider's top (300), the
+    // fastest rate the panel can name. The guest timebase runs in
+    // real time whatever this says, so a higher limit only lets the
+    // title draw more frames; it never speeds the game up. The blank
+    // itself is capped by the display refresh (GuestBlankPeriod).
     inline uint32_t TargetFps()
     {
         const uint32_t limit = Limit();
-        return limit ? std::min(limit, 240u) : 165u;
+        return limit ? std::min(limit, 300u) : 300u;
     }
 }

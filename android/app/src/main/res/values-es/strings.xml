@@ -515,7 +515,7 @@
     <string name="widescreen_hint">Ajusta la cámara del juego a la forma de la pantalla y llena toda la pantalla en lugar de mostrar bandas negras: vista más ancha en móviles anchos, más alta en tabletas. Los menús y el marcador se estiran a la forma de la pantalla. Surte efecto en el próximo arranque.</string>
     <string name="fps_limit">Límite de fotogramas: %1$d FPS</string>
     <string name="fps_limit_unlimited">Límite de fotogramas: sin límite</string>
-    <string name="fps_limit_hint">De 30 a 165 FPS, y luego sin límite. Por encima de 60 hace falta una pantalla que se actualice así de rápido (90/120/144/165 Hz) y un teléfono capaz de dibujarlo; el juego nunca muestra más que la pantalla. Más bajo es más fresco y dura más.</string>
+    <string name="fps_limit_hint">De 30 a 300 FPS, y luego sin límite. Por encima de 60 hace falta una pantalla que se actualice así de rápido (90/120/144/165/240/300 Hz) y un teléfono capaz de dibujarlo; el juego nunca muestra más que la pantalla. Más bajo es más fresco y dura más.</string>
     <string name="lock_fps">Bloquear FPS</string>
     <string name="lock_fps_hint">La resolución dinámica apunta al límite de fotogramas que elegiste (de 30 a 165, o sin límite) y baja un poco la escala de renderizado para mantenerlo, nunca muy por debajo de la escala que elegiste; si el teléfono aun así no puede, bajan los fotogramas en vez de verse borroso. La generación de fotogramas solo funciona con límite 30; cualquier otro valor son fotogramas reales. Se aplica en vivo desde el panel.</string>
     <string name="low_memory">Modo de memoria baja</string>

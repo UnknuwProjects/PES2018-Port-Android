@@ -860,7 +860,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             getExternalFilesDir(null)?.let { File(it, "fps_limit") }?.takeIf { it.isFile }?.readText()?.trim()
         } catch (_: Exception) { null }
         // Lock FPS aims dynamic resolution at the limit picked
-        // (30 to 165, or unlimited); frame generation only pairs with 30
+        // (30 to 300, or unlimited); frame generation only pairs with 30
         // (DeviceProfile.effectiveFrameRate).
         val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
             prefs.fpsLimit, prefs.frameGeneration,

@@ -135,9 +135,9 @@ object DeviceProfile {
         "uploadTrim",
     )
 
-    /** The FPS slider: 30..165 in steps of 1, then unlimited (0). */
+    /** The FPS slider: 30..300 in steps of 1, then unlimited (0). */
     const val FPS_MIN = 30
-    const val FPS_MAX = 165
+    const val FPS_MAX = 300
     const val FPS_UNLIMITED = 0
     const val FPS_SLIDER_MAX = FPS_MAX - FPS_MIN + 1
 
@@ -154,7 +154,7 @@ object DeviceProfile {
     /**
      * What the frame-rate settings mean at a run's start. Lock FPS
      * does not move the limit: it tells dynamic resolution to aim
-     * its budget at the limit the player picked (30 to 165, or unlimited) and to
+     * its budget at the limit the player picked (30 to 300, or unlimited) and to
      * give the picture's scale whatever range holding it takes.
      * Frame generation makes one frame between two real ones at 30,
      * so it only pairs with a 30 limit: a player who picks anything else

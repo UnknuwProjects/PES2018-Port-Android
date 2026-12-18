@@ -202,7 +202,7 @@ class DeviceProfileTest {
         }
     }
 
-    /** The FPS slider runs 30..165, then unlimited; frame generation pairs only with 30. */
+    /** The FPS slider runs 30..300, then unlimited; frame generation pairs only with 30. */
     @Test
     fun fpsSliderReachesPast120ToUnlimited() {
         assertEquals(30, DeviceProfile.fpsForSlider(0))
@@ -210,12 +210,14 @@ class DeviceProfileTest {
         assertEquals(120, DeviceProfile.fpsForSlider(90))
         assertEquals(144, DeviceProfile.fpsForSlider(114))
         assertEquals(165, DeviceProfile.fpsForSlider(135))
-        assertEquals(DeviceProfile.FPS_UNLIMITED, DeviceProfile.fpsForSlider(136))
-        for (fps in listOf(30, 60, 90, 120, 144, 165, 0)) {
+        assertEquals(300, DeviceProfile.fpsForSlider(270))
+        assertEquals(DeviceProfile.FPS_UNLIMITED, DeviceProfile.fpsForSlider(271))
+        for (fps in listOf(30, 60, 90, 120, 144, 165, 240, 300, 0)) {
             assertEquals(fps, DeviceProfile.fpsForSlider(DeviceProfile.sliderForFps(fps)))
         }
         assertEquals(0, DeviceProfile.validFpsLimit(0))
-        assertEquals(165, DeviceProfile.validFpsLimit(240))
+        assertEquals(240, DeviceProfile.validFpsLimit(240))
+        assertEquals(300, DeviceProfile.validFpsLimit(999))
         assertEquals(30 to true, DeviceProfile.effectiveFrameRate(30, true))
         assertEquals(120 to false, DeviceProfile.effectiveFrameRate(120, true))
         assertEquals(0 to false, DeviceProfile.effectiveFrameRate(0, true))
