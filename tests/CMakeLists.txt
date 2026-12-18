@@ -174,6 +174,14 @@ add_executable(display-pacing-test
 target_include_directories(display-pacing-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME display-pacing COMMAND display-pacing-test)
 
+# ---- the effective frame-rate target -----------------------------------------
+# runtime/frame_rate.h: a limit above the refresh aims dynamic resolution
+# at the refresh, and the guest blank follows it without present-wait.
+add_executable(frame-rate-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/frame_rate_test.cpp")
+target_include_directories(frame-rate-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME frame-rate COMMAND frame-rate-test)
+
 # ---- the presenter's fit -----------------------------------------------------
 # Where the frame lands in a window of another shape (runtime/gpu/vulkan/
 # present_fit.h): fitted at its own proportions with bars, stretched over the

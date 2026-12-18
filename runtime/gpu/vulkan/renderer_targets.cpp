@@ -1071,9 +1071,16 @@ namespace vk::renderer::detail
         VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &cmd;
-        std::lock_guard lock(vk::pipeline::QueueMutex());
-        vkResetFences(g.device, 1, &g.setupFence);
-        vkQueueSubmit(g.queue, 1, &submit, g.setupFence);
+        {
+            std::lock_guard lock(vk::pipeline::QueueMutex());
+            vkResetFences(g.device, 1, &g.setupFence);
+            vkQueueSubmit(g.queue, 1, &submit, g.setupFence);
+        }
+        // The wait stays outside the queue lock: a scale step remakes
+        // targets and clears them, and holding the lock across the fence
+        // blocked every renderer and presenter submission behind the
+        // whole GPU drain -- the queue mutex wait averaged 8.8 ms a call
+        // in a match, which is stutter the player feels directly.
         VkResult res = vkWaitForFences(g.device, 1, &g.setupFence, VK_TRUE, 2000000000ull);
         if (res == VK_TIMEOUT)
         {

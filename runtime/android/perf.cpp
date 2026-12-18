@@ -242,7 +242,8 @@ namespace
             LOGI("perf: graphics pipeline hint sessions %s (up to %zu threads)",
                  g_hint.pipelineLimit ? "available" : "not available", g_hint.pipelineLimit);
         }
-        g_hint.targetNanoseconds = int64_t(1'000'000'000.0 / double(frame_rate::TargetFps()));
+        g_hint.targetNanoseconds = int64_t(1'000'000'000.0 / double(frame_rate::EffectiveTargetFps(
+            frame_rate::Limit(), RefreshHz(), env::LiveFlag("PES17_FRAMEGEN"))));
         g_hint.usable = true;
     }
 

@@ -60,4 +60,39 @@ namespace frame_rate
         const uint32_t limit = Limit();
         return limit ? std::min(limit, 300u) : 300u;
     }
+
+    // The rate dynamic resolution can actually aim at: the chosen limit,
+    // capped by what the display can show. A 300 limit on a 120 Hz screen
+    // aimed the passes at 3.3 ms, a budget no match frame meets, so the
+    // scale sat at its floor and hunted instead of settling. Frame
+    // generation draws 30 real frames whatever the limit says.
+    inline uint32_t EffectiveTargetFps(uint32_t limit, double refreshHz, bool frameGeneration)
+    {
+        if (frameGeneration) return 30;
+        uint32_t target = limit ? std::min(limit, 300u) : 300u;
+        if (refreshHz > 20.0)
+            target = std::min(target, uint32_t(refreshHz + 0.5));
+        return std::max(target, 15u);
+    }
+
+    // The guest blank's period. At or under the console's 60 the measured
+    // display period is followed when it is fresh (0 keeps the title's own
+    // 60 Hz clock). Above 60, or unlimited, the blank runs at the chosen
+    // rate capped by the refresh -- and that must not need present-wait:
+    // on a device without it no present is ever measured, the measured
+    // period stayed stale for ever, and a 166 or 300 limit still retired
+    // one frame per 60 Hz blank. The refresh the app reports is enough.
+    inline uint64_t GuestBlankPeriodNs(uint32_t limit, double refreshHz,
+                                       uint64_t measuredPeriodNs, bool measuredFresh,
+                                       bool nominalDisplay)
+    {
+        if (limit != 0 && limit <= kConsole)
+            return (measuredFresh && nominalDisplay) ? measuredPeriodNs : 0;
+        const uint64_t display = refreshHz > 20.0
+                                     ? uint64_t(1'000'000'000.0 / refreshHz)
+                                     : (measuredFresh ? measuredPeriodNs : 0);
+        if (!limit) return display;
+        const uint64_t wanted = 1'000'000'000ull / limit;
+        return display ? std::max(wanted, display) : wanted;
+    }
 }

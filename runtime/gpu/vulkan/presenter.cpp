@@ -1995,28 +1995,21 @@ void vk::WaitUntilTaken(uint64_t serial)
 uint64_t vk::GuestBlankPeriod()
 {
     const uint64_t period = g.guestPeriodNs.load(std::memory_order_relaxed);
-    // Nothing reached the screen for half a second (minimised, or no window
-    // yet): there is no display clock to follow.
-    if (!period || Nanoseconds() - g.guestPeriodAt.load(std::memory_order_relaxed) > 500'000'000)
-        return 0;
-    const uint32_t limit = frame_rate::Limit();
-    if (limit != 0 && limit <= frame_rate::kConsole)
-        // At or under 60 only a 60 Hz display is followed; another rate
-        // keeps the title's own 60 Hz blank.
-        return g.nominalNs ? period : 0;
-    // Above 60 (or unlimited): the blank runs at the chosen rate, never
-    // faster than the display can show. The title's flip retires one
-    // frame a blank, so this is what lets it draw past 60 at all.
-    uint64_t display = uint64_t(g.shownPeriodNs.load(std::memory_order_relaxed));
+    // A measured period counts only while presents keep reaching the
+    // screen; half a second without one and there is no display clock to
+    // follow. Above a 60 limit the refresh the app reports stands in for
+    // the measurement, so a device without present-wait can still draw
+    // past 60 (frame_rate.h).
+    const bool fresh = period &&
+        Nanoseconds() - g.guestPeriodAt.load(std::memory_order_relaxed) <= 500'000'000;
+    double hz = 0;
 #ifdef PES17_ANDROID
-    // The mode can switch after the presenter started (the panel asking
-    // for 120 Hz live); the app reports the new rate on the surface.
-    if (const double hz = android::RefreshHz(); hz > 20.0)
-        display = uint64_t(1e9 / hz);
+    hz = android::RefreshHz();
 #endif
-    if (!limit) return display ? display : period;
-    const uint64_t wanted = 1'000'000'000ull / limit;
-    return display ? std::max(wanted, display) : wanted;
+    if (!(hz > 20.0) && g.shownPeriodNs.load(std::memory_order_relaxed) > 0)
+        hz = 1e9 / double(g.shownPeriodNs.load(std::memory_order_relaxed));
+    return frame_rate::GuestBlankPeriodNs(frame_rate::Limit(), hz, period,
+                                          fresh, g.nominalNs != 0);
 }
 
 // The window thread has to stop before anything that owns an image it might be

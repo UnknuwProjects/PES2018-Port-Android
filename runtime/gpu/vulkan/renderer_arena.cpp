@@ -140,9 +140,24 @@ namespace vk::renderer::detail
         };
         WindowEntry g_windowCache[2][4];
         uint32_t g_windowCursor[2]{};
-        // Vertex ranges the cached fetch block points at, with the watch
-        // stamp each was copied under (fetch_cache.h).
-        std::vector<fetchcache::Range> g_fetchRanges;
+        // Four fetch blocks, for the same reason as the four constant
+        // windows: draws alternate between materials, and a single cached
+        // block was rebuilt 255 times a frame in a match -- each rebuild
+        // reassembles the block and revalidates or recopies every vertex
+        // range it names. Each entry keeps its own ranges, validated the
+        // same way before reuse (fetch_cache.h), so a wider cache is no
+        // less safe than the single one was.
+        struct FetchEntry
+        {
+            uint64_t stamp = 0;
+            uint64_t range = 0;
+            uint32_t subs[3]{};
+            uint32_t at = 0;
+            bool valid = false;
+            std::vector<fetchcache::Range> ranges;
+        };
+        FetchEntry g_fetchCache[4];
+        uint32_t g_fetchCursor = 0;
     }
 
     // The file holds 512 vec4 and a stage sees 256 from wherever its base says --
@@ -287,34 +302,76 @@ namespace vk::renderer::detail
         if (g.drawRecord)
             NoteConstantWindows(r, vertexNeeded, pixelNeeded);
 
+        // Booleans and loops resolve through their own stamp caches first:
+        // a fetch-block hit must not hand back the previous draw's, which
+        // the old single-entry hit did whenever only they had changed.
+        const uint64_t boolStamp = r.StampOf(gpu::kConstantBaseBool, 8);
+        if (g.booleans.valid && g.booleans.stamp == boolStamp)
+        {
+            g.arenaReused[kArenaConstants] += 8 * 4;
+            out.booleans = g.booleans.at;
+        }
+        else
+        {
+            out.booleans = CopyIntoArena(&r.values[gpu::kConstantBaseBool], 8 * 4, kArenaConstants);
+            if (out.booleans == UINT32_MAX) return out;
+            g.booleans = { boolStamp, 0, out.booleans, true };
+        }
+        const uint64_t loopStamp = r.StampOf(gpu::kConstantBaseLoop, 32);
+        if (g.loops.valid && g.loops.stamp == loopStamp)
+        {
+            g.arenaReused[kArenaConstants] += 32 * 4;
+            out.loops = g.loops.at;
+        }
+        else
+        {
+            out.loops = CopyIntoArena(&r.values[gpu::kConstantBaseLoop], 32 * 4, kArenaConstants);
+            if (out.loops == UINT32_MAX) return out;
+            g.loops = { loopStamp, 0, out.loops, true };
+        }
+
         // The assembled block depends on the fetch registers and on which groups
         // the shader reads, and the vertex copies it points at stay where they are
         // for the rest of the frame -- so an unchanged pair is the same block.
+        // BeginFrame clears g.fetchBlock.valid; that flag is the epoch
+        // sentinel for the four entries, as with the constant windows.
+        if (!g.fetchBlock.valid)
+            for (FetchEntry& entry : g_fetchCache) entry.valid = false;
+        g.fetchBlock.valid = true;
         const uint64_t fetchStamp = r.StampOf(gpu::kConstantBaseFetch, 32 * 6);
+        const uint64_t vertexRange = VertexRange(lowestVertex, highestVertex);
         // A rectangle list gets a copy of its own, with the corners it does not
         // carry written into it -- so it can never share one with another draw.
-        const bool fetchKeyMatches = !rectangles &&
-                                 g.fetchBlock.valid && g.fetchBlock.stamp == fetchStamp &&
-                                 g.fetchBlock.base == VertexRange(lowestVertex, highestVertex) &&
-                                 std::equal(subs, subs + 3, g.fetchSubs);
-        const fetchcache::Verdict fetchVerdict = fetchcache::Decide(
-            fetchKeyMatches, g_fetchRanges, [](const fetchcache::Range& range) {
-                if (range.shadow)
-                    return gpu::watch::Serve(range.physical, range.bytes,
-                                             g.submissionSerial + 1,
-                                             CompletedSerial, g.frames);
-                if (range.stamp)
-                    return gpu::watch::Unwritten(range.physical, range.bytes,
-                                                 range.stamp);
-                const uint32_t va = kernel::FromPhysical(range.physical);
-                if (!va) return false;
-                const uint32_t* words =
-                    reinterpret_cast<const uint32_t*>(guest::Base() + va);
-                return fetchcache::Signature(words, range.bytes / 4) ==
-                       range.signature;
-            });
-        const bool fetchCached = fetchVerdict == fetchcache::Verdict::Reuse;
-        if (fetchKeyMatches && !fetchCached)
+        FetchEntry* fetchHit = nullptr;
+        fetchcache::Verdict fetchVerdict = fetchcache::Verdict::KeyChanged;
+        if (!rectangles)
+            for (FetchEntry& entry : g_fetchCache)
+            {
+                if (!entry.valid || entry.stamp != fetchStamp ||
+                    entry.range != vertexRange ||
+                    !std::equal(subs, subs + 3, entry.subs))
+                    continue;
+                fetchVerdict = fetchcache::Decide(
+                    true, entry.ranges, [](const fetchcache::Range& range) {
+                        if (range.shadow)
+                            return gpu::watch::Serve(range.physical, range.bytes,
+                                                     g.submissionSerial + 1,
+                                                     CompletedSerial, g.frames);
+                        if (range.stamp)
+                            return gpu::watch::Unwritten(range.physical, range.bytes,
+                                                         range.stamp);
+                        const uint32_t va = kernel::FromPhysical(range.physical);
+                        if (!va) return false;
+                        const uint32_t* words =
+                            reinterpret_cast<const uint32_t*>(guest::Base() + va);
+                        return fetchcache::Signature(words, range.bytes / 4) ==
+                               range.signature;
+                    });
+                if (fetchVerdict == fetchcache::Verdict::Reuse) fetchHit = &entry;
+                break;
+            }
+        if (!rectangles && !fetchHit &&
+            fetchVerdict != fetchcache::Verdict::KeyChanged)
         {
             if (fetchVerdict == fetchcache::Verdict::Written)
                 g_arenaCounters.fetchWrittenRefusals++;
@@ -323,24 +380,22 @@ namespace vk::renderer::detail
             static uint64_t told = 0;
             if (told++ < 24)
                 LOGI("geometryprobe: fetch-block reuse refused (%s) frame %llu "
-                     "slot %u arena %u KB, %zu vertex ranges, vertices %u..%u",
+                     "slot %u arena %u KB, vertices %u..%u",
                      fetchVerdict == fetchcache::Verdict::Written
                          ? "vertex memory rewritten"
                          : "vertex range untracked",
                      (unsigned long long)g.frames, g.slot, g.arenaUsed / 1024,
-                     g_fetchRanges.size(), lowestVertex, highestVertex);
+                     lowestVertex, highestVertex);
         }
 
         // The fetch window is 32 groups of six dwords; the shader sees 96
         // constants of two dwords each, padded to a vec4.
-        if (fetchCached)
+        if (fetchHit)
         {
             if (g.drawRecord) NoteVertexWindow(nullptr, 0);   // the previous draw's
             g.arenaReused[kArenaConstants] += 96 * 16;
             g_arenaCounters.fetchHits++;
-            out.fetch = g.fetchBlock.at;
-            out.booleans = g.booleans.at;
-            out.loops = g.loops.at;
+            out.fetch = fetchHit->at;
             out.ok = true;
             return out;
         }
@@ -528,38 +583,23 @@ namespace vk::renderer::detail
             }
         }
 
-        const uint64_t boolStamp = r.StampOf(gpu::kConstantBaseBool, 8);
-        if (g.booleans.valid && g.booleans.stamp == boolStamp)
-        {
-            g.arenaReused[kArenaConstants] += 8 * 4;
-            out.booleans = g.booleans.at;
-        }
-        else
-        {
-            out.booleans = CopyIntoArena(&r.values[gpu::kConstantBaseBool], 8 * 4, kArenaConstants);
-            if (out.booleans == UINT32_MAX) return out;
-            g.booleans = { boolStamp, 0, out.booleans, true };
-        }
-
-        const uint64_t loopStamp = r.StampOf(gpu::kConstantBaseLoop, 32);
-        if (g.loops.valid && g.loops.stamp == loopStamp)
-        {
-            g.arenaReused[kArenaConstants] += 32 * 4;
-            out.loops = g.loops.at;
-        }
-        else
-        {
-            out.loops = CopyIntoArena(&r.values[gpu::kConstantBaseLoop], 32 * 4, kArenaConstants);
-            if (out.loops == UINT32_MAX) return out;
-            g.loops = { loopStamp, 0, out.loops, true };
-        }
-
         std::memcpy(g.arenaMapped + out.fetch, fetch, sizeof fetch);
-        if (fetchCacheable) g_fetchRanges.swap(fetchRanges);
-        else g_fetchRanges.clear();
-        g.fetchBlock = { fetchStamp, VertexRange(lowestVertex, highestVertex),
-                         out.fetch, fetchCacheable };
-        std::copy(subs, subs + 3, g.fetchSubs);
+        if (fetchCacheable)
+        {
+            FetchEntry* place = nullptr;
+            for (FetchEntry& entry : g_fetchCache)
+                if (!entry.valid ||
+                    (entry.stamp == fetchStamp && entry.range == vertexRange &&
+                     std::equal(subs, subs + 3, entry.subs)))
+                { place = &entry; break; }
+            if (!place) place = &g_fetchCache[g_fetchCursor++ & 3];
+            place->stamp = fetchStamp;
+            place->range = vertexRange;
+            std::copy(subs, subs + 3, place->subs);
+            place->at = out.fetch;
+            place->valid = true;
+            place->ranges.swap(fetchRanges);
+        }
         out.ok = true;
         return out;
     }
