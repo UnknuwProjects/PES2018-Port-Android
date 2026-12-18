@@ -70,8 +70,8 @@ object BugReport {
         effective: Map<String, *> = emptyMap(),
     ): String {
         val merged = HashMap<String, Any?>()
-        merged.putAll(effective)
-        merged.putAll(values)
+        for ((key, value) in effective) merged[key] = value
+        for ((key, value) in values) merged[key] = value
         val lines = merged.entries
             .filter { !SECRET_KEY.containsMatchIn(it.key) }
             .sortedBy { it.key }
