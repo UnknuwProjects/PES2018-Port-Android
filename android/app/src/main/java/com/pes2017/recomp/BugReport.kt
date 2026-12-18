@@ -69,7 +69,10 @@ object BugReport {
         values: Map<String, *>,
         effective: Map<String, *> = emptyMap(),
     ): String {
-        val lines = (effective + values).entries
+        val merged = HashMap<String, Any?>()
+        merged.putAll(effective)
+        merged.putAll(values)
+        val lines = merged.entries
             .filter { !SECRET_KEY.containsMatchIn(it.key) }
             .sortedBy { it.key }
             .map { (key, value) -> "$key=${value.toString().take(VALUE_MAX)}" }
