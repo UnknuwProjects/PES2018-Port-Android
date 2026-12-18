@@ -202,6 +202,21 @@ class DeviceProfileTest {
         }
     }
 
+    @Test
+    fun preset540pIsTheBenchmarkBundle() {
+        val p = DeviceProfile.extremePreset(DeviceProfile.PRESET_540P)
+        assertEquals(75, p.sceneScalePercent)
+        assertEquals(CrowdMode.OFF, p.crowd)
+        assertFalse(p.shadows)
+        assertTrue(p.playerDetailLow)
+        assertEquals(120, p.fpsLimit)
+        assertFalse(p.frameGeneration)
+        assertFalse(p.prefer60Hz)
+        assertFalse(p.heatScale)
+        assertFalse(p.loadScale)
+        assertFalse(p.gpuDynRes)
+    }
+
     /** The FPS slider runs 30..300, then unlimited; frame generation pairs only with 30. */
     @Test
     fun fpsSliderReachesPast120ToUnlimited() {

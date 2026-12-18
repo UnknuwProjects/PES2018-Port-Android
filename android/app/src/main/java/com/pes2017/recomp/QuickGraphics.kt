@@ -124,6 +124,8 @@ object QuickGraphics {
         var cheatHideReferee: Boolean = false,
         var cheatHideLinesmen: Boolean = false,
         var cheatTurbo: Boolean = false,
+        var shadows: Boolean = true,
+        var playerDetailLow: Boolean = false,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -157,7 +159,8 @@ object QuickGraphics {
                 cheatSuperShot == prefs.cheatSuperShot &&
                 cheatHideReferee == prefs.cheatHideReferee &&
                 cheatHideLinesmen == prefs.cheatHideLinesmen &&
-                cheatTurbo == prefs.cheatTurbo
+                cheatTurbo == prefs.cheatTurbo && shadows == prefs.shadows &&
+                playerDetailLow == prefs.playerDetailLow
 
         /** True while every live setting is exactly what is already stored. */
         fun liveSameAs(prefs: Prefs): Boolean =
@@ -182,7 +185,8 @@ object QuickGraphics {
                 cheatSuperShot == prefs.cheatSuperShot &&
                 cheatHideReferee == prefs.cheatHideReferee &&
                 cheatHideLinesmen == prefs.cheatHideLinesmen &&
-                cheatTurbo == prefs.cheatTurbo
+                cheatTurbo == prefs.cheatTurbo && shadows == prefs.shadows &&
+                playerDetailLow == prefs.playerDetailLow
 
         /** True while every restart-only setting is exactly what is stored. */
         fun restartSameAs(prefs: Prefs): Boolean =
@@ -232,6 +236,8 @@ object QuickGraphics {
             prefs.cheatHideReferee = cheatHideReferee
             prefs.cheatHideLinesmen = cheatHideLinesmen
             prefs.cheatTurbo = cheatTurbo
+            prefs.shadows = shadows
+            prefs.playerDetailLow = playerDetailLow
             if (restartSameAs(prefs)) prefs.preset = preset
         }
 
@@ -253,6 +259,7 @@ object QuickGraphics {
                 prefs.testingUploadTrim,
                 prefs.cheatNoFoul, prefs.cheatNoOffside, prefs.cheatSuperShot,
                 prefs.cheatHideReferee, prefs.cheatHideLinesmen, prefs.cheatTurbo,
+                prefs.shadows, prefs.playerDetailLow,
             )
         }
     }

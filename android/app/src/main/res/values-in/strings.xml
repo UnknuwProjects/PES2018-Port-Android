@@ -887,4 +887,7 @@
     <string name="gamepad_axis_auto">Otomatis</string>
     <string name="gamepad_axis_invert">Dibalik</string>
     <string name="battery_saver_on">Penghemat baterai aktif: game berjalan lebih lambat dan kurang mulus. Matikan untuk 60 fps.</string>
+    <string name="shadows">Bayangan</string>
+    <string name="player_detail_low">Detail pemain rendah</string>
+    <string name="preset_540p">540p</string>
 </resources>

@@ -13,6 +13,7 @@
 #include "framegen.h"
 #include "hud_fit.h"
 #include "ambient_cull.h"
+#include "load_cuts.h"
 #include "primitive_restart.h"
 #include "ball_draw.h"
 #include "../../cheats.h"
@@ -138,6 +139,7 @@ namespace vk::renderer::detail
     {
         const int index = CrowdAtlasIndex(destination);
         if (index < 0) return false;
+        if (CrowdOff()) return true;
         // CrowdReduced() first, ready second: the call is what notices a
         // live mode change and clears readiness, so it must run even
         // when this address is not ready yet.
@@ -1990,6 +1992,24 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // dropped, before they cost the recorder or the GPU anything; the
     // billboards and composite still draw, from the retained atlas copy.
     if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
+    {
+        static env::LiveValue& shadow = env::Live("PES17_PLAYER_SHADOW");
+        static env::LiveValue& detail = env::Live("PES17_PLAYER_DETAIL_LOW");
+        const gpu::SurfaceInfo sf{ r[gpu::RB_SURFACE_INFO] };
+        const bool depthOnly = gpu::EdramMode(r[gpu::RB_MODECONTROL] & 7) == gpu::EdramMode::DepthOnly;
+        if (!env::LiveFlag(shadow) && env::LiveState("PES17_PLAYER_SHADOW") == 1 &&
+            loadcuts::SunShadowCaster(depthOnly, sf.Pitch(), call.primitive))
+        { Skip("sun shadow off"); return; }
+        if (env::LiveFlag(detail))
+        {
+            const uint32_t base = r[gpu::SQ_VS_CONST] & 0x1FF;
+            const float x = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * base + 3]);
+            const float z = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * (base + 2) + 3]);
+            static loadcuts::PlayerParts parts;
+            if (parts.Drop(g.frames, call.indexed, call.indexCount, x, z))
+            { Skip("player detail low"); return; }
+        }
+    }
     if (OfficialDrawDropped(r, call)) { Skip("official hidden"); return; }
     if (CrowdAtlasDrawDropped(call.pixelHash)) { Skip("crowd atlas reduced"); return; }
     // Ambient culling (ambient_cull.h): a verified cameraman/staff/board/

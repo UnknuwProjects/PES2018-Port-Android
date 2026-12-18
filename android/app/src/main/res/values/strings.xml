@@ -893,4 +893,7 @@
     <string name="gamepad_axis_auto">Auto</string>
     <string name="gamepad_axis_invert">Invert</string>
     <string name="battery_saver_on">Battery Saver is on: the game runs slower and less smoothly. Turn it off for 60 fps.</string>
+    <string name="shadows">Shadows</string>
+    <string name="player_detail_low">Low player detail</string>
+    <string name="preset_540p">540p</string>
 </resources>

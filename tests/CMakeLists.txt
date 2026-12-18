@@ -213,6 +213,12 @@ add_executable(ambient-cull-test
 target_include_directories(ambient-cull-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME ambient-cull COMMAND ambient-cull-test)
 
+# ---- load cuts ---------------------------------------------------------------
+add_executable(load-cuts-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/load_cuts_test.cpp")
+target_include_directories(load-cuts-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME load-cuts COMMAND load-cuts-test)
+
 # ---- primitive restart -------------------------------------------------------
 # The guest's strip cut (runtime/gpu/vulkan/primitive_restart.h): the
 # enable bit and topologies, the reset value rewritten to Vulkan's,

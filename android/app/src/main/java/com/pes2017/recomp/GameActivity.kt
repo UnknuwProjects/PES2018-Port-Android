@@ -756,6 +756,8 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_LOAD_SCALE", if (prefs.loadScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_HINT", if (prefs.perfHint) "" else "0")
         NativeBridge.nativeSetOption("PES17_NO_CROWD", if (prefs.crowd == CrowdMode.OFF) "1" else "")
+        NativeBridge.nativeSetOption("PES17_PLAYER_SHADOW", if (prefs.shadows) "1" else "0")
+        NativeBridge.nativeSetOption("PES17_PLAYER_DETAIL_LOW", if (prefs.playerDetailLow) "1" else "0")
         // The match cheats (pause panel > Cheats), live switches.
         NativeBridge.nativeSetOption("PES17_NO_FOUL", if (prefs.cheatNoFoul) "1" else "0")
         NativeBridge.nativeSetOption("PES17_NO_OFFSIDE", if (prefs.cheatNoOffside) "1" else "0")
@@ -1077,6 +1079,8 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         flag("PES17_HEAT_SCALE", values.heat)
         flag("PES17_LOAD_SCALE", values.loadScale)
         send("PES17_NO_CROWD", if (values.crowd == CrowdMode.OFF) "1" else "")
+        send("PES17_PLAYER_SHADOW", if (values.shadows) "1" else "0")
+        send("PES17_PLAYER_DETAIL_LOW", if (values.playerDetailLow) "1" else "0")
         send(
             "PES17_CROWD_REDUCED",
             if (values.crowd == CrowdMode.REDUCED && values.testingCrowdReduced) "1" else "",

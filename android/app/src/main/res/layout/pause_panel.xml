@@ -200,6 +200,17 @@
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
+                            <RadioButton
+                                android:id="@+id/panel_preset_540p"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/preset_540p"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
                         </RadioGroup>
 
                         <TextView
@@ -781,6 +792,20 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/qg_lowmem" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_shadows"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/shadows" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_player_detail"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/player_detail_low" />
 
                     <LinearLayout
                         android:layout_width="match_parent"

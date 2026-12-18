@@ -887,4 +887,7 @@
     <string name="gamepad_axis_auto">Automático</string>
     <string name="gamepad_axis_invert">Inverter</string>
     <string name="battery_saver_on">A economia de bateria está ligada: o jogo roda mais lento e menos fluido. Desligue para 60 fps.</string>
+    <string name="shadows">Sombras</string>
+    <string name="player_detail_low">Detalhe baixo dos jogadores</string>
+    <string name="preset_540p">540p</string>
 </resources>

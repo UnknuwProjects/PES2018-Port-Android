@@ -233,7 +233,7 @@ class PausePanel(
     private val presetNames = listOf(
         DeviceProfile.PRESET_POTATO, DeviceProfile.Tier.LOW.name,
         DeviceProfile.Tier.MEDIUM.name, DeviceProfile.Tier.HIGH.name,
-        DeviceProfile.PRESET_MAXED,
+        DeviceProfile.PRESET_MAXED, DeviceProfile.PRESET_540P,
     )
 
     private var values: QuickGraphics.Values = QuickGraphics.Values.from(prefs)
@@ -359,7 +359,7 @@ class PausePanel(
         presetCustom = panel.findViewById(R.id.panel_preset_custom)
         listOf(
             R.id.panel_preset_potato, R.id.panel_preset_low, R.id.panel_preset_medium,
-            R.id.panel_preset_high, R.id.panel_preset_maxed,
+            R.id.panel_preset_high, R.id.panel_preset_maxed, R.id.panel_preset_540p,
         ).forEach { tierButtons.add(panel.findViewById(it)) }
         tierButtons.forEachIndexed { i, button ->
             button.setOnClickListener {
@@ -369,7 +369,7 @@ class PausePanel(
                 )
                 val name = presetNames[i]
                 val p = when (name) {
-                    DeviceProfile.PRESET_POTATO, DeviceProfile.PRESET_MAXED ->
+                    DeviceProfile.PRESET_POTATO, DeviceProfile.PRESET_MAXED, DeviceProfile.PRESET_540P ->
                         DeviceProfile.extremePreset(name)
                     else -> DeviceProfile.preset(DeviceProfile.Tier.valueOf(name), mali)
                 }
@@ -431,6 +431,8 @@ class PausePanel(
             panel.findViewById<SwitchCompat>(R.id.panel_hint) to { v: QuickGraphics.Values, on: Boolean -> v.perfHint = on },
             panel.findViewById<SwitchCompat>(R.id.panel_lowmem) to { v: QuickGraphics.Values, on: Boolean -> v.lowMemory = on },
             panel.findViewById<SwitchCompat>(R.id.panel_prewarm) to { v: QuickGraphics.Values, on: Boolean -> v.prewarm = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_shadows) to { v: QuickGraphics.Values, on: Boolean -> v.shadows = on },
+            panel.findViewById<SwitchCompat>(R.id.panel_player_detail) to { v: QuickGraphics.Values, on: Boolean -> v.playerDetailLow = on },
         )
         stagedSwitches.forEach { (switch, set) ->
             switch.setOnCheckedChangeListener { _, on -> if (!quiet) { set(values, on); touched() } }
@@ -635,6 +637,7 @@ class PausePanel(
         values.testingAmbientCull = p.ambientCull
         values.testingConstTrim = p.constTrim
         values.testingUploadTrim = p.uploadTrim
+        values.shadows = p.shadows; values.playerDetailLow = p.playerDetailLow
     }
 
     private fun bindBar(bar: SeekBar, onUser: (Int) -> Unit) {
@@ -707,7 +710,7 @@ class PausePanel(
         val byField = listOf(
             values.msaa, values.fsr, values.frameGeneration,
             values.heat, values.loadScale, values.perfHint, values.lowMemory,
-            values.prewarm,
+            values.prewarm, values.shadows, values.playerDetailLow,
         )
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
         widescreenSwitch.isChecked = values.widescreen
@@ -785,7 +788,8 @@ class PausePanel(
             values.testingDeepQueue == p.deepQueue &&
             values.testingAmbientCull == p.ambientCull &&
             values.testingConstTrim == p.constTrim &&
-            values.testingUploadTrim == p.uploadTrim
+            values.testingUploadTrim == p.uploadTrim &&
+            values.shadows == p.shadows && values.playerDetailLow == p.playerDetailLow
     }
 
     /**

@@ -114,6 +114,12 @@ class Prefs(context: Context) {
      * (PES17_CROWD_REDUCED is simply not sent). Stored like every other
      * setting and staged behind Apply & restart in the panel.
      */
+    var shadows: Boolean
+        get() = store.getBoolean(KEY_SHADOWS, true)
+        set(value) = store.edit().putBoolean(KEY_SHADOWS, value).apply()
+    var playerDetailLow: Boolean
+        get() = store.getBoolean(KEY_PLAYER_DETAIL_LOW, false)
+        set(value) = store.edit().putBoolean(KEY_PLAYER_DETAIL_LOW, value).apply()
     var testingCrowdReduced: Boolean
         get() = store.getBoolean(KEY_TESTING_CROWD_REDUCED, true)
         set(value) = store.edit().putBoolean(KEY_TESTING_CROWD_REDUCED, value).apply()
@@ -733,6 +739,8 @@ class Prefs(context: Context) {
         private const val KEY_PERF_HINT = "perfHint"
         private const val KEY_CROWD = "crowd"   // the old on/off switch; see crowd above
         private const val KEY_CROWD_MODE = "crowdMode"
+        private const val KEY_SHADOWS = "shadows"
+        private const val KEY_PLAYER_DETAIL_LOW = "playerDetailLow"
         private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
         private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
         private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
