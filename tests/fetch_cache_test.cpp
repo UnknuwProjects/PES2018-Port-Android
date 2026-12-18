@@ -37,6 +37,29 @@ int main()
     Check(Decide(true, {}, [](const Range&) { return false; }) ==
               Verdict::Reuse,
           "a fetch block naming no vertex data may reuse");
+    const std::vector<Range> shadow{{0x30000, 8192, 0, 0, true}};
+    Check(Decide(true, shadow, [](const Range& r) { return r.shadow; }) ==
+              Verdict::Reuse,
+          "a shadow range may reuse once the watch refreshes it");
+    Check(Decide(true, shadow, [](const Range&) { return false; }) ==
+              Verdict::Written,
+          "a shadow range the watch cannot refresh refuses reuse");
+
+    // The signature covers every word: flipping any one of them, in
+    // any lane or the tail, changes it.
+    uint32_t words[37];
+    for (uint32_t i = 0; i < 37; i++) words[i] = 0x1234567u * (i + 1);
+    const uint64_t signature = Signature(words, 37);
+    Check(signature != 0, "signature is never the untracked zero");
+    for (uint32_t i = 0; i < 37; i++)
+    {
+        words[i] ^= 1;
+        Check(Signature(words, 37) != signature,
+              "a rewritten word changes the signature");
+        words[i] ^= 1;
+    }
+    Check(Signature(words, 37) == signature,
+          "unchanged words keep the signature");
 
     if (!failures) std::printf("fetch cache: all checks pass\n");
     return failures ? 1 : 0;

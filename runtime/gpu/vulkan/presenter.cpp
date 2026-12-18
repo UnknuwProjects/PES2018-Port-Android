@@ -498,7 +498,21 @@ namespace
         VkPhysicalDevicePresentWaitFeaturesKHR presentWait{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR };
         void* features = nullptr;
-        if (vk::pipeline::DeviceHasExtension(g.physical, VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+        // PanVK offers present-wait but its wait crashes the process on
+        // the first frames (Infinix X6873 form log, SIGBUS in the present
+        // wait thread, twice in a row; the system driver there offers no
+        // present-wait and runs). Presents go out as before without it.
+        const bool panvk =
+#ifdef PES17_ANDROID
+            android::driver::Description().find("panfrost") !=
+            std::string::npos;
+#else
+            false;
+#endif
+        if (panvk)
+            LOGW("vulkan: present-wait left off on the PanVK driver");
+        if (!panvk &&
+            vk::pipeline::DeviceHasExtension(g.physical, VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
             vk::pipeline::DeviceHasExtension(g.physical, VK_KHR_PRESENT_WAIT_EXTENSION_NAME))
         {
             presentId.pNext = &presentWait;

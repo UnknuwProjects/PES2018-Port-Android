@@ -312,20 +312,19 @@ namespace vk::renderer::detail
                                  std::equal(subs, subs + 3, g.fetchSubs);
         const fetchcache::Verdict fetchVerdict = fetchcache::Decide(
             fetchKeyMatches, g_fetchRanges, [](const fetchcache::Range& range) {
+                if (range.shadow)
+                    return gpu::watch::Serve(range.physical, range.bytes,
+                                             g.submissionSerial + 1,
+                                             CompletedSerial, g.frames);
                 if (range.stamp)
                     return gpu::watch::Unwritten(range.physical, range.bytes,
                                                  range.stamp);
                 const uint32_t va = kernel::FromPhysical(range.physical);
                 if (!va) return false;
-                uint64_t signature = 0xCBF29CE484222325ull;
                 const uint32_t* words =
                     reinterpret_cast<const uint32_t*>(guest::Base() + va);
-                for (uint32_t i = 0; i < range.bytes / 4; i++)
-                {
-                    signature ^= words[i];
-                    signature *= 0x100000001B3ull;
-                }
-                return signature == range.signature;
+                return fetchcache::Signature(words, range.bytes / 4) ==
+                       range.signature;
             });
         const bool fetchCached = fetchVerdict == fetchcache::Verdict::Reuse;
         if (fetchKeyMatches && !fetchCached)
@@ -360,7 +359,19 @@ namespace vk::renderer::detail
         }
         out.fetch = Allocate(96 * 16, kArenaConstants);
         if (out.fetch == UINT32_MAX) return out;
-        std::vector<fetchcache::Range> fetchRanges;
+        // Reused across rebuilds (hundreds a frame): swapping with the
+        // cached ranges at the end keeps both capacities alive, so a
+        // rebuild allocates nothing for its range list.
+        static std::vector<fetchcache::Range> fetchRanges;
+        fetchRanges.clear();
+        bool fetchCacheable = !rectangles;
+        const auto noteRange = [&fetchRanges](fetchcache::Range range) {
+            for (const fetchcache::Range& seen : fetchRanges)
+                if (seen.physical == range.physical &&
+                    seen.bytes == range.bytes && seen.shadow == range.shadow)
+                    return;
+            fetchRanges.push_back(range);
+        };
         g_arenaCounters.fetchRebuilds++;
         // Assembled here and copied across once: the arena is write-combined
         // memory, and the rewriting below reads back what it has just written.
@@ -430,7 +441,6 @@ namespace vk::renderer::detail
                     std::memcpy(g.arenaMapped + at, vertices, corners.size() * 4);
                     if (g.drawRecord) NoteVertexWindow(guest::Base() + va, have * 4);
                     entry[0] = (at - g.arenaBase) | type;   // from the slot's window
-                    fetchRanges.push_back({0, 0, 0});
                     continue;
                 }
 
@@ -467,7 +477,7 @@ namespace vk::renderer::detail
                 {
                     g.arenaReused[kArenaVertices] += words * 4;
                     entry[0] = (g.shadowBase + physical) | type;
-                    fetchRanges.push_back({0, 0, 0});
+                    noteRange({physical + first * 4, words * 4, 0, 0, true});
                     continue;
                 }
 
@@ -516,20 +526,14 @@ namespace vk::renderer::detail
                         g.vertexBytesCopied += words * 4;
                         if (stamp) g.vertexCopies[copyKey] = { words, at, stamp };
                     }
-                    uint64_t signature = 0;
-                    if (!rangeStamp)
-                    {
-                        signature = 0xCBF29CE484222325ull;
-                        const uint32_t* source = reinterpret_cast<const uint32_t*>(
-                            guest::Base() + va + first * 4);
-                        for (uint32_t i = 0; i < words; i++)
-                        {
-                            signature ^= source[i];
-                            signature *= 0x100000001B3ull;
-                        }
-                    }
-                    fetchRanges.push_back({physical + first * 4, words * 4,
-                                           rangeStamp, signature});
+                    const uint64_t signature = rangeStamp
+                        ? 0
+                        : fetchcache::Signature(
+                              reinterpret_cast<const uint32_t*>(
+                                  guest::Base() + va + first * 4),
+                              words);
+                    noteRange({physical + first * 4, words * 4, rangeStamp,
+                               signature});
                     if (!found) found = &made[madeCount++];
                     *found = { entry[0] & ~3u, at - first * 4, first, words };
                 }
@@ -564,8 +568,10 @@ namespace vk::renderer::detail
         }
 
         std::memcpy(g.arenaMapped + out.fetch, fetch, sizeof fetch);
-        g_fetchRanges = std::move(fetchRanges);
-        g.fetchBlock = { fetchStamp, VertexRange(lowestVertex, highestVertex), out.fetch, true };
+        if (fetchCacheable) g_fetchRanges.swap(fetchRanges);
+        else g_fetchRanges.clear();
+        g.fetchBlock = { fetchStamp, VertexRange(lowestVertex, highestVertex),
+                         out.fetch, fetchCacheable };
         std::copy(subs, subs + 3, g.fetchSubs);
         out.ok = true;
         return out;
