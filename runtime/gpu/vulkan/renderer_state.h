@@ -925,7 +925,7 @@ namespace vk::renderer::detail
     VkSampleCountFlagBits HostSamples(uint32_t guestSamples);
     Target* FindTarget(const TargetKey& key);
     Target* EnsureTarget(const TargetKey& key, uint32_t width, uint32_t height,
-                         uint32_t guestFormat);
+                         uint32_t guestFormat, float forcedScale = -1.0f);
     void DestroyTarget(Target& target);
     // A new target leaves UNDEFINED and is cleared before a pass loads it.
     void ClearNewTarget(Target& target);

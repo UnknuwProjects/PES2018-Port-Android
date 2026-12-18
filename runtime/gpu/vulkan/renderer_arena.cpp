@@ -127,7 +127,7 @@ namespace vk::renderer::detail
             c.fetchWrittenRefusals = c.fetchUntrackedRefusals = 0;
         }
 
-        // Four windows a stage (trim only), so draws alternating between two
+        // Four windows a stage, so draws alternating between two
         // materials do not copy each other's constants again. The arena is
         // reset by BeginFrame, which clears g.constantWindows; that flag is
         // the epoch sentinel here -- a copy below sets it, so finding it
@@ -171,23 +171,10 @@ namespace vk::renderer::detail
         const uint64_t stamp = r.StampOf(first, count * 4);
 
         State::Cached& cache = g.constantWindows[slot];
-        if (!trim)
-        {
-            if (cache.valid && cache.base == base && cache.stamp == stamp)
-            {
-                g.arenaReused[kArenaConstants] += bytes;
-                g_arenaCounters.constHits++;
-                return cache.at;
-            }
-            const uint32_t at = Allocate(bytes, kArenaConstants);
-            if (at == UINT32_MAX) return at;
-            std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
-            cache = { stamp, base, at, true, kWindowCount };
-            g_arenaCounters.constMisses++;
-            g_arenaCounters.constBytesCopied += bytes;
-            return at;
-        }
-
+        // Four windows a stage either way: draws alternating between
+        // materials otherwise recopy 4 KB constants each time (the
+        // one-window cache hit only 47% in a match). Trim only changes
+        // how much of a window is copied, never which copies are kept.
         if (!cache.valid)
             for (WindowEntry& entry : g_windowCache[slot]) entry.valid = false;
         for (const WindowEntry& entry : g_windowCache[slot])

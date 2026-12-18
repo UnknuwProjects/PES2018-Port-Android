@@ -270,6 +270,7 @@ class PausePanel(
     private var lastMotionAt = 0L
     private var navTickerArmed = false
     private val navHandler = Handler(Looper.getMainLooper())
+    private val previewRunnable = Runnable { host.panelLivePreview(values) }
     private val navTicker = object : Runnable {
         override fun run() {
             navTickerArmed = false
@@ -399,6 +400,7 @@ class PausePanel(
         sharpBar = panel.findViewById(R.id.panel_sharp)
         fpsLabel = panel.findViewById(R.id.panel_fps_label)
         fpsBar = panel.findViewById(R.id.panel_fps)
+        fpsBar.max = DeviceProfile.FPS_SLIDER_MAX
         textureLabel = panel.findViewById(R.id.panel_texture_label)
         textureBar = panel.findViewById(R.id.panel_texture)
         ballLabel = panel.findViewById(R.id.panel_ball_label)
@@ -739,10 +741,12 @@ class PausePanel(
     }
 
     private fun refreshFooter() {
-        // Every value change funnels through here, so the live preview
-        // does too: the match follows the panel at once, Save only
-        // stores, and Apply & restart appears for the restart-only few.
-        host.panelLivePreview(values)
+        // Every value change funnels through here. Preview is debounced:
+        // a slider drag otherwise sends every option and asks the display
+        // for a new refresh rate at every step. Save only stores, and
+        // Apply & restart appears for the restart-only few.
+        navHandler.removeCallbacks(previewRunnable)
+        navHandler.postDelayed(previewRunnable, 120)
         val liveDirty = !values.liveSameAs(prefs)
         val restartDirty = !values.restartSameAs(prefs)
         saveButton.visibility = if (liveDirty) View.VISIBLE else View.GONE

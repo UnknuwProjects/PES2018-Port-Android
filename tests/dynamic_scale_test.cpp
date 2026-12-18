@@ -474,6 +474,12 @@ namespace
               "copy: the copy's own scale reports the guest width");
         Check(480.0f * CopyGuestFactor(1.0f, 6.0f / 16.0f) == 1280.0f,
               "copy: a fresh 6/16 copy reports the same guest width");
+        Check(vk::dynscale::PairClipsColour(640, 1.0f, 1280, 7.0f / 16.0f),
+              "pair: 640 at scale 1 with 1280 depth at 7/16 clips to 560");
+        Check(!vk::dynscale::PairClipsColour(640, 1.0f, 640, 1.0f),
+              "pair: matched scales do not clip");
+        Check(!vk::dynscale::PairClipsColour(1280, 7.0f / 16.0f, 1280, 7.0f / 16.0f),
+              "pair: scene pair at one scale does not clip");
     }
 
     void Bounds()

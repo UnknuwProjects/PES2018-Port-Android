@@ -1447,6 +1447,7 @@ namespace vk::renderer::detail
         copyScale = g.sceneScale;
         float scaledScales[vk::textures::kSlots]{};
         uint64_t scaledAreas[vk::textures::kSlots]{};
+        bool scaledFullFrame[vk::textures::kSlots]{};
         Stopwatch watch(g.textureNanoseconds);
         const bool hunt = FetchHunt();
         const bool probe = FetchProbeActive();
@@ -1565,6 +1566,8 @@ namespace vk::renderer::detail
                     {
                         scaledScales[slot] = newest->scale;
                         scaledAreas[slot] = uint64_t(fetch.Width()) * fetch.Height();
+                        scaledFullFrame[slot] =
+                            fetch.Width() >= 1152 && fetch.Height() >= 648;
                         if (fetch.Width() >= 1152 && newest->scale != g.sceneScale)
                         {
                             static uint64_t told = 0;
@@ -1686,17 +1689,45 @@ namespace vk::renderer::detail
                     ids[slot] = vk::textures::NoteDrawnInWorld(ids[slot]);
             if (g.drawRecord) NoteDrawTexture(slot, fetch, ids[slot], false, 0, writtenBack);
         }
-        // One correction factor serves the draw, so it follows the
-        // largest scaled copy -- the scene, when there is one. Copies
-        // at another scale are left unmarked rather than corrected by
-        // a scale that is not theirs.
+        // One correction factor serves the draw. A full-frame copy is
+        // the scene the player sees, so it wins over a larger shadow or
+        // atlas copy at another scale; otherwise the largest scaled
+        // copy wins. Copies at another scale are left unmarked rather
+        // than corrected by a scale that is not theirs -- correcting
+        // the scene by a neighbour's scale cuts its right edge off.
         uint64_t largest = 0;
+        bool fullFrame = false;
         for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
-            if (scaledAreas[slot] > largest)
+            if (scaledAreas[slot] &&
+                (scaledFullFrame[slot] != fullFrame
+                     ? scaledFullFrame[slot]
+                     : scaledAreas[slot] > largest))
             {
+                fullFrame = scaledFullFrame[slot];
                 largest = scaledAreas[slot];
                 copyScale = scaledScales[slot];
             }
+        // Mixed scales in one draw, once per signature: the evidence
+        // that names which copy was left uncorrected.
+        {
+            uint64_t signature = 0;
+            bool mixed = false;
+            for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
+                if (scaledAreas[slot])
+                {
+                    signature = signature * 1315423911u +
+                                uint64_t(slot * 32 + uint32_t(scaledScales[slot] * 16.0f));
+                    mixed = mixed || scaledScales[slot] != copyScale;
+                }
+            static uint64_t told = 0;
+            if (mixed && signature != told)
+            {
+                told = signature;
+                LOGW("renderer: mixed copy scales in one draw, correcting by %.4g "
+                     "at scene scale %.4g frame %llu",
+                     copyScale, g.sceneScale, (unsigned long long)g.frames);
+            }
+        }
         for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
             if (scaledAreas[slot] && scaledScales[slot] == copyScale)
                 scaled |= 1u << slot;
@@ -2144,6 +2175,21 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                                                 useSamples),
                                         width, height, depthInfo.Format());
     if (!colourTarget || !depthTarget) return;
+    // An oversized depth image left from a full-frame surface, paired
+    // with a narrower colour surface at scale 1, clips the pass to the
+    // depth image's host width (640 colour, 1280 depth at 7/16: 560
+    // pixels, right 12.5% black). Remake the depth image at the
+    // colour surface's scale and size for this pairing.
+    if (dynscale::PairClipsColour(colourTarget->width, colourTarget->scale,
+                                  depthTarget->width, depthTarget->scale))
+    {
+        EndPass();
+        depthTarget = EnsureTarget(DepthKey(depthInfo.BaseTile(), uint32_t(g.depthFormat),
+                                            useSamples),
+                                   width, height, depthInfo.Format(),
+                                   colourTarget->scale);
+        if (!depthTarget) return;
+    }
 
     // In a frame dump, what the stencil buffer holds when a draw that tests it for EQUAL begins: the
     // crowd's composite is one, and it draws only where the billboard passes marked the stencil.

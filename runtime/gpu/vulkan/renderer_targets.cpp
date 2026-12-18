@@ -479,14 +479,15 @@ namespace vk::renderer::detail
     }
 
     Target* EnsureTarget(const TargetKey& key, uint32_t width, uint32_t height,
-                         uint32_t guestFormat)
+                         uint32_t guestFormat, float forcedScale)
     {
         // Up to 4096 rows: PES 2017's crowd atlas is 3328 tall (renderer_draw.cpp).
         width = std::min(width, 2048u);
         height = std::min(height, 4096u);
         auto found = g.targets.find(key);
         if (found != g.targets.end() &&
-            found->second.width >= width && found->second.height >= height)
+            found->second.width >= width && found->second.height >= height &&
+            (forcedScale < 0.0f || found->second.scale == forcedScale))
             return &found->second;
 
         if (found != g.targets.end())
@@ -494,8 +495,11 @@ namespace vk::renderer::detail
             // The surface grew. Rare enough to rebuild rather than plan for.
             RetireBeforeDestroy();
             DestroyTarget(found->second);
-            width = std::min(2048u, std::max(width, found->second.width));
-            height = std::min(4096u, std::max(height, found->second.height));
+            if (forcedScale < 0.0f)
+            {
+                width = std::min(2048u, std::max(width, found->second.width));
+                height = std::min(4096u, std::max(height, found->second.height));
+            }
             g.targets.erase(found);
         }
 
@@ -505,7 +509,7 @@ namespace vk::renderer::detail
         target.height = height;
         target.tile = key.baseTile;
         target.pitch = key.pitch;
-        target.scale = SceneScaleFor(width, key.samples);
+        target.scale = forcedScale >= 0.0f ? forcedScale : SceneScaleFor(width, key.samples);
         target.format = VkFormat(key.format);
         target.guestFormat = guestFormat;
         target.samples = HostSamples(key.samples);

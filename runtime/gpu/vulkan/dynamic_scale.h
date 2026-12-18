@@ -68,6 +68,17 @@ namespace vk::dynscale
         return 1.0f / (internalScale * copyScale);
     }
 
+    // A colour/depth pair drawn at different scales clips to the
+    // smaller host image: a 640-wide colour at scale 1 paired with a
+    // 1280-wide depth at 7/16 opens only 560 host pixels, leaving the
+    // right 12.5% of the colour image black.
+    inline constexpr bool PairClipsColour(uint32_t colourWidth, float colourScale,
+                                          uint32_t depthWidth, float depthScale)
+    {
+        return colourScale != depthScale &&
+               float(depthWidth) * depthScale < float(colourWidth) * colourScale;
+    }
+
     inline constexpr float ScaleForSurface(uint32_t pitch, uint32_t samples,
                                            float sceneScale, uint32_t internalScale)
     {
