@@ -57,13 +57,19 @@ object BugReport {
 
     /**
      * The settings as `state/settings.txt` in the zip: every stored
-     * preference, sorted, one per line. Secret-looking keys are left
-     * out entirely and long values are cut, so the file stays the
-     * size of the evidence it is. Paths in values are the caller's
-     * to scrub, like every other text entry in the zip.
+     * preference, sorted, one per line. [effective] fills keys that
+     * were never stored, so a switch still at its default is named
+     * with the value the run actually used; a stored value always
+     * wins. Secret-looking keys are left out entirely and long
+     * values are cut, so the file stays the size of the evidence it
+     * is. Paths in values are the caller's to scrub, like every
+     * other text entry in the zip.
      */
-    fun settingsText(values: Map<String, *>): String {
-        val lines = values.entries
+    fun settingsText(
+        values: Map<String, *>,
+        effective: Map<String, *> = emptyMap(),
+    ): String {
+        val lines = (effective + values).entries
             .filter { !SECRET_KEY.containsMatchIn(it.key) }
             .sortedBy { it.key }
             .map { (key, value) -> "$key=${value.toString().take(VALUE_MAX)}" }

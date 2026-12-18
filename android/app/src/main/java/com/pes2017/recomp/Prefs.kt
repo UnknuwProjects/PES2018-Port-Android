@@ -270,7 +270,7 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_AMBIENT_CULL, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_AMBIENT_CULL, value).apply()
 
-    /** Testing tab: constTrim (PES17_TESTING_CONST_TRIM), off by default, every preset sets it off. */
+    /** Testing tab: constTrim (PES17_TESTING_CONST_TRIM), off by default; Potato, Low and 540p turn it on. */
     var testingConstTrim: Boolean
         get() = store.getBoolean(KEY_TESTING_CONST_TRIM, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_CONST_TRIM, value).apply()

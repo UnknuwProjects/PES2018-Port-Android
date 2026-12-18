@@ -192,6 +192,17 @@ add_executable(present-fit-test
 target_include_directories(present-fit-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME present-fit COMMAND present-fit-test)
 
+# ---- the presenter's queue ---------------------------------------------------
+# How many queues device creation asks the graphics family for
+# (runtime/gpu/vulkan/queue_choice.h): queue 1 for the presenter alone
+# where the family offers a second queue, the renderer's queue 0 shared
+# where it does not, and one queue for a caller with nothing to present.
+# Header-only arithmetic.
+add_executable(queue-choice-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/queue_choice_test.cpp")
+target_include_directories(queue-choice-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME queue-choice COMMAND queue-choice-test)
+
 # ---- the undistorted interface ----------------------------------------------
 # The HUD-fit correction under PES17_ASPECT (runtime/gpu/vulkan/hud_fit.h):
 # the pre-shrink factors for a wide phone and for tablets, the

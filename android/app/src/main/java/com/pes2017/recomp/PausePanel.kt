@@ -638,6 +638,7 @@ class PausePanel(
         values.testingConstTrim = p.constTrim
         values.testingUploadTrim = p.uploadTrim
         values.shadows = p.shadows; values.playerDetailLow = p.playerDetailLow
+        values.prefer60Hz = p.prefer60Hz
     }
 
     private fun bindBar(bar: SeekBar, onUser: (Int) -> Unit) {
@@ -789,7 +790,8 @@ class PausePanel(
             values.testingAmbientCull == p.ambientCull &&
             values.testingConstTrim == p.constTrim &&
             values.testingUploadTrim == p.uploadTrim &&
-            values.shadows == p.shadows && values.playerDetailLow == p.playerDetailLow
+            values.shadows == p.shadows && values.playerDetailLow == p.playerDetailLow &&
+            values.prefer60Hz == p.prefer60Hz
     }
 
     /**

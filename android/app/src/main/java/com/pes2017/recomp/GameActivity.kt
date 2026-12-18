@@ -1031,14 +1031,20 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
      * screen offers when unlimited. The mode is picked at the current
      * resolution, the smallest refresh that covers the target.
      */
-    private fun requestRefreshFor(fpsLimit: Int, frameGeneration: Boolean) {
+    private fun requestRefreshFor(
+        fpsLimit: Int,
+        frameGeneration: Boolean,
+        prefer60Hz: Boolean = prefs.prefer60Hz,
+    ) {
         val (_, frameGen) = DeviceProfile.effectiveFrameRate(fpsLimit, frameGeneration)
         val target = when {
             frameGen -> 60f
             fpsLimit == DeviceProfile.FPS_UNLIMITED -> Float.MAX_VALUE
             fpsLimit > 60 -> fpsLimit.toFloat()
-            prefs.prefer60Hz -> 60f
-            else -> return
+            prefer60Hz -> 60f
+            // No preference: clear any earlier ask, so staging a preset
+            // that drops the 60 Hz lock takes effect in the preview too.
+            else -> 0f
         }
         val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
         else {
@@ -1047,7 +1053,9 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         } ?: return
         val attributes = window.attributes
         attributes.preferredRefreshRate = if (target == Float.MAX_VALUE) 0f else target
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && target == 0f) {
+            attributes.preferredDisplayModeId = 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val current = displayObj.mode
             val sameSize = displayObj.supportedModes.filter {
                 it.physicalWidth == current.physicalWidth &&
@@ -1059,8 +1067,11 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             if (mode != null) attributes.preferredDisplayModeId = mode.modeId
         }
         window.attributes = attributes
-        Trail.note(this, "game: display refresh asked for " +
-            if (target == Float.MAX_VALUE) "the fastest mode" else "$target Hz")
+        Trail.note(this, "game: display refresh asked for " + when (target) {
+            Float.MAX_VALUE -> "the fastest mode"
+            0f -> "no preference"
+            else -> "$target Hz"
+        })
     }
 
     /**
@@ -1101,7 +1112,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
             values.fps, values.frameGeneration,
         )
-        requestRefreshFor(values.fps, values.frameGeneration)
+        requestRefreshFor(values.fps, values.frameGeneration, values.prefer60Hz)
         send("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
         flag("PES17_LOCK_FPS", values.lockFps)
         flag("PES17_NO_FOUL", values.cheatNoFoul)

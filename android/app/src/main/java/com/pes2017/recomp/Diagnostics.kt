@@ -646,11 +646,22 @@ object Diagnostics {
         }
         // The settings as stored, so a report can be reproduced with the
         // same switches; BugReport leaves secret-looking keys out and the
-        // scrub takes the paths out of what remains.
+        // scrub takes the paths out of what remains. A switch never
+        // stored is still at its default, so its effective value fills
+        // the gap: shadows, player detail and the 60 Hz lock decide a
+        // preset's load and must not read as absent.
         val stored = runCatching {
             context.getSharedPreferences("pes17", Context.MODE_PRIVATE).all
         }.getOrDefault(emptyMap())
-        writeText(zip, entries, "state/settings.txt", BugReport.settingsText(stored), now) {
+        val effective = runCatching {
+            val prefs = Prefs(context)
+            mapOf(
+                "shadows" to prefs.shadows,
+                "playerDetailLow" to prefs.playerDetailLow,
+                "prefer60Hz" to prefs.prefer60Hz,
+            )
+        }.getOrDefault(emptyMap())
+        writeText(zip, entries, "state/settings.txt", BugReport.settingsText(stored, effective), now) {
             Scrub.text(context, it)
         }
         writeText(zip, entries, "state/folders.txt", foldersText(context, root), now) { Scrub.text(context, it) }

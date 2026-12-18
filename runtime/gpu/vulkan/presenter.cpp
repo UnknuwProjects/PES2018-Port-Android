@@ -106,7 +106,21 @@ namespace
         VkPhysicalDevice physical = VK_NULL_HANDLE;
         VkDevice device = VK_NULL_HANDLE;
         uint32_t queueFamily = 0;
-        VkQueue queue = VK_NULL_HANDLE;
+        // Queue 0 of the family, the renderer's: the presenter's blit
+        // submits there too, so it stays ordered after the renderer's
+        // writes to the image it copies. Only vkQueuePresentKHR moves
+        // to presentQueue -- queue 1 where the family offers one,
+        // queue 0 itself where it does not -- because a present
+        // blocking in the FIFO swapchain was holding the renderer's
+        // submit mutex for milliseconds a frame. The rendered
+        // semaphore orders the blit before the present across queues.
+        VkQueue renderQueue = VK_NULL_HANDLE;
+        VkQueue presentQueue = VK_NULL_HANDLE;
+        bool ownPresentQueue = false;
+        // External synchronisation for presentQueue when it is the
+        // presenter's own. When it is shared, the renderer's
+        // vk::pipeline::QueueMutex() is the one that covers it.
+        std::mutex presentQueueMutex;
 
         VkSwapchainKHR swapchain = VK_NULL_HANDLE;
         VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
@@ -185,9 +199,10 @@ namespace
         std::atomic<bool> paused{ false };
         std::atomic<bool> gradeRepaint{ false };
         // The queue, counted always (the deep queue's evidence, as in the
-        // renderer): the presenter's vkQueueSubmit and its wait for the
-        // queue mutex, Acquire split into the frame slot's fence and the
-        // acquire itself blocking on the display, how deep frameQueue
+        // renderer): the presenter's vkQueueSubmit and its wait for its
+        // queue's mutex (its own, or the shared one), Acquire split into
+        // the frame slot's fence and the acquire itself blocking on the
+        // display, how deep frameQueue
         // stood as each frame joined it, the deep queue's latency drops,
         // and how long WaitUntilTaken actually blocked the renderer.
         std::atomic<uint64_t> queueSubmitNs{ 0 }, queueSubmitCalls{ 0 };
@@ -257,6 +272,16 @@ namespace
     };
 
     Presenter g;
+
+    // The mutex that externally synchronises the presenter's queue: its
+    // own where the family gave it queue 1, so a present blocking in
+    // the FIFO swapchain holds nothing the renderer submits under; the
+    // renderer's queue mutex where the two share queue 0.
+    std::mutex& PresentQueueMutex()
+    {
+        return g.ownPresentQueue ? g.presentQueueMutex
+                                 : vk::pipeline::QueueMutex();
+    }
 
     // The Testing tab's display pacing switch, always stated by the app as
     // PES17_TESTING_DISPLAY_PACING=0|1. Unset is on, as on a desktop run:
@@ -530,11 +555,16 @@ namespace
         }
         void* device = nullptr;
         void* queue = nullptr;
+        void* presentQueue = nullptr;
+        bool ownPresentQueue = false;
         if (!vk::pipeline::CreateDevice(g.physical, g.queueFamily, extensions.data(),
-                                        uint32_t(extensions.size()), &device, &queue, features))
+                                        uint32_t(extensions.size()), &device, &queue, features,
+                                        &presentQueue, &ownPresentQueue))
             return false;
         g.device = static_cast<VkDevice>(device);
-        g.queue = static_cast<VkQueue>(queue);
+        g.renderQueue = static_cast<VkQueue>(queue);
+        g.presentQueue = static_cast<VkQueue>(presentQueue);
+        g.ownPresentQueue = ownPresentQueue;
         if (g.presentWait)
         {
             g.waitForPresent = reinterpret_cast<PFN_vkWaitForPresentKHR>(
@@ -1316,10 +1346,9 @@ namespace
         submit.pCommandBuffers = &frame.commands;
         submit.signalSemaphoreCount = 1;
         submit.pSignalSemaphores = &frame.rendered;
-        // The GPU thread submits to this queue too, and Vulkan requires a queue
-        // to be externally synchronised for a present as for a submission. Two
-        // holds rather than one, so a submission of the renderer's can go
-        // between them.
+        // The blit submits on the renderer's queue under its mutex:
+        // short, and ordered after the writes it copies. The present
+        // below is the long hold, and it alone moves to queue 1.
         VkResult submitRes = VK_SUCCESS;
         {
             const auto lockFrom = std::chrono::steady_clock::now();
@@ -1327,7 +1356,7 @@ namespace
             g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
             g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
             const auto submitFrom = std::chrono::steady_clock::now();
-            submitRes = vkQueueSubmit(g.queue, 1, &submit, frame.inFlight);
+            submitRes = vkQueueSubmit(g.renderQueue, 1, &submit, frame.inFlight);
             g.queueSubmitNs.fetch_add(NsSince(submitFrom), std::memory_order_relaxed);
             g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
         }
@@ -1344,7 +1373,7 @@ namespace
             g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
             g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
             const auto submitFrom = std::chrono::steady_clock::now();
-            vkQueueSubmit(g.queue, 1, &emptySubmit, frame.inFlight);
+            vkQueueSubmit(g.renderQueue, 1, &emptySubmit, frame.inFlight);
             g.queueSubmitNs.fetch_add(NsSince(submitFrom), std::memory_order_relaxed);
             g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
             return false;
@@ -1352,8 +1381,9 @@ namespace
         // The black texel's clear is in the queue now, ahead of every later
         // bar blit on this queue: it is ready from here on.
         if (g.black.clearPending) { g.black.clearPending = false; g.black.ready = true; }
-        // The copy is in the queue ahead of anything the renderer submits from
-        // now on, so the renderer may draw over the image.
+        // The copy is submitted before the renderer is told, so nothing it
+        // submits from now on is handed in ahead of the copy; the renderer
+        // may draw over the image.
         if (taken)
         {
             std::lock_guard lock(g.lock);
@@ -1378,10 +1408,10 @@ namespace
         // device is a failure.
         const VkResult presented = [&] {
             const auto lockFrom = std::chrono::steady_clock::now();
-            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            std::unique_lock queueLock(PresentQueueMutex());
             g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
             g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
-            return vkQueuePresentKHR(g.queue, &present);
+            return vkQueuePresentKHR(g.presentQueue, &present);
         }();
         if (presented == VK_ERROR_OUT_OF_DATE_KHR ||
             (presented == VK_SUBOPTIMAL_KHR && !g.suboptimalIsExpected))
@@ -1620,6 +1650,9 @@ namespace
             g.pool = VK_NULL_HANDLE;
             g.swapchain = VK_NULL_HANDLE;
             g.device = VK_NULL_HANDLE;
+            g.renderQueue = VK_NULL_HANDLE;
+            g.presentQueue = VK_NULL_HANDLE;
+            g.ownPresentQueue = false;
             for (auto& frame : g.frames) frame = Frame{};
         }
         if (g.surface) vkDestroySurfaceKHR(g.instance, g.surface, nullptr);
@@ -1678,8 +1711,10 @@ namespace
         if (g.device)
         {
             // Nothing of ours may still be reading or presenting the images.
-            // The renderer submits to the same queue, so its lock is what
-            // makes waiting for the device meaningful.
+            // The presenter's own submissions are this thread's, so they
+            // cannot race the wait; the renderer's queue lock is what
+            // keeps a fresh submission of its from landing while the
+            // device drains, whichever queue the presenter presents on.
             std::lock_guard held(vk::pipeline::QueueMutex());
             vk::pipeline::Failed(vkDeviceWaitIdle(g.device), "the device before a surface change");
         }
@@ -1758,7 +1793,7 @@ namespace
             android::SetStatus("Failed to create Vulkan presentation frames");
             return false;
         }
-        vk::pipeline::Initialise(g.device, g.physical, g.queue, g.queueFamily, g.instance);
+        vk::pipeline::Initialise(g.device, g.physical, g.renderQueue, g.queueFamily, g.instance);
         android::SetStatus((std::string("Running on ") + vk::pipeline::DeviceName()).c_str());
         return true;
 #else
@@ -1788,7 +1823,7 @@ namespace
         // Everything else that touches the GPU -- the texture cache, the
         // renderer -- allocates against this device rather than one of its own,
         // because an image cannot be shared between two.
-        vk::pipeline::Initialise(g.device, g.physical, g.queue, g.queueFamily, g.instance);
+        vk::pipeline::Initialise(g.device, g.physical, g.renderQueue, g.queueFamily, g.instance);
         return true;
 #endif
     }
@@ -2067,6 +2102,10 @@ std::string vk::PresenterReport()
     };
     add("presenter: running %d, swapchains made %llu, %zu swapchain images, %ux%u, present mode FIFO\n",
         int(g.running.load()), (unsigned long long)g.swapchainsMade, g.images.size(), g.extent.width, g.extent.height);
+    add("presenter queue: %s (family %u, renderer on queue 0)\n",
+        g.ownPresentQueue ? "its own queue 1, under its own mutex"
+                          : "shared queue 0, under the renderer's queue mutex",
+        g.queueFamily);
     add("presenter: %u frames in flight (deep queue %s, PES17_TESTING_DEEP_QUEUE=%d%s), "
         "swapchain min images %u, present_wait %d, suboptimal expected %d, fullscreen %d\n",
         g.framesInFlight, DeepQueueOn() ? "on" : "off", DeepQueueOn() ? 1 : 0,

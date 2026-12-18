@@ -304,9 +304,10 @@ namespace vk::renderer::detail
     // `wait` when the CPU is about to read what the submission produced -- a
     // frame read back, an occlusion query's count -- or free what it uses.
     // Otherwise it is queued and the caller carries straight on, with up to
-    // frameSlots submissions on the GPU at once. The window thread's copy of a
-    // finished frame goes into the same queue after it, and the frame's last
-    // barrier orders the two.
+    // frameSlots submissions on the GPU at once. The window thread is handed
+    // a finished frame only after this submission is in (ShowImage rides the
+    // recorder behind it), and copies it out on its own queue where the
+    // family gave it one, this queue where it did not.
     //
     // The submission itself is the recorder thread's, after the commands before
     // it; the serial is the consumer's, counted here.
@@ -732,8 +733,9 @@ namespace vk::renderer::detail
     // counters on, look at it if asked to, and hand it to the window.
     void FinishFrame(VkImage present)
     {
-        // The frame is queued, not waited for: the window thread's blit goes into
-        // the same queue behind it. Only a frame something reads back has to be
+        // The frame is queued, not waited for: the window thread's blit is
+        // submitted after it, on the presenter's own queue where the family
+        // gave it one. Only a frame something reads back has to be
         // finished first.
         const FrameReadBacks plan = PlanReadBacks();
         if (plan.Any()) RecordReadBack(present);

@@ -63,6 +63,9 @@ object QuickGraphics {
     private const val X_LOCK_FPS = "gfx_lock_fps"
     private const val X_RESOLUTION = "gfx_resolution"
     private const val X_LANGUAGE = "gfx_language"
+    private const val X_PREFER_60HZ = "gfx_prefer_60hz"
+    private const val X_SHADOWS = "gfx_shadows"
+    private const val X_PLAYER_DETAIL_LOW = "gfx_player_detail_low"
 
     /** Every restart-only setting the pause panel can stage, in one place. */
     class Values(
@@ -126,6 +129,8 @@ object QuickGraphics {
         var cheatTurbo: Boolean = false,
         var shadows: Boolean = true,
         var playerDetailLow: Boolean = false,
+        /** Ask the display for 60 Hz at limits up to 60 (Prefs.prefer60Hz), live like the rest. */
+        var prefer60Hz: Boolean = true,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -160,7 +165,8 @@ object QuickGraphics {
                 cheatHideReferee == prefs.cheatHideReferee &&
                 cheatHideLinesmen == prefs.cheatHideLinesmen &&
                 cheatTurbo == prefs.cheatTurbo && shadows == prefs.shadows &&
-                playerDetailLow == prefs.playerDetailLow
+                playerDetailLow == prefs.playerDetailLow &&
+                prefer60Hz == prefs.prefer60Hz
 
         /** True while every live setting is exactly what is already stored. */
         fun liveSameAs(prefs: Prefs): Boolean =
@@ -186,7 +192,8 @@ object QuickGraphics {
                 cheatHideReferee == prefs.cheatHideReferee &&
                 cheatHideLinesmen == prefs.cheatHideLinesmen &&
                 cheatTurbo == prefs.cheatTurbo && shadows == prefs.shadows &&
-                playerDetailLow == prefs.playerDetailLow
+                playerDetailLow == prefs.playerDetailLow &&
+                prefer60Hz == prefs.prefer60Hz
 
         /** True while every restart-only setting is exactly what is stored. */
         fun restartSameAs(prefs: Prefs): Boolean =
@@ -238,6 +245,7 @@ object QuickGraphics {
             prefs.cheatTurbo = cheatTurbo
             prefs.shadows = shadows
             prefs.playerDetailLow = playerDetailLow
+            prefs.prefer60Hz = prefer60Hz
             if (restartSameAs(prefs)) prefs.preset = preset
         }
 
@@ -259,7 +267,7 @@ object QuickGraphics {
                 prefs.testingUploadTrim,
                 prefs.cheatNoFoul, prefs.cheatNoOffside, prefs.cheatSuperShot,
                 prefs.cheatHideReferee, prefs.cheatHideLinesmen, prefs.cheatTurbo,
-                prefs.shadows, prefs.playerDetailLow,
+                prefs.shadows, prefs.playerDetailLow, prefs.prefer60Hz,
             )
         }
     }
@@ -300,6 +308,9 @@ object QuickGraphics {
             .putExtra(X_CHEAT_HIDE_REFEREE, v.cheatHideReferee)
             .putExtra(X_CHEAT_HIDE_LINESMEN, v.cheatHideLinesmen)
             .putExtra(X_CHEAT_TURBO, v.cheatTurbo)
+            .putExtra(X_PREFER_60HZ, v.prefer60Hz)
+            .putExtra(X_SHADOWS, v.shadows)
+            .putExtra(X_PLAYER_DETAIL_LOW, v.playerDetailLow)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -412,6 +423,19 @@ object QuickGraphics {
             prefs.cheatHideLinesmen =
                 intent.getBooleanExtra(X_CHEAT_HIDE_LINESMEN, prefs.cheatHideLinesmen)
             prefs.cheatTurbo = intent.getBooleanExtra(X_CHEAT_TURBO, prefs.cheatTurbo)
+        }
+        // The live picture switches stand on their own too: a preset
+        // stages them, and the restart road must not drop them while
+        // keeping the preset's name.
+        if (intent.hasExtra(X_PREFER_60HZ)) {
+            prefs.prefer60Hz = intent.getBooleanExtra(X_PREFER_60HZ, prefs.prefer60Hz)
+        }
+        if (intent.hasExtra(X_SHADOWS)) {
+            prefs.shadows = intent.getBooleanExtra(X_SHADOWS, prefs.shadows)
+        }
+        if (intent.hasExtra(X_PLAYER_DETAIL_LOW)) {
+            prefs.playerDetailLow =
+                intent.getBooleanExtra(X_PLAYER_DETAIL_LOW, prefs.playerDetailLow)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

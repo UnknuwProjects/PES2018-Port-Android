@@ -82,7 +82,9 @@ object DeviceProfile {
      * upload trim are the exceptions, on in every preset but Maxed:
      * both only remove per-draw allocation work, bindless falls back
      * to pooled descriptor sets where the driver offers no indexing,
-     * and neither changes a pixel.
+     * and neither changes a pixel. Const trim joins them in Potato,
+     * Low and the 540p bundle, where the constant copies it cuts are
+     * the largest share of the frame.
      */
     data class Preset(
         val sceneScalePercent: Int,
@@ -200,7 +202,7 @@ object DeviceProfile {
             Tier.LOW -> bundle(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
                 fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
                 heatScale = true, loadScale = true, prewarmAllShaders = true,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512, bindless = true, uploadTrim = true, lockFps = true, shadows = false, playerDetailLow = true)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512, bindless = true, uploadTrim = true, lockFps = true, shadows = false, playerDetailLow = true, constTrim = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -249,6 +251,7 @@ object DeviceProfile {
         shadows: Boolean = true,
         playerDetailLow: Boolean = false,
         prefer60Hz: Boolean = true,
+        constTrim: Boolean = false,
     ) = Preset(
         sceneScalePercent = sceneScalePercent,
         renderScale = renderScale,
@@ -280,7 +283,7 @@ object DeviceProfile {
         framegenLite = false,
         deepQueue = false,
         ambientCull = false,
-        constTrim = false,
+        constTrim = constTrim,
         uploadTrim = uploadTrim,
         shadows = shadows,
         playerDetailLow = playerDetailLow,
@@ -305,11 +308,11 @@ object DeviceProfile {
         PRESET_540P -> bundle(75, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
             fsrSharpness = 0.2f, fpsLimit = 120, frameGeneration = false, lowMemory = false,
             heatScale = false, loadScale = false, prewarmAllShaders = true,
-            gpuDynRes = false, dynResQuality = false, adaptiveSharpen = true, textureBudgetMB = 768, bindless = true, uploadTrim = true, lockFps = false, shadows = false, playerDetailLow = true, prefer60Hz = false)
+            gpuDynRes = false, dynResQuality = false, adaptiveSharpen = true, textureBudgetMB = 768, bindless = true, uploadTrim = true, lockFps = false, shadows = false, playerDetailLow = true, prefer60Hz = false, constTrim = true)
         PRESET_POTATO -> bundle(50, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
             fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
             heatScale = true, loadScale = true, prewarmAllShaders = true,
-            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384, bindless = true, uploadTrim = true, lockFps = true, shadows = false, playerDetailLow = true)
+            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384, bindless = true, uploadTrim = true, lockFps = true, shadows = false, playerDetailLow = true, constTrim = true)
         else -> bundle(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL,
             multisampling = true, fsr = false, fsrSharpness = 0.2f, fpsLimit = 60,
             frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false,
