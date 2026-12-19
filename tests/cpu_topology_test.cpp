@@ -166,6 +166,62 @@ namespace
         Check(none.kind == TopologyKind::Unreadable, "no allowed prime core pins nothing");
         Check(none.primeMask == 0, "and leaves the masks empty");
     }
+
+    // Where the guest threads and recorder may run (PerformanceMask):
+    // the old rule was the performance mask alone on every shape.
+    void GuestMask()
+    {
+        using cpu::PerformanceMask;
+        // 2+6: the performance mask is the big pair, so the guest
+        // threads and recorder also get the six worker cores. The
+        // counterfactual is the old mask, 0xC0, two cores for
+        // everything hot.
+        Freqs twoSix;
+        Add(twoSix, 0, 6, 2000000);
+        Add(twoSix, 6, 2, 2600000);
+        const auto narrow = Classify(twoSix);
+        Check(PerformanceMask(narrow, false, false) == 0xFF,
+              "2+6 guest threads get every core");
+        Check(PerformanceMask(narrow, false, false) != narrow.perfMask,
+              "2+6 guest mask is wider than the old performance mask");
+
+        // 1+3+4: three performance cores are enough; unchanged.
+        Freqs oneThreeFour;
+        Add(oneThreeFour, 0, 4, 2100000);
+        Add(oneThreeFour, 4, 3, 2800000);
+        Add(oneThreeFour, 7, 1, 3200000);
+        const auto mid = Classify(oneThreeFour);
+        Check(PerformanceMask(mid, false, false) == mid.perfMask,
+              "1+3+4 guest threads stay on the performance cluster");
+        Check(PerformanceMask(mid, true, false) ==
+                  (mid.perfMask | mid.workerMask),
+              "wide still adds the worker cores on 1+3+4");
+        Check(PerformanceMask(mid, false, true) ==
+                  (mid.perfMask | mid.primeMask),
+              "big still adds the prime core on 1+3+4");
+
+        // 4+4: four performance cores; unchanged.
+        Freqs fourFour;
+        Add(fourFour, 0, 4, 2000000);
+        Add(fourFour, 4, 4, 2600000);
+        const auto wide4 = Classify(fourFour);
+        Check(PerformanceMask(wide4, false, false) == wide4.perfMask,
+              "4+4 guest threads stay on the big cluster");
+
+        // 1+2+5: a two-core performance cluster beside a prime core
+        // and five workers widens to performance plus workers, and
+        // the prime core stays the main thread's alone.
+        Freqs oneTwoFive;
+        Add(oneTwoFive, 0, 5, 2000000);
+        Add(oneTwoFive, 5, 2, 2800000);
+        Add(oneTwoFive, 7, 1, 3200000);
+        const auto split = Classify(oneTwoFive);
+        Check(PerformanceMask(split, false, false) ==
+                  (split.perfMask | split.workerMask),
+              "1+2+5 guest threads get performance plus worker cores");
+        Check(!(PerformanceMask(split, false, false) & split.primeMask),
+              "1+2+5 prime core stays the main thread's");
+    }
 }
 
 int main()
@@ -176,6 +232,7 @@ int main()
     Uniform();
     Unreadable();
     AllowedMask();
+    GuestMask();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

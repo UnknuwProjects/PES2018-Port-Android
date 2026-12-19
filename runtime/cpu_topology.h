@@ -114,4 +114,35 @@ namespace cpu
         topo.kind = TopologyKind::Clustered;
         return topo;
     }
+
+    inline uint32_t CoreCount(uint32_t mask)
+    {
+        uint32_t count = 0;
+        for (; mask; mask &= mask - 1) count++;
+        return count;
+    }
+
+    // Where the guest threads and the command recorder may run. The
+    // performance mask alone, unless it is two cores or fewer with a
+    // real worker cluster beside it: on a 2+6 part that pinned some
+    // sixty guest threads, the recorder, the ring consumer, the
+    // presenter and the main thread onto the big pair while six cores
+    // sat idle, and a match frame's CPU time (68.7 ms at a 37.2 ms
+    // frame) said the pair was the frame's wall. There the guest
+    // threads and recorder also get the worker cores and the
+    // scheduler keeps the hottest of them on the big pair; the main
+    // thread, consumer and presenter stay where they were. `wide`
+    // asks for the worker cores on any shape, `big` adds the prime
+    // cores; both are measurement refinements (PES17_PINNING).
+    inline uint32_t PerformanceMask(const Topology& topo, bool wide, bool big)
+    {
+        uint32_t mask = topo.perfMask ? topo.perfMask : topo.primeMask;
+        const bool narrow = CoreCount(mask) <= 2 &&
+                            topo.workerMask && topo.workerMask != mask &&
+                            CoreCount(topo.workerMask) >= 4;
+        if ((wide || narrow) && topo.workerMask != mask)
+            mask |= topo.workerMask;
+        if (big) mask |= topo.primeMask;
+        return mask;
+    }
 }

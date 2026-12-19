@@ -306,6 +306,9 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
     // share the performance cluster, which on a 1+3+4 part
     // is three cores for some sixty threads: on the POCO X7 Pro (Dimensity 8400, whose
     // "little" cores are 2.1 GHz A725s) the busy ones waited about as long as they ran.
+    // A performance cluster of two cores or fewer is the exception
+    // (cpu::PerformanceMask): there the guest threads and recorder get
+    // the worker cores too, or everything hot shares the big pair.
     static const char* const s_pinning = [] {
         const char* value = std::getenv("PES17_PINNING");
         return value ? value : "";
@@ -327,12 +330,18 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
             LOGI("cpu affinity: switch on, the core clocks could not be read, nothing is "
                  "pinned");
         else
-            LOGI("cpu affinity: switch on, %d cores, prime %s (main), performance %s (guest "
-                 "threads, recorder; ring consumer and presenter where measured), worker %s "
-                 "(shader and pipeline compiling, warmup); PES17_PINNING=%s",
+            LOGI("cpu affinity: switch on, %d cores, prime %s (main), performance %s (ring "
+                 "consumer and presenter where measured), guest %s (guest threads, recorder), "
+                 "worker %s (shader and pipeline compiling, warmup); PES17_PINNING=%s",
                  s_topo.cores, MaskText(s_topo.primeMask).c_str(),
-                 MaskText(s_topo.perfMask).c_str(), MaskText(s_topo.workerMask).c_str(),
-                 pinning);
+                 MaskText(s_topo.perfMask).c_str(),
+                 MaskText(cpu::PerformanceMask(
+                              s_topo,
+                              std::strcmp(s_pinning, "split") == 0 ||
+                                  std::strcmp(s_pinning, "wide") == 0,
+                              std::strcmp(s_pinning, "big") == 0))
+                     .c_str(),
+                 MaskText(s_topo.workerMask).c_str(), pinning);
         return true;
     }();
     (void)s_logged;
@@ -354,9 +363,7 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
         targetMask = s_topo.primeMask ? s_topo.primeMask : s_topo.perfMask;
         break;
     case ThreadAffinityRole::PerformanceCore:
-        targetMask = s_topo.perfMask ? s_topo.perfMask : s_topo.primeMask;
-        if (wide && s_topo.workerMask != s_topo.perfMask) targetMask |= s_topo.workerMask;
-        if (big) targetMask |= s_topo.primeMask;
+        targetMask = cpu::PerformanceMask(s_topo, wide, big);
         break;
     case ThreadAffinityRole::WorkerCore:
         targetMask = s_topo.workerMask ? s_topo.workerMask : s_topo.perfMask;
