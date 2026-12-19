@@ -1,3 +1,4 @@
+#include "gpu/registers.h"
 #include "gpu/vulkan/fetch_cache.h"
 
 #include <chrono>
@@ -67,21 +68,21 @@ int main()
     {
         const Layout big = MakeLayout(256, 170u << 20);
         Check(big.windows == 256 && big.windowStride == 4096 &&
-                  big.bools == 262400 && big.loops == 264448 &&
-                  big.fetches == 266496 && big.fetchStride == 1536 &&
-                  big.vertex == 393216 && big.vertexBytes == (8u << 20) &&
-                  big.reserve == 393216 + (8u << 20),
+                  big.bools == 524544 && big.loops == 526592 &&
+                  big.fetches == 528640 && big.fetchStride == 1536 &&
+                  big.vertex == 786432 && big.vertexBytes == (8u << 20) &&
+                  big.reserve == 786432 + (8u << 20),
               "layout on a large slot: rings then an 8 MB vertex store");
         const Layout mid = MakeLayout(256, 64u << 20);
         Check(mid.vertexBytes == (4u << 20), "vertex store scales with the slot");
         const Layout small = MakeLayout(256, 32u << 20);
-        Check(small.vertexBytes == 0 && small.reserve == 393216,
+        Check(small.vertexBytes == 0 && small.reserve == 786432,
               "a small slot keeps the constant rings only");
         const Layout tiny = MakeLayout(256, 512u << 10);
         Check(tiny.reserve == 0, "a tiny slot gets no reserve at all");
         const Layout coarse = MakeLayout(1024, 170u << 20);
         Check(coarse.boolStride == 1024 && coarse.fetchStride == 2048 &&
-                  coarse.vertex == 458752,
+                  coarse.vertex == 851968,
               "ring places stride to the uniform alignment");
     }
 
@@ -105,6 +106,196 @@ int main()
         // (place 0 was touched least recently).
         Check(ring.Claim(99, 999, 256, 2, ++tick) == 0,
               "an unpinned ring evicts least recently used");
+    }
+
+    // ---- exact stamps, against the old block stamp -------------------------
+    //
+    // The old model, transcribed: a 64-dword block stamp that moved on every
+    // write, equal value or not, and a fetch stamp over the whole file. The
+    // stream is a match draw's shape: the title bulk-rewrites the pixel
+    // window and the fetch file with the values they already hold, changes
+    // the texture address and a constant just past the vec4 the program
+    // reads, and leaves the vertex fetch and the texture bias alone.
+    {
+        struct OldStamps
+        {
+            uint64_t block[(gpu::kRegisterCount >> 6) + 1]{};
+            uint64_t writes = 0;
+            void Write(uint32_t index) { block[index >> 6] = ++writes; }
+            uint64_t StampOf(uint32_t first, uint32_t count) const
+            {
+                uint64_t newest = 0;
+                for (uint32_t b = first >> 6;
+                     b <= (first + count - 1) >> 6; b++)
+                    if (block[b] > newest) newest = block[b];
+                return newest;
+            }
+        };
+        static gpu::RegisterFile r;
+        OldStamps old;
+        const auto write = [&](uint32_t index, uint32_t value) {
+            r.Write(index, value);
+            old.Write(index);
+        };
+        const uint32_t psFirst = gpu::kConstantBaseAlu + 256 * 4;
+        constexpr uint32_t kPsDwords = 60 * 4;   // the vec4 the program reads
+        const uint32_t subs[3] = {1u << 1, 0, 0};        // group 1, sub 0
+        constexpr uint32_t kTextureMask = 1u << 0;       // slot 0 sampled
+        const auto fetchStamp = [&] {
+            return FetchStamp(subs, kTextureMask, [](uint32_t at) {
+                return r.StampOf(gpu::kConstantBaseFetch + at, 1);
+            });
+        };
+        for (uint32_t i = 0; i < kPsDwords; i++) write(psFirst + i, 0x3F800000u + i);
+        write(gpu::kConstantBaseFetch + 6, 0x20003);     // vertex address
+        write(gpu::kConstantBaseFetch + 7, 0x1000);      // vertex extent
+        write(gpu::kConstantBaseFetch + 3, 0);           // exponent adjust
+        write(gpu::kConstantBaseFetch + 4, 0);           // LOD bias
+
+        uint64_t oldPs = 0, newPs = 0, oldFetch = 0, newFetch = 0;
+        uint32_t oldPsHits = 0, newPsHits = 0, oldFetchHits = 0, newFetchHits = 0;
+        constexpr uint32_t kDraws = 100;
+        for (uint32_t draw = 0; draw < kDraws; draw++)
+        {
+            for (uint32_t i = 0; i < kPsDwords; i++)
+                write(psFirst + i, 0x3F800000u + i);     // same values again
+            write(psFirst + kPsDwords + 8, draw + 1);    // past the read vec4
+            write(gpu::kConstantBaseFetch + 6, 0x20003);
+            write(gpu::kConstantBaseFetch + 7, 0x1000);
+            write(gpu::kConstantBaseFetch + 3, 0);
+            write(gpu::kConstantBaseFetch + 4, 0);
+            write(gpu::kConstantBaseFetch + 0, 0x10003 + draw * 0x1000);
+            const uint64_t psOld = old.StampOf(psFirst, kPsDwords);
+            const uint64_t psNew = r.StampOf(psFirst, kPsDwords);
+            const uint64_t fetchOld =
+                old.StampOf(gpu::kConstantBaseFetch, 32 * 6);
+            const uint64_t fetchNew = fetchStamp();
+            if (draw && psOld == oldPs) oldPsHits++;
+            if (draw && psNew == newPs) newPsHits++;
+            if (draw && fetchOld == oldFetch) oldFetchHits++;
+            if (draw && fetchNew == newFetch) newFetchHits++;
+            oldPs = psOld; newPs = psNew; oldFetch = fetchOld; newFetch = fetchNew;
+        }
+        std::printf("stamp counterfactual over %u draws: pixel window hits "
+                    "old %u new %u; fetch block hits old %u new %u\n",
+                    kDraws, oldPsHits, newPsHits, oldFetchHits, newFetchHits);
+        Check(oldPsHits == 0 && newPsHits == kDraws - 1,
+              "equal rewrites and a write past the read vec4 miss only "
+              "under the old block stamp");
+        Check(oldFetchHits == 0 && newFetchHits == kDraws - 1,
+              "a new texture address rebuilds only under the whole-file "
+              "fetch stamp");
+        // And the new stamps still move for everything the block holds.
+        const uint64_t psBefore = r.StampOf(psFirst, kPsDwords);
+        r.Write(psFirst + 4, 0x3F800000u + 4);
+        Check(r.StampOf(psFirst, kPsDwords) == psBefore,
+              "an equal rewrite leaves the window stamp");
+        r.Write(psFirst + 4, 0x40000000u);
+        Check(r.StampOf(psFirst, kPsDwords) != psBefore,
+              "a changed constant moves the window stamp");
+        const uint64_t fetchBefore = fetchStamp();
+        r.Write(gpu::kConstantBaseFetch + 5 * 6, 0x30003);   // unused group
+        Check(fetchStamp() == fetchBefore,
+              "an unused fetch group leaves the fetch stamp");
+        r.Write(gpu::kConstantBaseFetch + 4, 32);            // LOD bias
+        Check(fetchStamp() != fetchBefore,
+              "a changed LOD bias moves the fetch stamp");
+        const uint64_t fetchBias = fetchStamp();
+        r.Write(gpu::kConstantBaseFetch + 7, 0x2000);        // vertex extent
+        Check(fetchStamp() != fetchBias,
+              "a changed vertex fetch moves the fetch stamp");
+
+        // StampOf is the exact maximum over its range, edges included.
+        static gpu::RegisterFile s;
+        static uint32_t trackedValue[gpu::kRegisterCount];
+        static uint64_t trackedStamp[gpu::kRegisterCount];
+        uint64_t counter = 0;
+        uint32_t lcg = 0x12345678u;
+        const auto next = [&] { return lcg = lcg * 1664525u + 1013904223u; };
+        for (uint32_t i = 0; i < 5000; i++)
+        {
+            const uint32_t index = 0x4000 + next() % 0x900;
+            const uint32_t value = i % 7 == 0 ? trackedValue[index] : next();
+            s.Write(index, value);
+            if (value != trackedValue[index])
+            {
+                trackedValue[index] = value;
+                trackedStamp[index] = ++counter;
+            }
+        }
+        bool exact = s.writes == counter && s.StampOf(0x4000, 0) == 0 &&
+                     s.StampOf(gpu::kRegisterCount, 4) == 0;
+        for (uint32_t i = 0; i < 500 && exact; i++)
+        {
+            const uint32_t first = 0x3F00 + next() % 0xA00;
+            const uint32_t count = next() % 0x500;
+            uint64_t want = 0;
+            for (uint32_t at = first;
+                 at < first + count && at < gpu::kRegisterCount; at++)
+                if (trackedStamp[at] > want) want = trackedStamp[at];
+            exact = s.StampOf(first, count) == want;
+        }
+        Check(exact, "StampOf is exact over partial blocks and edges");
+        s.Reset();
+        Check(s.StampOf(0x4000, 0x900) == 0 && s.writes == 0,
+              "reset clears the stamps");
+    }
+
+    // ---- fetch shape --------------------------------------------------------
+    {
+        const uint32_t subs[3] = {(1u << 1) | (1u << 4), 0, 1u << 2};
+        uint32_t stride[96]{}, tail[96]{};
+        stride[3] = 8; tail[3] = 12;      // group 1, sub 0
+        stride[12] = 4; tail[12] = 4;     // group 4, sub 0
+        stride[8] = 16; tail[8] = 16;     // group 2, sub 2
+        const uint64_t shape = FetchShape(subs, stride, tail);
+        Check(FetchShape(subs, stride, tail) == shape,
+              "the same reach keeps the fetch shape");
+        stride[0] = 99;                   // a slot the program never reads
+        Check(FetchShape(subs, stride, tail) == shape,
+              "an unused slot's stride is not in the fetch shape");
+        stride[3] = 9;
+        Check(FetchShape(subs, stride, tail) != shape,
+              "a used slot's stride is in the fetch shape");
+        stride[3] = 8; tail[8] = 20;
+        Check(FetchShape(subs, stride, tail) != shape,
+              "a used slot's tail is in the fetch shape");
+    }
+
+    // ---- ring places against a frame's distinct keys ------------------------
+    //
+    // One submission pins every place it touches, so a ring smaller than the
+    // frame's distinct keys recopies the overflow on every repeat, however
+    // stable the stamps are. Old places against new, same stream.
+    {
+        const auto copies = [](auto& ring, uint32_t keys) {
+            uint32_t copied = 0;
+            uint64_t tick = 0;
+            for (uint32_t rep = 0; rep < 2; rep++)
+                for (uint32_t key = 0; key < keys; key++)
+                    if (ring.Find(key, key + 1, 256, 1, ++tick) < 0)
+                    {
+                        ring.Claim(key, key + 1, 256, 1, ++tick);
+                        copied++;
+                    }
+            return copied;
+        };
+        ConstantRing<32> oldWindows;
+        ConstantRing<kWindowPlaces> newWindows;
+        ConstantRing<64> oldFetches;
+        ConstantRing<kFetchPlaces> newFetches;
+        const uint32_t oldWindowCopies = copies(oldWindows, 48);
+        const uint32_t newWindowCopies = copies(newWindows, 48);
+        const uint32_t oldFetchCopies = copies(oldFetches, 96);
+        const uint32_t newFetchCopies = copies(newFetches, 96);
+        std::printf("ring counterfactual, keys twice in one submission: "
+                    "window copies old %u new %u of 96 uses; fetch copies "
+                    "old %u new %u of 192 uses\n",
+                    oldWindowCopies, newWindowCopies, oldFetchCopies,
+                    newFetchCopies);
+        Check(oldWindowCopies == 64 && newWindowCopies == 48 &&
+                  oldFetchCopies == 128 && newFetchCopies == 96,
+              "a ring that holds the frame's keys copies each once");
     }
 
     // ---- the vertex block store -------------------------------------------

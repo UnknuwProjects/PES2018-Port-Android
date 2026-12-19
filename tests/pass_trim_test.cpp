@@ -117,17 +117,31 @@ int main()
     Check(!KeepPassOpen(true, false, true), "clearing the bound depth ends it");
     Check(!KeepPassOpen(false, false, false), "no pass open is not a merge");
 
-    // Dead twin resolves: same rectangle, no draw and no clear since.
+    // Dead twin resolves: a rectangle inside the filled one, and the
+    // source target's own write generation unmoved. Work on other
+    // targets does not move it, which is the whole point: the old rule
+    // compared the frame's draw count and a global clear epoch, so the
+    // post chain drawing between two reads of one surface kept every
+    // resolve and a match reused none.
     {
         TwinFill fill;
         fill.valid = true; fill.x = 0; fill.y = 0; fill.width = 1280; fill.height = 720;
-        fill.draws = 400; fill.clears = 9;
-        Check(TwinReusable(fill, 0, 0, 1280, 720, 400, 9), "an untouched twin is reused");
-        Check(!TwinReusable(fill, 0, 0, 640, 720, 400, 9), "another rectangle resolves");
-        Check(!TwinReusable(fill, 0, 0, 1280, 720, 401, 9), "a draw since resolves");
-        Check(!TwinReusable(fill, 0, 0, 1280, 720, 400, 10), "a clear since resolves");
+        fill.writes = 9;
+        Check(TwinReusable(fill, 0, 0, 1280, 720, 9), "an untouched twin is reused");
+        Check(TwinReusable(fill, 0, 0, 640, 360, 9), "a contained rectangle is reused");
+        Check(TwinReusable(fill, 640, 360, 640, 360, 9), "a contained corner is reused");
+        Check(!TwinReusable(fill, 641, 360, 640, 360, 9), "a rectangle past the fill resolves");
+        Check(!TwinReusable(fill, 0, 0, 1280, 721, 9), "a taller rectangle resolves");
+        Check(!TwinReusable(fill, -1, 0, 640, 360, 9), "a rectangle before the fill resolves");
+        Check(!TwinReusable(fill, 0, 0, 0, 360, 9), "an empty rectangle resolves");
+        Check(!TwinReusable(fill, 0, 0, 1280, 720, 10), "a write to the source resolves");
         fill.valid = false;
-        Check(!TwinReusable(fill, 0, 0, 1280, 720, 400, 9), "a fresh twin resolves");
+        Check(!TwinReusable(fill, 0, 0, 1280, 720, 9), "a fresh twin resolves");
+        // A fill away from the origin contains only what it covers.
+        fill = TwinFill{ true, 256, 128, 512, 256, 3 };
+        Check(TwinReusable(fill, 256, 128, 512, 256, 3), "an offset fill is reused whole");
+        Check(TwinReusable(fill, 512, 256, 256, 128, 3), "an offset fill's corner is reused");
+        Check(!TwinReusable(fill, 0, 0, 512, 256, 3), "outside an offset fill resolves");
     }
 
     // The contents model. Four targets -- two colour, two depth -- each
@@ -146,6 +160,8 @@ int main()
         int colour[2] = { -1, -1 }, depth[2] = { -1, -1 }, stencil[2] = { -1, -1 };
         PendingClear pendingColour[2], pendingDepth[2];
         TwinFill twin[4];               // colour0, colour1, depth0, depth1
+        uint64_t twinClears[4] = {};    // the old rule's global epoch at the fill
+        uint64_t writes[4] = {};        // per-target generations, as wired now
         int openColour = -1, openDepth = -1;
         uint64_t draws = 0, clears = 0;
         // Work counts.
@@ -177,7 +193,7 @@ int main()
         }
         void ClearColour(int t, int tag)
         {
-            clears++;
+            clears++; writes[t]++;
             if (!deferred)
             {
                 EndPass();
@@ -191,7 +207,7 @@ int main()
         }
         void ClearDepth(int t, int tag, bool withStencil, int stencilTag)
         {
-            clears++;
+            clears++; writes[2 + t]++;
             if (!deferred)
             {
                 EndPass();
@@ -206,7 +222,7 @@ int main()
         }
         void ClearStencil(int t, int tag)
         {
-            clears++;
+            clears++; writes[2 + t]++;
             if (!deferred)
             {
                 EndPass();
@@ -252,8 +268,8 @@ int main()
                 }
                 openColour = c; openDepth = d;
             }
-            if (c >= 0) colour[c] = tag;
-            if (d >= 0) { depth[d] = tag; stencil[d] = tag; }
+            if (c >= 0) { colour[c] = tag; writes[c]++; }
+            if (d >= 0) { depth[d] = tag; stencil[d] = tag; writes[2 + d]++; }
             draws++;
         }
         // A resolve reading colour c (0/1) or depth d (2/3 in twin terms)
@@ -262,11 +278,15 @@ int main()
         {
             EndPass();
             MaterialiseColour(t);
-            if (deferred && TwinReusable(twin[t], 0, 0, w, h, draws, clears)) twinReused++;
+            if (deferred ? TwinReusable(twin[t], 0, 0, w, h, writes[t])
+                         : (twin[t].valid && twin[t].width == w && twin[t].height == h &&
+                            twin[t].writes == draws && twinClears[t] == clears))
+                twinReused++;
             else
             {
                 twinResolves++;
-                twin[t] = TwinFill{ true, 0, 0, w, h, draws, clears };
+                twin[t] = TwinFill{ true, 0, 0, w, h, deferred ? writes[t] : draws };
+                twinClears[t] = clears;
             }
             return colour[t];
         }
@@ -274,11 +294,16 @@ int main()
         {
             EndPass();
             MaterialiseDepth(t);
-            if (deferred && TwinReusable(twin[2 + t], 0, 0, w, h, draws, clears)) twinReused++;
+            if (deferred ? TwinReusable(twin[2 + t], 0, 0, w, h, writes[2 + t])
+                         : (twin[2 + t].valid && twin[2 + t].width == w &&
+                            twin[2 + t].height == h && twin[2 + t].writes == draws &&
+                            twinClears[2 + t] == clears))
+                twinReused++;
             else
             {
                 twinResolves++;
-                twin[2 + t] = TwinFill{ true, 0, 0, w, h, draws, clears };
+                twin[2 + t] = TwinFill{ true, 0, 0, w, h, deferred ? writes[2 + t] : draws };
+                twinClears[2 + t] = clears;
             }
             return depth[t] * 1000 + stencil[t];
         }
@@ -308,6 +333,9 @@ int main()
                 both([&](Model& m) { m.Draw(0, 0, tag + i, false); });   // world
             both([&](Model& m) { m.ReadDepth(0, 1280, 720); });          // soft-particle depth
             both([&](Model& m) { m.ReadDepth(0, 1280, 720); });          // read again, untouched
+            both([&](Model& m) { m.Draw(1, 1, tag + 15, false); });      // post chain, other targets
+            both([&](Model& m) { m.ReadDepth(0, 1280, 720); });          // scene depth again: twin holds it
+            both([&](Model& m) { m.ReadDepth(0, 640, 360); });           // and a rectangle inside the fill
             for (int i = 0; i < 6; i++)
                 both([&](Model& m) { m.Draw(0, 0, tag + 20 + i, false); });
             both([&](Model& m) { m.ClearStencil(1, 0); });               // aliased stencil clear
@@ -374,11 +402,17 @@ int main()
                     break;
                 }
                 case 4:
-                    same = old.ReadColour(t, 640, 360) == fresh.ReadColour(t, 640, 360);
+                {
+                    const uint32_t w = 160u << (rng() % 3), h = 90u << (rng() % 3);
+                    same = old.ReadColour(t, w, h) == fresh.ReadColour(t, w, h);
                     break;
+                }
                 default:
-                    same = old.ReadDepth(t, 640, 360) == fresh.ReadDepth(t, 640, 360);
+                {
+                    const uint32_t w = 160u << (rng() % 3), h = 90u << (rng() % 3);
+                    same = old.ReadDepth(t, w, h) == fresh.ReadDepth(t, w, h);
                     break;
+                }
                 }
             }
             old.Flush(); fresh.Flush();
@@ -399,14 +433,14 @@ int main()
     // each is noise. Printed, not asserted -- a loaded host says nothing.
     {
         PendingClear pending;
-        TwinFill fill{ true, 0, 0, 1280, 720, 400, 9 };
+        TwinFill fill{ true, 0, 0, 1280, 720, 9 };
         volatile int sink = 0;
         const auto start = std::chrono::steady_clock::now();
         for (int i = 0; i < 1000000; i++)
         {
             DeferDepthClear(pending, 1.0f, false, 0);
             sink += int(DecideClear(pending, ClearUse::PassWholeImage));
-            sink += TwinReusable(fill, 0, 0, 1280, 720, 400, 9) ? 1 : 0;
+            sink += TwinReusable(fill, 0, 0, 1280, 720, 9) ? 1 : 0;
             ConsumeClear(pending);
         }
         const double ns = std::chrono::duration<double, std::nano>(

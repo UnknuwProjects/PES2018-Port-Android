@@ -24,14 +24,17 @@ namespace vk::renderer::detail
         {
             passtrim::PendingClear pending;
             passtrim::TwinFill twin;
+            // Bumped by every write to this image alone -- a pass opened
+            // over it, a clear of it deferred or landed (pass_trim.h).
+            // Work on other targets, however much of it, leaves it standing:
+            // the twin's contents answer for this image, not for the frame.
+            uint64_t writes = 0;
         };
         std::unordered_map<VkImage, Economy> economy;
-        // Bumped by every clear, deferred or landed: with the draw count
-        // it names every write a target can have had (pass_trim.h).
-        uint64_t clearEpoch = 0;
         struct EconomyCounts
         {
-            uint64_t deferred = 0, inPass = 0, transfer = 0, twinReused = 0, passKept = 0;
+            uint64_t deferred = 0, inPass = 0, transfer = 0;
+            uint64_t twinReads = 0, twinReused = 0, passKept = 0;
         };
         EconomyCounts economyCounts;
 
@@ -50,6 +53,17 @@ namespace vk::renderer::detail
         }
 
         Economy& EconomyOf(const Target& target) { return economy[target.image]; }
+
+        // One write to `target`'s image, or the promise of one (a deferred
+        // clear): its twin no longer answers for it. Every site that opens
+        // a pass over a target or clears one calls this; nothing else
+        // writes a target image -- resolves write their own destinations,
+        // and a draw into an aliased surface writes that surface's image,
+        // whose clears are propagated here target by target already.
+        void NoteWrite(const Target& target)
+        {
+            if (target.image) economy[target.image].writes++;
+        }
 
         passtrim::PendingClear* PendingOf(const Target& target)
         {
@@ -78,7 +92,7 @@ namespace vk::renderer::detail
             EndPassIfBound(target);
             const passtrim::PendingClear clear = *pending;
             passtrim::ConsumeClear(*pending);
-            clearEpoch++;
+            NoteWrite(target);
             economyCounts.transfer++;
             const VkImageAspectFlags aspect = target.depth
                 ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
@@ -136,15 +150,17 @@ namespace vk::renderer::detail
             static EconomyCounts reported;
             if (g.frames < reportedFrame + 600) return;
             if (economyCounts.deferred == reported.deferred &&
-                economyCounts.twinReused == reported.twinReused) return;
+                economyCounts.twinReads == reported.twinReads) return;
             reportedFrame = g.frames;
             reported = economyCounts;
             LOGI("renderer: pass economy: %llu clears deferred, %llu landed as CLEAR loads, "
-                 "%llu by transfer, %llu twin resolves reused, %llu passes kept open over a clear",
+                 "%llu by transfer, %llu twin resolves reused of %llu twin reads, "
+                 "%llu passes kept open over a clear",
                  (unsigned long long)economyCounts.deferred,
                  (unsigned long long)economyCounts.inPass,
                  (unsigned long long)economyCounts.transfer,
                  (unsigned long long)economyCounts.twinReused,
+                 (unsigned long long)economyCounts.twinReads,
                  (unsigned long long)economyCounts.passKept);
         }
     }
@@ -321,7 +337,7 @@ namespace vk::renderer::detail
                 passtrim::DeferDepthClear(EconomyOf(target).pending,
                                           std::clamp(depth, 0.0f, 1.0f),
                                           clearStencil, stencilValue);
-                clearEpoch++;
+                NoteWrite(target);
                 economyCounts.deferred++;
                 target.clearedAtDraw = g.drawsRecorded;
                 target.depthClearedIn = g.frames;
@@ -329,7 +345,7 @@ namespace vk::renderer::detail
             }
             if (!ended) { EndPass(); ended = true; }
             MaterialiseClear(target);   // a clear pending from before a switch flip
-            clearEpoch++;
+            NoteWrite(target);
             const VkImageAspectFlags aspect =
                 VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
             RecordBarrier(target.image, aspect,
@@ -385,13 +401,13 @@ namespace vk::renderer::detail
                 // stands, and this lands with it (pass_trim.h).
                 EndPassIfBound(target);
                 passtrim::DeferStencilClear(EconomyOf(target).pending, value);
-                clearEpoch++;
+                NoteWrite(target);
                 economyCounts.deferred++;
                 continue;
             }
             if (!ended) { EndPass(); ended = true; }
             MaterialiseClear(target);
-            clearEpoch++;
+            NoteWrite(target);
             const VkImageAspectFlags both = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
             RecordBarrier(target.image, both,
                           VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -435,13 +451,13 @@ namespace vk::renderer::detail
                 EndPassIfBound(target);
                 const float black[4] = {};
                 passtrim::DeferColourClear(EconomyOf(target).pending, black);
-                clearEpoch++;
+                NoteWrite(target);
                 economyCounts.deferred++;
                 continue;
             }
             if (!ended) { EndPass(); ended = true; }
             MaterialiseClear(target);
-            clearEpoch++;
+            NoteWrite(target);
             const VkClearColorValue value{};
             const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             RecordBarrier(target.image, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -542,13 +558,14 @@ namespace vk::renderer::detail
             return target.image;
         }
         if (!EnsureSingle(target)) return VK_NULL_HANDLE;
+        economyCounts.twinReads++;
         // The twin already holds this rectangle and nothing has written
         // the source since (pass_trim.h): it stands in TRANSFER_SRC and
         // the source in its attachment layout, exactly as a fresh resolve
         // would leave them, so nothing is recorded at all.
         if (ReuseTwins() &&
             passtrim::TwinReusable(EconomyOf(target).twin, at.x, at.y, width, height,
-                                   g.drawsRecorded, clearEpoch))
+                                   EconomyOf(target).writes))
         {
             economyCounts.twinReused++;
             return target.singleImage;
@@ -584,7 +601,7 @@ namespace vk::renderer::detail
                       VK_PIPELINE_STAGE_TRANSFER_BIT, kColourStages);
         target.singleReady = true;
         EconomyOf(target).twin = { true, at.x, at.y, width, height,
-                                   g.drawsRecorded, clearEpoch };
+                                   EconomyOf(target).writes };
         return target.singleImage;
     }
 
@@ -613,11 +630,12 @@ namespace vk::renderer::detail
             return target.image;
         }
         if (!EnsureSingle(target)) return VK_NULL_HANDLE;
+        economyCounts.twinReads++;
         // The twin already holds this rectangle (pass_trim.h, as
         // BeginReadingColour): the empty resolve pass is left out whole.
         if (ReuseTwins() &&
             passtrim::TwinReusable(EconomyOf(target).twin, at.x, at.y, width, height,
-                                   g.drawsRecorded, clearEpoch))
+                                   EconomyOf(target).writes))
         {
             economyCounts.twinReused++;
             return target.singleImage;
@@ -685,7 +703,7 @@ namespace vk::renderer::detail
         });
         target.singleReady = true;
         EconomyOf(target).twin = { true, at.x, at.y, width, height,
-                                   g.drawsRecorded, clearEpoch };
+                                   EconomyOf(target).writes };
         return target.singleImage;
     }
 
@@ -1182,13 +1200,13 @@ namespace vk::renderer::detail
         if (clearMask & kClearColour)
         {
             passtrim::ConsumeClear(EconomyOf(colour).pending);
-            clearEpoch++;
+            NoteWrite(colour);
             economyCounts.inPass++;
         }
         if (clearMask & (kClearDepth | kClearStencil))
         {
             passtrim::ConsumeClear(EconomyOf(depth).pending);
-            clearEpoch++;
+            NoteWrite(depth);
             economyCounts.inPass++;
         }
         const VkQueryPool timestamps = g.timingOn ? g.passTiming[g.slot].pool : VK_NULL_HANDLE;
@@ -1288,6 +1306,12 @@ namespace vk::renderer::detail
             }
         });
         OpenGuestQuery();
+        // The pass may write both attachments, so neither twin answers
+        // for its source from here on (pass_trim.h). Opening the pass is
+        // the write that counts: a read only ever follows EndPass, by
+        // when every draw of the pass is recorded behind this.
+        if (colourView) NoteWrite(colour);
+        if (depthView) NoteWrite(depth);
         g.currentColour = colour.view;
         g.currentDepth = depth.view;
         g.currentSamples = uint32_t(colour.samples);
@@ -1339,13 +1363,13 @@ namespace vk::renderer::detail
                     // LOADing what this transfer would have written.
                     EndPassIfBound(*target);
                     passtrim::DeferColourClear(EconomyOf(*target).pending, value.float32);
-                    clearEpoch++;
+                    NoteWrite(*target);
                     economyCounts.deferred++;
                 }
                 else
                 {
                 MaterialiseClear(*target);
-                clearEpoch++;
+                NoteWrite(*target);
                 VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
                 RecordBarrier(target->image, VK_IMAGE_ASPECT_COLOR_BIT,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -1382,13 +1406,13 @@ namespace vk::renderer::detail
                     EndPassIfBound(*target);
                     passtrim::DeferDepthClear(EconomyOf(*target).pending,
                                               value.depth, true, value.stencil);
-                    clearEpoch++;
+                    NoteWrite(*target);
                     economyCounts.deferred++;
                 }
                 else
                 {
                 MaterialiseClear(*target);
-                clearEpoch++;
+                NoteWrite(*target);
                 constexpr VkImageAspectFlags kBoth =
                     VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
                 VkImageSubresourceRange range{ kBoth, 0, 1, 0, 1 };
@@ -1438,7 +1462,7 @@ namespace vk::renderer::detail
                 passtrim::DeferColourClear(pending, value);
             }
             pending.undefinedLayout = true;
-            clearEpoch++;
+            NoteWrite(target);
             economyCounts.deferred++;
             return;
         }

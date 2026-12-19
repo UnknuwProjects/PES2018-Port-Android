@@ -46,6 +46,7 @@ namespace vk::renderer::detail
         {
             uint64_t stamp = 0;
             uint64_t range = 0;
+            uint64_t shape = 0;      // stride/tail of the slots it assembled
             uint32_t subs[3]{};
             uint32_t at = 0;
             uint64_t epoch = 0;      // submission that assembled it
@@ -479,7 +480,15 @@ namespace vk::renderer::detail
         // holds what guest memory holds (fetch_cache.h). A block naming a
         // transient copy is good for its own submission only.
         g.fetchBlock.valid = true;
-        const uint64_t fetchStamp = r.StampOf(gpu::kConstantBaseFetch, 32 * 6);
+        // Only the fetch dwords the block depends on (fetch_cache.h): a new
+        // texture address alone no longer rebuilds it.
+        const uint64_t fetchStamp = fetchcache::FetchStamp(
+            subs, program.textureMask | pixelProgram.textureMask,
+            [&r](uint32_t at) {
+                return r.StampOf(gpu::kConstantBaseFetch + at, 1);
+            });
+        const uint64_t fetchShape = fetchcache::FetchShape(
+            subs, program.vertexFetchStride, program.vertexFetchTail);
         const uint64_t vertexRange = VertexRange(lowestVertex, highestVertex);
         // A rectangle list gets a copy of its own, with the corners it does not
         // carry written into it -- so it can never share one with another draw.
@@ -489,7 +498,7 @@ namespace vk::renderer::detail
             for (FetchEntry& entry : slotCache.fetches)
             {
                 if (!entry.valid || entry.stamp != fetchStamp ||
-                    entry.range != vertexRange ||
+                    entry.range != vertexRange || entry.shape != fetchShape ||
                     !std::equal(subs, subs + 3, entry.subs) ||
                     (!entry.persistent && entry.epoch != token) ||
                     (g_noVertexReuse && entry.epoch != token))
@@ -915,6 +924,7 @@ namespace vk::renderer::detail
             if (!place)
                 for (FetchEntry& entry : slotCache.fetches)
                     if (entry.stamp == fetchStamp && entry.range == vertexRange &&
+                        entry.shape == fetchShape &&
                         std::equal(subs, subs + 3, entry.subs) &&
                         entry.pin != token)
                     { place = &entry; break; }
@@ -940,6 +950,7 @@ namespace vk::renderer::detail
                         uint32_t(place - slotCache.fetches) * g_layout.fetchStride;
             place->stamp = fetchStamp;
             place->range = vertexRange;
+            place->shape = fetchShape;
             std::copy(subs, subs + 3, place->subs);
             place->at = out.fetch;
             place->epoch = token;

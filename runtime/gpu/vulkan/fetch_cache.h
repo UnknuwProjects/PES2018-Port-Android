@@ -96,6 +96,70 @@ namespace vk::renderer::detail::fetchcache
         return Verdict::Reuse;
     }
 
+    // The fetch-file dwords an assembled block actually depends on, as one
+    // stamp: the two dwords of each vertex fetch slot the program reads, and
+    // dwords 3 and 4 of each texture slot either stage samples -- the
+    // exponent adjust and the LOD bias are all a shader takes from a texture
+    // constant (shader_translator.cpp). Stamping the whole 192-dword file
+    // rebuilt the block whenever any texture address changed, which is most
+    // draws, even when the vertex buffers and biases it holds were the same.
+    // `stampAt` answers for one dword of the file, by its index in it.
+    // Equality is sound across different slot sets: assembly copies the whole
+    // file, so a dword written since assembly carries a stamp past every
+    // stamp the entry was keyed on, and the comparison misses.
+    template <typename StampAt>
+    inline uint64_t FetchStamp(const uint32_t subs[3], uint32_t textureMask,
+                               StampAt&& stampAt)
+    {
+        uint64_t newest = 0;
+        for (uint32_t sub = 0; sub < 3; sub++)
+            for (uint32_t group = 0; group < 32; group++)
+            {
+                if (!(subs[sub] & (1u << group))) continue;
+                for (uint32_t word = 0; word < 2; word++)
+                {
+                    const uint64_t stamp =
+                        stampAt(group * 6 + sub * 2 + word);
+                    if (stamp > newest) newest = stamp;
+                }
+            }
+        for (uint32_t slot = 0; slot < 32; slot++)
+        {
+            if (!(textureMask & (1u << slot))) continue;
+            for (uint32_t word = 3; word < 5; word++)
+            {
+                const uint64_t stamp = stampAt(slot * 6 + word);
+                if (stamp > newest) newest = stamp;
+            }
+        }
+        return newest;
+    }
+
+    // How far each used vertex slot reaches, as one fingerprint: assembly
+    // copies lowest..highest by the slot's stride and tail, so two programs
+    // naming the same slots at different strides assemble different blocks
+    // from the same fetch registers and must not share one.
+    inline uint64_t FetchShape(const uint32_t subs[3],
+                               const uint32_t stride[96],
+                               const uint32_t tail[96])
+    {
+        uint64_t shape = 0xCBF29CE484222325ull;
+        const auto mix = [&shape](uint64_t value) {
+            shape ^= value;
+            shape *= 0x100000001B3ull;
+        };
+        for (uint32_t sub = 0; sub < 3; sub++)
+            for (uint32_t group = 0; group < 32; group++)
+            {
+                if (!(subs[sub] & (1u << group))) continue;
+                const uint32_t slot = group * 3 + sub;
+                mix(slot + 1);
+                mix(stride[slot]);
+                mix(tail[slot]);
+            }
+        return shape;
+    }
+
     // ---- the reserved head of a slot ------------------------------------
     //
     // Offsets are from the slot's base. Every ring place is strided to the
@@ -105,8 +169,14 @@ namespace vk::renderer::detail::fetchcache
     // the room more than persistence does. A reserve that would take half
     // the slot is no reserve at all (reserve == 0: everything transient,
     // as before this economy existed).
-    inline constexpr uint32_t kWindowPlaces = 32;  // a stage
-    inline constexpr uint32_t kFetchPlaces = 64;
+    // A place a draw of the current submission references is pinned to it,
+    // so the rings must hold a whole frame's distinct windows and fetch
+    // keys, not just the set that repeats across frames: at 32 and 64 a
+    // match frame of some 400 draws pinned both rings out part-way through
+    // and every later repeat recopied or rebuilt. Doubling costs under
+    // 400 KB more reserve a slot against a share of well over 64 MB.
+    inline constexpr uint32_t kWindowPlaces = 64;  // a stage
+    inline constexpr uint32_t kFetchPlaces = 128;
     inline constexpr uint32_t kBoolPlaces = 8;
     inline constexpr uint32_t kLoopPlaces = 8;
     inline constexpr uint32_t kWindowBytes = 256 * 16;

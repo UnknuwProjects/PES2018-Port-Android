@@ -335,17 +335,24 @@ namespace gpu
         uint32_t Y() const { return (value >> 16) & 0x7FFF; }
     };
 
-    // One monotonic write counter stamped into the block a write lands in, so a
-    // constant window whose highest stamp has not moved need not be copied again.
-    // 64 dwords a block is 16 float constants: a 256-constant window is sixteen
-    // loads to check, and a material change does not invalidate the whole file.
+    // One monotonic write counter stamped into the dword a write lands in, so
+    // a constant window whose highest stamp has not moved need not be copied
+    // again. The stamp is exact per dword: the old 64-dword block stamp also
+    // moved for a write just past the vec4 a program reads, and for a rewrite
+    // of the value already there -- and the title bulk-rewrites whole constant
+    // and fetch blocks per draw, mostly with the values they already hold, so
+    // the window cache hit 12% and the fetch block rebuilt on nearly every
+    // draw of a match. A block summary beside the per-dword stamps keeps
+    // StampOf at sixteen loads for a 256-constant window: full blocks answer
+    // from the summary, only the partial edges are walked dword by dword.
     inline constexpr uint32_t kStampShift  = 6;
     inline constexpr uint32_t kStampBlocks = (kRegisterCount >> kStampShift) + 1;
 
     struct RegisterFile
     {
         uint32_t values[kRegisterCount]{};
-        uint64_t stamps[kStampBlocks]{};
+        uint64_t stamps[kRegisterCount]{};
+        uint64_t blockStamps[kStampBlocks]{};
         uint64_t writes = 0;
 
         uint32_t operator[](uint32_t index) const
@@ -356,17 +363,40 @@ namespace gpu
 
         void Write(uint32_t index, uint32_t value)
         {
+            // The contents did not change, so no cached copy of them is
+            // stale: the stamp stays where it was.
+            if (values[index] == value) return;
             values[index] = value;
-            stamps[index >> kStampShift] = ++writes;
+            stamps[index] = blockStamps[index >> kStampShift] = ++writes;
         }
 
+        // The newest write stamp over exactly [first, first + count).
         // Zero for a window nothing has ever written, which is its own answer.
         uint64_t StampOf(uint32_t first, uint32_t count) const
         {
+            if (!count || first >= kRegisterCount) return 0;
+            const uint32_t end = count > kRegisterCount - first
+                                     ? kRegisterCount
+                                     : first + count;
+            constexpr uint32_t kBlock = 1u << kStampShift;
             uint64_t newest = 0;
-            for (uint32_t block = first >> kStampShift;
-                 block <= (first + count - 1) >> kStampShift; block++)
-                if (stamps[block] > newest) newest = stamps[block];
+            uint32_t at = first;
+            while (at < end && (at & (kBlock - 1)))
+            {
+                if (stamps[at] > newest) newest = stamps[at];
+                at++;
+            }
+            while (at + kBlock <= end)
+            {
+                if (blockStamps[at >> kStampShift] > newest)
+                    newest = blockStamps[at >> kStampShift];
+                at += kBlock;
+            }
+            while (at < end)
+            {
+                if (stamps[at] > newest) newest = stamps[at];
+                at++;
+            }
             return newest;
         }
 
@@ -374,6 +404,7 @@ namespace gpu
         {
             std::memset(values, 0, sizeof values);
             std::memset(stamps, 0, sizeof stamps);
+            std::memset(blockStamps, 0, sizeof blockStamps);
             writes = 0;
         }
     };

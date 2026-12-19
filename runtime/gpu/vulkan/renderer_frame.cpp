@@ -347,11 +347,16 @@ namespace vk::renderer::detail
                 return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                     std::chrono::steady_clock::now() - from).count());
             };
+            // The fence is reset before the queue mutex is taken: nobody
+            // waits on this slot's fence until the recorder has made this
+            // call (WaitForSlot waits for its position first), so the
+            // reset races no waiter, and the mutex -- which the presenter
+            // may be holding across a blocking present -- is held for the
+            // submission alone, not for the calls around it.
+            vkResetFences(device, 1, &fence);
             const auto lockFrom = std::chrono::steady_clock::now();
             std::unique_lock lock(vk::pipeline::QueueMutex());
-            mutexWaitNs->fetch_add(nsSince(lockFrom), std::memory_order_relaxed);
-            mutexWaits->fetch_add(1, std::memory_order_relaxed);
-            vkResetFences(device, 1, &fence);
+            const uint64_t mutexWaitedNs = nsSince(lockFrom);
             // Whatever happens the fence is signalled, or whoever waits for
             // this slot waits for ever. Timed as it stands: what the driver
             // charges for the submission itself, empty one included.
@@ -364,7 +369,11 @@ namespace vk::renderer::detail
                 VkSubmitInfo emptySubmit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
                 vkQueueSubmit(queue, 1, &emptySubmit, fence);
             }
-            submitNs->fetch_add(nsSince(submitFrom), std::memory_order_relaxed);
+            const uint64_t submitTookNs = nsSince(submitFrom);
+            lock.unlock();
+            mutexWaitNs->fetch_add(mutexWaitedNs, std::memory_order_relaxed);
+            mutexWaits->fetch_add(1, std::memory_order_relaxed);
+            submitNs->fetch_add(submitTookNs, std::memory_order_relaxed);
             submitCalls->fetch_add(1, std::memory_order_relaxed);
             if (submitted)
             {

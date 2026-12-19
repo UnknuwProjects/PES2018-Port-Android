@@ -55,13 +55,16 @@
 //
 // Dead twin resolves (PES17_NO_TWIN_REUSE turns them off): reading a
 // multisampled target resolves a rectangle into its single-sampled twin.
-// When the same rectangle is read again and neither a draw nor a clear has
-// been recorded since the twin was filled, the twin already holds exactly
-// what the resolve would write, so the resolve -- and the barriers around
-// it -- is left out. Draws and clears are the only writes a target has
-// (above), so the two counters name every way the source could have
-// changed; a draw into another target still counts, which only ever keeps
-// a resolve that could have been skipped.
+// When a rectangle inside the filled one is read again and the source
+// image has not been written since the twin was filled, the twin already
+// holds exactly what the resolve would write, at the same offsets, so the
+// resolve -- and the barriers around it -- is left out. A pass opened over
+// the target and a clear of it are the only writes its image has (above),
+// so one generation per target, bumped at those two doors, names every
+// way the source could have changed. It used to be the frame's draw count
+// and a global clear epoch: any draw or clear anywhere -- the post chain
+// drawing its next small surface between two reads of the scene depth --
+// kept a resolve the twin already answered, and a match reused none.
 #include <cstdint>
 
 namespace vk::passtrim
@@ -177,20 +180,22 @@ namespace vk::passtrim
     }
 
     // Whether the single-sampled twin already holds the rectangle a read
-    // asks for: it was filled with that rectangle, and no draw and no
-    // clear -- the only writes a target has -- has been recorded since.
+    // asks for: the rectangle lies inside the one it was filled with (the
+    // texels stand at the same offsets either way), and the source
+    // target's write generation still stands where the fill left it.
     struct TwinFill
     {
         bool valid = false;
         int32_t x = 0, y = 0;
         uint32_t width = 0, height = 0;
-        uint64_t draws = 0;   // the draw count when the twin was filled
-        uint64_t clears = 0;  // the clear epoch when the twin was filled
+        uint64_t writes = 0;  // the target's write generation at the fill
     };
     inline bool TwinReusable(const TwinFill& fill, int32_t x, int32_t y, uint32_t width,
-                             uint32_t height, uint64_t draws, uint64_t clears)
+                             uint32_t height, uint64_t writes)
     {
-        return fill.valid && fill.x == x && fill.y == y && fill.width == width &&
-               fill.height == height && fill.draws == draws && fill.clears == clears;
+        return fill.valid && fill.writes == writes && width && height &&
+               x >= fill.x && y >= fill.y &&
+               int64_t(x) + width <= int64_t(fill.x) + fill.width &&
+               int64_t(y) + height <= int64_t(fill.y) + fill.height;
     }
 }
