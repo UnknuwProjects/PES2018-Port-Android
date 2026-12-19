@@ -67,7 +67,7 @@ object BugReport {
      */
     fun settingsText(
         values: Map<String, *>,
-        effective: Map<String, *> = emptyMap(),
+        effective: Map<String, *> = emptyMap<String, Any?>(),
     ): String {
         val merged = HashMap<String, Any?>()
         for ((key, value) in effective) merged[key] = value
