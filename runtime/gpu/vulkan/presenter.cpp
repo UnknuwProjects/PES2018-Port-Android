@@ -21,11 +21,14 @@ void     vk::WaitUntilTaken(uint64_t) {}
 uint64_t vk::GuestBlankPeriod() { return 0; }
 bool     vk::Running()         { return false; }
 uint64_t vk::PresentedFrames() { return 0; }
+void     vk::RequestGradeRepaint() {}
+void     vk::SetPaused(bool) {}
 std::string vk::PresenterReport() { return "presenter: none (headless build)\n"; }
 #else
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
@@ -40,6 +43,7 @@ std::string vk::PresenterReport() { return "presenter: none (headless build)\n";
 
 #include "capture.h"
 #include "pipeline.h"
+#include "display_pacing.h"
 #include "present_fit.h"
 #include "renderer.h"
 
@@ -61,12 +65,20 @@ std::string vk::PresenterReport() { return "presenter: none (headless build)\n";
 #include "util.h"
 #include "upscaler.h"
 #include "framegen.h"
+#include "color_grade.h"
 
 namespace
 {
     constexpr uint32_t kWidth = 1280;
     constexpr uint32_t kHeight = 720;
+    // Frames in flight: two, or three under the deep queue
+    // (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by default) -- the
+    // array is made for the most and Presenter::framesInFlight says how
+    // many of them this run cycles through. Frame generation keeps two
+    // either way: its made/real pair already occupies the queue a blank
+    // deep, and a third slot only lets the real frame sit longer.
     constexpr uint32_t kFramesInFlight = 2;
+    constexpr uint32_t kMaxFramesInFlight = 3;
 
     struct Frame
     {
@@ -113,8 +125,10 @@ namespace
         uint64_t swapchainsMade = 0;
 
         VkCommandPool pool = VK_NULL_HANDLE;
-        Frame frames[kFramesInFlight]{};
+        Frame frames[kMaxFramesInFlight]{};
+        uint32_t framesInFlight = kFramesInFlight;   // of the array above, in use
         uint32_t frameIndex = 0;
+        uint32_t swapchainMinImages = 0;   // what the last swapchain asked for
 
         // The sign-in screen (signin.h), laid over the frame while it is open:
         // its picture, the image it is copied to and the buffer it goes by.
@@ -131,6 +145,19 @@ namespace
             bool everUploaded = false;
         } overlay;
 
+        // A single black texel, stretched over the bars after the picture
+        // lands (DrawPicture): the whole-image clear alone does not hold
+        // the tile column just right of the picture on the Mali system
+        // driver, which writes stale contents back over it.
+        struct Black
+        {
+            VkImage image = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            VkFormat format = VK_FORMAT_UNDEFINED;
+            bool ready = false;          // clear submitted; in TRANSFER_SRC layout
+            bool clearPending = false;   // clear recorded, not yet submitted
+        } black;
+
         std::thread worker;
         std::atomic<bool> running{ false };
         std::atomic<bool> ready{ false };
@@ -138,6 +165,36 @@ namespace
         // What each present showed, for PresenterReport: the frame through the upscaler, the frame
         // through the plain blit, a present with nothing to show, and frames let go unshown.
         std::atomic<uint64_t> upscaledPresents{ 0 }, blitPresents{ 0 }, emptyPresents{ 0 }, droppedFrames{ 0 };
+        std::atomic<uint64_t> gradedPresents{ 0 };
+
+        // The last picture shown, retained for a colour-grade repaint
+        // while the match is paused (RequestGradeRepaint): the image
+        // the grade sampled (the upscaler's output, or the renderer's
+        // frame), its size, and where it landed in the window. Only
+        // the presenter thread touches it; while paused its owner is
+        // not drawing into it, and a repaint stands down the moment a
+        // frame queues or the match resumes.
+        struct Retained
+        {
+            VkImage image = VK_NULL_HANDLE;
+            uint32_t width = 0, height = 0;
+            VkOffset3D from{}, to{};
+        } retained;
+        std::atomic<bool> paused{ false };
+        std::atomic<bool> gradeRepaint{ false };
+        // The queue, counted always (the deep queue's evidence, as in the
+        // renderer): the presenter's vkQueueSubmit and its wait for the
+        // queue mutex, Acquire split into the frame slot's fence and the
+        // acquire itself blocking on the display, how deep frameQueue
+        // stood as each frame joined it, the deep queue's latency drops,
+        // and how long WaitUntilTaken actually blocked the renderer.
+        std::atomic<uint64_t> queueSubmitNs{ 0 }, queueSubmitCalls{ 0 };
+        std::atomic<uint64_t> queueMutexWaitNs{ 0 }, queueMutexWaits{ 0 };
+        std::atomic<uint64_t> acquireFenceNs{ 0 }, acquireBlockNs{ 0 }, acquires{ 0 };
+        std::atomic<uint64_t> frameQueueSum{ 0 }, frameQueueSamples{ 0 };
+        std::atomic<uint32_t> frameQueueMax{ 0 };
+        std::atomic<uint64_t> deepDrops{ 0 };
+        std::atomic<uint64_t> takenWaitNs{ 0 }, takenWaits{ 0 };
 
         // The frames the renderer has finished and the window has not shown
         // yet, oldest first. Each is shown once, in order: the window used to
@@ -177,9 +234,70 @@ namespace
         uint64_t behindCount[4]{};           // 0, 1, 2, 3+ frames behind at each
         std::atomic<uint64_t> guestPeriodNs{ 0 };
         std::atomic<int64_t> guestPeriodAt{ 0 };
+
+        // Display pacing (display_pacing.h): the last present to reach the
+        // screen and the period measured with it, published by the waiter
+        // for the presenter's phase lock. No anchor -- no present wait, a
+        // fresh swapchain, a static picture -- and presents go out exactly
+        // as they did before the switch existed.
+        std::atomic<int64_t> shownAnchorNs{ 0 };
+        std::atomic<int64_t> shownPeriodNs{ 0 };
+        vk::displaypacing::Scheduler pacing;
+        std::atomic<uint64_t> pacingPlanned{ 0 }, pacingWaits{ 0 }, pacingWaitedNs{ 0 };
+        std::atomic<uint64_t> pacingMaxWaitNs{ 0 };
+        // Whether the device offers the display-timing extensions. Read at
+        // boot and logged, not enabled: the phase lock above needs nothing
+        // the present wait does not already measure, and a desired-present
+        // time with the wrong clock behind it holds frames instead of
+        // pacing them. The log says whether a later step could use them.
+        bool googleDisplayTiming = false;
+        bool extPresentTiming = false;
     };
 
     Presenter g;
+
+    // The Testing tab's display pacing switch, always stated by the app as
+    // PES17_TESTING_DISPLAY_PACING=0|1. Unset is on, as on a desktop run:
+    // on with no present wait, no fresh anchor or a limit that does not
+    // divide the refresh is exactly the pacing the port already had, so
+    // the switch does not wait for an opt-in to be safe.
+    bool DisplayPacingOn()
+    {
+        // Live: the panel switch lands on the next present. Unset is on.
+        static env::LiveValue& value = env::Live("PES17_TESTING_DISPLAY_PACING");
+        return value.state.load(std::memory_order_relaxed) != 1;
+    }
+
+    // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
+    // default). The renderer reads the same switch for its submission
+    // slots; here it is the frames in flight, the swapchain's minimum
+    // images and the latency drop in DrawOneFrame.
+    bool DeepQueueOn()
+    {
+        static const bool on = env::Flag("PES17_TESTING_DEEP_QUEUE");
+        return on;
+    }
+
+    // How many frames in flight this run cycles: three deep, two plain,
+    // and two deep with frame generation asked for (see kMaxFramesInFlight).
+    // Asked-for rather than Wanted(limit, period): the frames are made
+    // before the display's period is known, and standing down when frame
+    // generation turns out not to run costs only the third slot.
+    uint32_t FramesInFlightWanted()
+    {
+        // Two even deep: on the Mali-G68 a third presenter frame filled
+        // the FIFO swapchain, vkQueuePresentKHR blocked under the queue
+        // mutex, and the renderer's submit waited 10-20 ms for it (menu
+        // 60 -> 47 fps, beta-03299fe log). The deep queue's depth lives
+        // in the renderer's submission slots, not here.
+        return kFramesInFlight;
+    }
+
+    uint64_t NsSince(std::chrono::steady_clock::time_point from)
+    {
+        return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now() - from).count());
+    }
 
     bool Check(VkResult r, const char* what)
     {
@@ -366,6 +484,10 @@ namespace
     // the way pipeline.cpp makes its own, with the swapchain beside.
     bool CreateDevice()
     {
+        g.googleDisplayTiming =
+            vk::pipeline::DeviceHasExtension(g.physical, "VK_GOOGLE_display_timing");
+        g.extPresentTiming =
+            vk::pipeline::DeviceHasExtension(g.physical, "VK_EXT_present_timing");
         std::vector<const char*> extensions{ VK_KHR_SWAPCHAIN_EXTENSION_NAME };
         // Present ids and waiting on them say when a frame reached the
         // screen, which is the display's clock.
@@ -449,7 +571,30 @@ namespace
 
         VkSwapchainCreateInfoKHR info{ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
         info.surface = g.surface;
-        info.minImageCount = std::max(caps.minImageCount, 2u);
+        // Two images: a third filled the FIFO and blocked present under
+        // the queue mutex (see FramesInFlightWanted).
+        const uint32_t wantedImages = 2u;
+        info.minImageCount = std::max(caps.minImageCount, wantedImages);
+        if (caps.maxImageCount)
+            info.minImageCount = std::min(info.minImageCount, caps.maxImageCount);
+        g.swapchainMinImages = info.minImageCount;
+        {
+            // Once, at the first swapchain: the switch, the depth asked
+            // for against the depth this run gets, and why they differ.
+            static bool told = false;
+            if (!std::exchange(told, true))
+                LOGI("deep queue (Testing) %s (PES17_TESTING_DEEP_QUEUE=%d): presenter "
+                     "frames in flight requested %u, actual %u%s; swapchain min images "
+                     "%u (surface allows %u..%u)",
+                     DeepQueueOn() ? "on" : "off", DeepQueueOn() ? 1 : 0,
+                     DeepQueueOn() ? kMaxFramesInFlight : kFramesInFlight,
+                     FramesInFlightWanted(),
+                     DeepQueueOn()
+                         ? " (presenter stays at two; depth is in the "
+                           "renderer's submission slots)"
+                         : "",
+                     info.minImageCount, caps.minImageCount, caps.maxImageCount);
+        }
         info.imageFormat = chosen.format;
         info.imageColorSpace = chosen.colorSpace;
         info.imageExtent = g.extent;
@@ -505,6 +650,7 @@ namespace
             std::lock_guard waiting(g.waitLock);
             g.waiting.clear();
             g.lastShownNs = -1;
+            g.shownAnchorNs.store(0, std::memory_order_relaxed);
         }
         if (!ok) return false;
         g.swapchainsMade++;
@@ -513,7 +659,8 @@ namespace
         vkGetSwapchainImagesKHR(g.device, g.swapchain, &imageCount, nullptr);
         g.images.resize(imageCount);
         vkGetSwapchainImagesKHR(g.device, g.swapchain, &imageCount, g.images.data());
-        LOGI("vulkan: swapchain %ux%u, %u images", g.extent.width, g.extent.height, imageCount);
+        LOGI("vulkan: swapchain %ux%u, %u images (min %u asked)", g.extent.width,
+             g.extent.height, imageCount, g.swapchainMinImages);
         return true;
     }
 
@@ -525,8 +672,10 @@ namespace
         if (!Check(vkCreateCommandPool(g.device, &poolInfo, nullptr, &g.pool), "vkCreateCommandPool"))
             return false;
 
-        for (auto& frame : g.frames)
+        g.framesInFlight = FramesInFlightWanted();
+        for (uint32_t i = 0; i < g.framesInFlight; i++)
         {
+            Frame& frame = g.frames[i];
             VkCommandBufferAllocateInfo allocate{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
             allocate.commandPool = g.pool;
             allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -546,14 +695,14 @@ namespace
     }
 
     // Only the presenter's own command buffers touch the swapchain images, so
-    // waiting for its two fences is enough to replace it; the renderer's queue
+    // waiting for its fences is enough to replace it; the renderer's queue
     // work carries on. A window without a size keeps the old swapchain, which
     // stays unusable, and every frame until it has one is skipped.
     void RemakeSwapchain()
     {
-        VkFence fences[kFramesInFlight];
-        for (uint32_t i = 0; i < kFramesInFlight; i++) fences[i] = g.frames[i].inFlight;
-        vk::pipeline::Failed(vkWaitForFences(g.device, kFramesInFlight, fences, VK_TRUE, UINT64_MAX),
+        VkFence fences[kMaxFramesInFlight];
+        for (uint32_t i = 0; i < g.framesInFlight; i++) fences[i] = g.frames[i].inFlight;
+        vk::pipeline::Failed(vkWaitForFences(g.device, g.framesInFlight, fences, VK_TRUE, UINT64_MAX),
                              "the presenter's fences before a resize");
         if (CreateSwapchain()) g.remakeSwapchain = false;
     }
@@ -562,14 +711,18 @@ namespace
     // at the frame's own proportions, centred, the rest black. Nothing is
     // squashed, and the window can be any shape at all. Under PES17_ASPECT the
     // title's cameras were made for that shape (main.cpp's Widen), so the frame
-    // is shown at it rather than at its own 16:9. Under PES17_FILL_SCREEN the
-    // frame is stretched over the whole window instead: the only way to fill
-    // a screen narrower than the frame, at the price of its proportions. The
-    // arithmetic is present_fit.h's, where the checks can reach it.
+    // is shown at it rather than at its own 16:9, wider or narrower alike.
+    // Under PES17_FILL_SCREEN the frame is stretched over the whole window
+    // instead, at the price of its proportions. The arithmetic is
+    // present_fit.h's, where the checks can reach it.
     void Letterbox(uint32_t frameWidth, uint32_t frameHeight, VkOffset3D& from, VkOffset3D& to)
     {
+        // The camera aspect is patched into the guest at boot, so it
+        // stays a boot value; fill is only where the frame lands, so
+        // the panel switch for it is live.
         static const double aspect = env::Real("PES17_ASPECT");
-        static const bool fill = env::Flag("PES17_FILL_SCREEN");
+        static env::LiveValue& fillValue = env::Live("PES17_FILL_SCREEN");
+        const bool fill = env::LiveFlag(fillValue);
         const vk::presentfit::Rect rect = vk::presentfit::Fit(frameWidth, frameHeight,
                                                               g.extent.width, g.extent.height, aspect, fill);
         from = { rect.x0, rect.y0, 0 };
@@ -603,6 +756,43 @@ namespace
         }
 #endif
         g.periodNs = 1e9 / (hz > 0 ? hz : 60.0);
+        g.shownPeriodNs.store(int64_t(g.periodNs), std::memory_order_relaxed);
+        {
+            // One line that says what the switch will do this run, so a
+            // single device test settles it: the mechanism or why there is
+            // none, the refresh it locks to, the spacing the limit makes,
+            // how frame generation rides it, and whether the timing
+            // extensions a later step could use are even offered.
+            const bool pacing = DisplayPacingOn();
+            const uint32_t limit = frame_rate::Limit();
+            const uint32_t blanks =
+                vk::displaypacing::BlanksPerFrame(limit, int64_t(g.periodNs));
+            char spacing[64] = "";
+            if (blanks)
+                std::snprintf(spacing, sizeof spacing, ", a present every %u blank%s",
+                              blanks, blanks == 1 ? "" : "s");
+            LOGI("display pacing: switch %s (PES17_TESTING_DISPLAY_PACING=%d), %s, "
+                 "display %.3f Hz (%.3f ms), fps limit %u%s, frame generation %s, "
+                 "VK_GOOGLE_display_timing %s, VK_EXT_present_timing %s",
+                 pacing ? "on" : "off", pacing ? 1 : 0,
+                 !pacing ? "presents as before"
+                 : !g.presentWait ? "unavailable without VK_KHR_present_wait, presents as before"
+                 : !blanks ? "standing by, the limit does not divide the refresh, presents as before"
+                           : "present-wait phase lock",
+                 hz > 0 ? hz : 60.0, g.periodNs / 1e6, limit, spacing,
+                 vk::framegen::Wanted(limit, g.periodNs)
+                     ? "on, the pair is planned once and the made frame takes the other blank"
+                     : "off",
+                 g.googleDisplayTiming ? "offered, not enabled" : "absent",
+                 g.extPresentTiming ? "offered, not enabled" : "absent");
+            // The lite rule, stated either way like the pacing switch: it only
+            // acts while frame generation runs, and the report counts the
+            // pairs it stood down.
+            LOGI("frame generation lite (Testing) %s (PES17_TESTING_FRAMEGEN_LITE=%d)%s",
+                 vk::framegen::Lite() ? "on" : "off", vk::framegen::Lite() ? 1 : 0,
+                 vk::framegen::Lite() && !vk::framegen::Wanted(limit, g.periodNs)
+                     ? " (frame generation itself is off this run, so it does nothing)" : "");
+        }
         if (!g.presentWait) return;
         if (hz >= 59.0 && hz <= 61.0)
         {
@@ -659,6 +849,8 @@ namespace
         }
         g.lastShownNs = at;
         g.lastShownId = id;
+        g.shownAnchorNs.store(at, std::memory_order_relaxed);
+        g.shownPeriodNs.store(int64_t(g.periodNs), std::memory_order_relaxed);
         g.buffered += (behind - g.buffered) / 16.0;
         g.behindCount[std::min<uint64_t>(uint64_t(behind), 3)]++;
         if (!g.nominalNs) return;
@@ -697,7 +889,11 @@ namespace
             if (g.waiting.empty() || g.waiting.front() != id) continue;
             g.waiting.pop_front();
             if (r == VK_SUCCESS) SawDisplayed(id, at);
-            else g.lastShownNs = -1;
+            else
+            {
+                g.lastShownNs = -1;
+                g.shownAnchorNs.store(0, std::memory_order_relaxed);
+            }
         }
     }
 
@@ -786,8 +982,9 @@ namespace
         {
             // The other frames' commands may still be reading the image and
             // the buffer; this happens at a press of a button, not per frame.
-            for (const Frame& other : g.frames)
-                if (&other != &frame) vkWaitForFences(g.device, 1, &other.inFlight, VK_TRUE, UINT64_MAX);
+            for (uint32_t i = 0; i < g.framesInFlight; i++)
+                if (&g.frames[i] != &frame)
+                    vkWaitForFences(g.device, 1, &g.frames[i].inFlight, VK_TRUE, UINT64_MAX);
             if (resized)
             {
                 DestroyOverlay();
@@ -832,15 +1029,24 @@ namespace
     bool Acquire(Frame*& slot, uint32_t& imageIndex)
     {
         Frame& frame = g.frames[g.frameIndex];
-        if (vk::pipeline::Failed(vkWaitForFences(g.device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX),
-                                 "the presenter's fence"))
-            return false;
+        // Split, always counted: the slot's fence is the GPU behind, the
+        // acquire below is the display behind, and a deeper queue moves
+        // the wait from one to the other.
+        const auto fenceFrom = std::chrono::steady_clock::now();
+        const bool fenceFailed = vk::pipeline::Failed(
+            vkWaitForFences(g.device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX),
+            "the presenter's fence");
+        g.acquireFenceNs.fetch_add(NsSince(fenceFrom), std::memory_order_relaxed);
+        if (fenceFailed) return false;
 
         // FIFO: this is where the window waits for the display, with the
         // frame it will show still in the queue, so the queue's length is
         // how far the renderer is ahead of the screen.
+        const auto acquireFrom = std::chrono::steady_clock::now();
         VkResult acquired = vkAcquireNextImageKHR(g.device, g.swapchain, UINT64_MAX,
                                                   frame.acquired, VK_NULL_HANDLE, &imageIndex);
+        g.acquireBlockNs.fetch_add(NsSince(acquireFrom), std::memory_order_relaxed);
+        g.acquires.fetch_add(1, std::memory_order_relaxed);
         // Out of date: nothing was acquired, and the semaphore is untouched;
         // remade next frame. Suboptimal: an image was acquired and is shown,
         // since the semaphore it signals has to be waited on, and then remade.
@@ -867,6 +1073,138 @@ namespace
                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                           0, VK_ACCESS_TRANSFER_WRITE_BIT,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    }
+
+    void DestroyBlack()
+    {
+        auto& b = g.black;
+        if (b.image) vkDestroyImage(g.device, b.image, nullptr);
+        if (b.memory) vkFreeMemory(g.device, b.memory, nullptr);
+        b = Presenter::Black{};
+    }
+
+    // The black texel, made and cleared on first use. The clear is recorded
+    // into `frame`'s commands ahead of the bar blits that read it, but the
+    // texel counts as ready only once that submission succeeds
+    // (SubmitAndPresent): a recorded clear whose submit failed never ran,
+    // and the next frame must record it again rather than blit from an
+    // image still in UNDEFINED layout holding whatever it was made with.
+    bool EnsureBlack(Frame& frame)
+    {
+        auto& b = g.black;
+        if (b.image && b.format != g.swapchainFormat)
+        {
+            // The swapchain changed format under it; the other frame may
+            // still be reading the old texel, and this is a resize, not a
+            // per-frame path.
+            vkDeviceWaitIdle(g.device);
+            DestroyBlack();
+        }
+        if (!b.image)
+        {
+            VkImageCreateInfo image{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+            image.imageType = VK_IMAGE_TYPE_2D;
+            image.format = g.swapchainFormat;
+            image.extent = { 1, 1, 1 };
+            image.mipLevels = 1;
+            image.arrayLayers = 1;
+            image.samples = VK_SAMPLE_COUNT_1_BIT;
+            image.tiling = VK_IMAGE_TILING_OPTIMAL;
+            image.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            if (!Check(vkCreateImage(g.device, &image, nullptr, &b.image), "the black texel"))
+                return false;
+            VkMemoryRequirements needs{};
+            vkGetImageMemoryRequirements(g.device, b.image, &needs);
+            VkPhysicalDeviceMemoryProperties memory{};
+            vkGetPhysicalDeviceMemoryProperties(g.physical, &memory);
+            VkMemoryAllocateInfo allocate{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+            allocate.allocationSize = needs.size;
+            allocate.memoryTypeIndex = vk::util::FindMemory(memory, needs.memoryTypeBits,
+                                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            if (allocate.memoryTypeIndex == UINT32_MAX ||
+                !Check(vkAllocateMemory(g.device, &allocate, nullptr, &b.memory), "the black texel's memory") ||
+                !Check(vkBindImageMemory(g.device, b.image, b.memory, 0), "the black texel's memory"))
+            {
+                DestroyBlack();
+                return false;
+            }
+            b.format = g.swapchainFormat;
+            b.ready = false;
+            b.clearPending = false;
+        }
+        if (!b.ready && !b.clearPending)
+        {
+            vk::util::Barrier(frame.commands, b.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkClearColorValue black{};
+            black.float32[3] = 1.0f;
+            VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(frame.commands, b.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 &black, 1, &range);
+            vk::util::Barrier(frame.commands, b.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            b.clearPending = true;
+        }
+        return true;
+    }
+
+    // The bars right of and below the picture, painted black over the
+    // blit that landed it. The clear before the blit should already
+    // have done it, but on the Mali system driver the blit's tile
+    // writeback spills stale contents into the first tile column past
+    // the picture's right edge -- a 16-pixel strip of garbled blocks
+    // in the black bar, seen with widescreen off on a 2400x1080 phone
+    // (picture ending at x=2160, garbage at 2160..2175). The left and
+    // top bars stay clean, and a picture that fills the window has no
+    // bars to repaint, so widescreen-on and fill-screen presents are
+    // untouched. The repaint blits end at the window's edge, where
+    // any tile rounding of their own is clipped away.
+    void PaintBars(Frame& frame, VkImage image, VkOffset3D from, VkOffset3D to)
+    {
+        (void)from;
+        const int32_t right = to.x, bottom = to.y;
+        const bool repaint = right < int32_t(g.extent.width) ||
+                             bottom < int32_t(g.extent.height);
+        if (repaint && !EnsureBlack(frame))
+        {
+            static bool told = false;
+            if (!told)
+            {
+                told = true;
+                LOGW("presenter: no black texel; the bars past the picture's right and "
+                     "bottom edges are not repainted");
+            }
+        }
+        else if (repaint)
+        {
+            vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkImageBlit bar{};
+            bar.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            bar.srcOffsets[1] = { 1, 1, 1 };
+            bar.dstSubresource = bar.srcSubresource;
+            if (right < int32_t(g.extent.width))
+            {
+                bar.dstOffsets[0] = { right, 0, 0 };
+                bar.dstOffsets[1] = { int32_t(g.extent.width), int32_t(g.extent.height), 1 };
+                vkCmdBlitImage(frame.commands, g.black.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bar, VK_FILTER_NEAREST);
+            }
+            if (bottom < int32_t(g.extent.height))
+            {
+                bar.dstOffsets[0] = { 0, bottom, 0 };
+                bar.dstOffsets[1] = { int32_t(g.extent.width), int32_t(g.extent.height), 1 };
+                vkCmdBlitImage(frame.commands, g.black.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bar, VK_FILTER_NEAREST);
+            }
+        }
     }
 
     // A picture of `width` x `height` in TRANSFER_SRC layout, scaled to the window at its own
@@ -902,7 +1240,32 @@ namespace
                                   width, height, pictureWidth, pictureHeight)
             : VK_NULL_HANDLE;
         (upscaled ? g.upscaledPresents : g.blitPresents).fetch_add(1, std::memory_order_relaxed);
-        if (upscaled)
+
+        // The colour grade (color_grade.h), when the panel has moved
+        // it off neutral: one fullscreen pass sampling the picture --
+        // the upscaler's output when FSR ran, the renderer's frame
+        // otherwise, scaled by the sampler either way -- at the
+        // picture's window size, then a 1:1 copy into place. Neutral
+        // never runs it, so the default picture is the plain blit's,
+        // byte for byte. The sampled image is retained either way, so
+        // a slider moved while the match is paused repaints this
+        // picture with the new grade (DrawGradeRepaint).
+        const VkImage source = upscaled ? upscaled : picture;
+        const uint32_t sourceWidth = upscaled ? pictureWidth : width;
+        const uint32_t sourceHeight = upscaled ? pictureHeight : height;
+        g.retained = { source, sourceWidth, sourceHeight, blit.dstOffsets[0], blit.dstOffsets[1] };
+        const VkImage graded = vk::grade::Active()
+            ? vk::grade::Record(g.device, g.physical, frame.commands, g.frameIndex, source,
+                                pictureWidth, pictureHeight)
+            : VK_NULL_HANDLE;
+        if (graded)
+        {
+            g.gradedPresents.fetch_add(1, std::memory_order_relaxed);
+            blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
+            vkCmdBlitImage(frame.commands, graded, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        }
+        else if (upscaled)
         {
             blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
             vkCmdBlitImage(frame.commands, upscaled, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -911,6 +1274,8 @@ namespace
         else
             vkCmdBlitImage(frame.commands, picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                            image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+        PaintBars(frame, image, blit.dstOffsets[0], blit.dstOffsets[1]);
     }
 
     // Ends `frame`'s commands, submits them, lets the renderer have frame `taken` back (0 for none)
@@ -942,17 +1307,36 @@ namespace
         // between them.
         VkResult submitRes = VK_SUCCESS;
         {
-            std::lock_guard queueLock(vk::pipeline::QueueMutex());
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
+            g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
+            const auto submitFrom = std::chrono::steady_clock::now();
             submitRes = vkQueueSubmit(g.queue, 1, &submit, frame.inFlight);
+            g.queueSubmitNs.fetch_add(NsSince(submitFrom), std::memory_order_relaxed);
+            g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
         }
         if (submitRes != VK_SUCCESS)
         {
+            // The recorded black-texel clear went out with this submission
+            // or not at all: it did not, so the next frame records it
+            // again instead of trusting a texel never cleared.
+            g.black.clearPending = false;
             vk::pipeline::Failed(submitRes, "the presenter's submission");
             VkSubmitInfo emptySubmit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-            std::lock_guard queueLock(vk::pipeline::QueueMutex());
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
+            g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
+            const auto submitFrom = std::chrono::steady_clock::now();
             vkQueueSubmit(g.queue, 1, &emptySubmit, frame.inFlight);
+            g.queueSubmitNs.fetch_add(NsSince(submitFrom), std::memory_order_relaxed);
+            g.queueSubmitCalls.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
+        // The black texel's clear is in the queue now, ahead of every later
+        // bar blit on this queue: it is ready from here on.
+        if (g.black.clearPending) { g.black.clearPending = false; g.black.ready = true; }
         // The copy is in the queue ahead of anything the renderer submits from
         // now on, so the renderer may draw over the image.
         if (taken)
@@ -978,7 +1362,10 @@ namespace
         // present: the swapchain is remade before the next frame. Only a lost
         // device is a failure.
         const VkResult presented = [&] {
-            std::lock_guard queueLock(vk::pipeline::QueueMutex());
+            const auto lockFrom = std::chrono::steady_clock::now();
+            std::unique_lock queueLock(vk::pipeline::QueueMutex());
+            g.queueMutexWaitNs.fetch_add(NsSince(lockFrom), std::memory_order_relaxed);
+            g.queueMutexWaits.fetch_add(1, std::memory_order_relaxed);
             return vkQueuePresentKHR(g.queue, &present);
         }();
         if (presented == VK_ERROR_OUT_OF_DATE_KHR ||
@@ -994,9 +1381,45 @@ namespace
             g.waitWake.notify_one();
         }
 
-        g.frameIndex = (g.frameIndex + 1) % kFramesInFlight;
+        g.frameIndex = (g.frameIndex + 1) % g.framesInFlight;
         g.presented.fetch_add(1, std::memory_order_relaxed);
         return true;
+    }
+
+    // Display pacing (display_pacing.h): hold this present until its
+    // release a lead before the blank it is planned for, when the switch
+    // is on and the grid is known. Called once per real frame, before the
+    // first of the pair under frame generation -- the made frame takes the
+    // planned blank and the real one follows through FIFO, so the second
+    // present is never planned and the two cannot double-schedule. Every
+    // way this can stand down -- switch off, no present wait, no fresh
+    // anchor, a limit that does not divide the refresh -- is the present
+    // going out exactly as it did before.
+    void PacePresent()
+    {
+        if (!DisplayPacingOn() || !g.presentWait) return;
+        const int64_t period = g.shownPeriodNs.load(std::memory_order_relaxed);
+        const uint32_t blanks =
+            vk::displaypacing::BlanksPerFrame(frame_rate::Limit(), period);
+        const int64_t now = Nanoseconds();
+        const vk::displaypacing::Decision decision = vk::displaypacing::Plan(
+            g.pacing, now, g.shownAnchorNs.load(std::memory_order_relaxed), period, blanks);
+        if (!decision.engage) return;
+        g.pacingPlanned.fetch_add(1, std::memory_order_relaxed);
+        if (!decision.waitUntilNs || decision.waitUntilNs <= now) return;
+        // In slices, so stopping the presenter is never held up by a wait.
+        const auto until = std::chrono::steady_clock::time_point(
+            std::chrono::nanoseconds(decision.waitUntilNs));
+        while (g.running.load(std::memory_order_relaxed) &&
+               std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_until(
+                std::min(until, std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(8)));
+        const uint64_t waited = uint64_t(std::max<int64_t>(Nanoseconds() - now, 0));
+        g.pacingWaits.fetch_add(1, std::memory_order_relaxed);
+        g.pacingWaitedNs.fetch_add(waited, std::memory_order_relaxed);
+        if (waited > g.pacingMaxWaitNs.load(std::memory_order_relaxed))
+            g.pacingMaxWaitNs.store(waited, std::memory_order_relaxed);
     }
 
     // Shows the oldest queued frame, or with `idle` the window's own colour
@@ -1019,12 +1442,20 @@ namespace
             std::lock_guard lock(g.lock);
             // Off the blank (PES17_FPS_LIMIT) the title finishes frames whenever
             // it likes, and the display still takes one a blank: the newest is
-            // shown and the ones before it are let go.
-            while (!frame_rate::Console() && g.frameQueue.size() > 1)
+            // shown and the ones before it are let go. On the blank every frame
+            // is shown in turn -- except deep, where more than two waiting is
+            // latency a stall built up and the oldest are let go rather than
+            // shown late: the depth is there to absorb a slow frame, not to
+            // bank finished ones.
+            const size_t keep = !frame_rate::Console() ? 1
+                                : DeepQueueOn()        ? 2
+                                                       : g.frameQueue.size();
+            while (g.frameQueue.size() > keep)
             {
                 g.taken = std::max(g.taken, g.frameQueue.front().serial);
                 g.frameQueue.pop_front();
-                g.droppedFrames.fetch_add(1, std::memory_order_relaxed);
+                (frame_rate::Console() ? g.deepDrops : g.droppedFrames)
+                    .fetch_add(1, std::memory_order_relaxed);
                 g.takenWake.notify_all();
             }
             if (!g.frameQueue.empty())
@@ -1060,6 +1491,9 @@ namespace
             VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range);
         }
+        // Planned once, here: under frame generation this present is the
+        // made frame's and the real one follows a blank later unplanned.
+        if (picture) PacePresent();
         // A made frame carries no present id: the id is the real frame's, on its own present.
         if (!SubmitAndPresent(frame, imageIndex, shown.serial, made ? 0 : shown.serial) || !made) return;
 
@@ -1072,14 +1506,87 @@ namespace
         SubmitAndPresent(*slot, imageIndex, 0, shown.serial);
     }
 
+    // A colour-grade slider moved while the match is paused: nothing
+    // presents then, so the retained picture is shown again through
+    // the new grade and the change is visible behind the panel at
+    // once. Stands down unless paused with no frame queued -- a
+    // queued frame carries the new grade itself, and the retained
+    // picture's owner may be drawing into it again once play resumes.
+    void DrawGradeRepaint()
+    {
+        if (!g.paused.load(std::memory_order_relaxed) || !g.retained.image) return;
+        {
+            std::lock_guard lock(g.lock);
+            if (!g.frameQueue.empty()) return;
+        }
+        if (g.remakeSwapchain) RemakeSwapchain();
+        if (g.remakeSwapchain || !g.swapchain) return;
+        // The window may have changed shape since the picture landed.
+        if (g.retained.to.x > int32_t(g.extent.width) ||
+            g.retained.to.y > int32_t(g.extent.height))
+            return;
+
+        Frame* slot = nullptr;
+        uint32_t imageIndex = 0;
+        if (!Acquire(slot, imageIndex)) return;
+        Frame& frame = *slot;
+        VkImage image = g.images[imageIndex];
+        Begin(frame, image);
+
+        const auto& kept = g.retained;
+        if (kept.from.x || kept.from.y)
+        {
+            VkClearColorValue black{};
+            VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(frame.commands, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 &black, 1, &range);
+            vk::util::Barrier(frame.commands, image, VK_IMAGE_ASPECT_COLOR_BIT,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        }
+        const uint32_t pictureWidth = uint32_t(kept.to.x - kept.from.x);
+        const uint32_t pictureHeight = uint32_t(kept.to.y - kept.from.y);
+        const VkImage graded = vk::grade::Active()
+            ? vk::grade::Record(g.device, g.physical, frame.commands, g.frameIndex, kept.image,
+                                pictureWidth, pictureHeight)
+            : VK_NULL_HANDLE;
+        VkImageBlit blit{};
+        blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        blit.dstSubresource = blit.srcSubresource;
+        blit.dstOffsets[0] = kept.from;
+        blit.dstOffsets[1] = kept.to;
+        if (graded)
+        {
+            g.gradedPresents.fetch_add(1, std::memory_order_relaxed);
+            blit.srcOffsets[1] = { int32_t(pictureWidth), int32_t(pictureHeight), 1 };
+            vkCmdBlitImage(frame.commands, graded, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        }
+        else
+        {
+            blit.srcOffsets[1] = { int32_t(kept.width), int32_t(kept.height), 1 };
+            vkCmdBlitImage(frame.commands, kept.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+        }
+        PaintBars(frame, image, kept.from, kept.to);
+        SubmitAndPresent(frame, imageIndex, 0, 0);
+    }
+
     void Teardown()
     {
         if (g.device)
         {
             vkDeviceWaitIdle(g.device);
             DestroyOverlay();
+            DestroyBlack();
             vk::upscale::Destroy(g.device);
             vk::framegen::Destroy(g.device);
+            vk::grade::Destroy(g.device);
+            g.retained = Presenter::Retained{};
+            // The whole array: only framesInFlight of them were made, and
+            // the rest are null handles the checks below pass over.
             for (auto& frame : g.frames)
             {
                 if (frame.acquired) vkDestroySemaphore(g.device, frame.acquired, nullptr);
@@ -1166,6 +1673,7 @@ namespace
             std::lock_guard waiting(g.waitLock);
             g.waiting.clear();
             g.lastShownNs = -1;
+            g.shownAnchorNs.store(0, std::memory_order_relaxed);
         }
         if (g.surface)
         {
@@ -1385,11 +1893,14 @@ namespace
             {
                 std::unique_lock lock(g.lock);
                 g.wake.wait_for(lock, std::chrono::milliseconds(16),
-                                [] { return !g.frameQueue.empty() || !g.running; });
+                                [] { return !g.frameQueue.empty() || !g.running ||
+                                            g.gradeRepaint.load(std::memory_order_relaxed); });
                 queued = !g.frameQueue.empty();
             }
             if (!g.running) break;
             if (queued) DrawOneFrame(false);
+            else if (g.gradeRepaint.exchange(false, std::memory_order_relaxed))
+                DrawGradeRepaint();
             else if (!g.presented.load(std::memory_order_relaxed)) DrawOneFrame(true);
         }
         LOGI("vulkan: presenter stopped after %llu frames, %llu swapchains",
@@ -1416,6 +1927,12 @@ void vk::ShowImage(void* image, uint32_t width, uint32_t height, uint64_t serial
     if (!g.running.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g.lock);
     g.frameQueue.push_back({ static_cast<VkImage>(image), width, height, serial });
+    // How far ahead of the screen the renderer stands, as each frame joins.
+    const uint32_t depth = uint32_t(g.frameQueue.size());
+    g.frameQueueSum.fetch_add(depth, std::memory_order_relaxed);
+    g.frameQueueSamples.fetch_add(1, std::memory_order_relaxed);
+    if (depth > g.frameQueueMax.load(std::memory_order_relaxed))
+        g.frameQueueMax.store(depth, std::memory_order_relaxed);
     g.lastQueued.store(serial, std::memory_order_relaxed);
     g.wake.notify_one();
 }
@@ -1437,9 +1954,16 @@ void vk::WaitUntilTaken(uint64_t serial)
     }
 #endif
     std::unique_lock lock(g.lock);
-    if (g.takenWake.wait_for(lock, std::chrono::milliseconds(250),
-                             [&] { return g.taken >= serial || !g.running; }))
-        return;
+    if (g.taken >= serial || !g.running.load(std::memory_order_relaxed)) return;
+    // Counted only when it actually blocks: a frame already taken is the
+    // queue working, not a wait.
+    const auto waitFrom = std::chrono::steady_clock::now();
+    const bool taken = g.takenWake.wait_for(
+        lock, std::chrono::milliseconds(250),
+        [&] { return g.taken >= serial || !g.running; });
+    g.takenWaitNs.fetch_add(NsSince(waitFrom), std::memory_order_relaxed);
+    g.takenWaits.fetch_add(1, std::memory_order_relaxed);
+    if (taken) return;
     // A quarter of a second without the window taking a frame: it is hidden
     // or its display has stopped. The game does not wait on a window.
     while (!g.frameQueue.empty() && g.frameQueue.front().serial <= serial) g.frameQueue.pop_front();
@@ -1492,6 +2016,18 @@ void vk::Stop()
 bool vk::Running() { return g.running.load(); }
 uint64_t vk::PresentedFrames() { return g.presented.load(); }
 
+void vk::RequestGradeRepaint()
+{
+    g.gradeRepaint.store(true, std::memory_order_relaxed);
+    std::lock_guard lock(g.lock);
+    g.wake.notify_all();
+}
+
+void vk::SetPaused(bool paused)
+{
+    g.paused.store(paused, std::memory_order_relaxed);
+}
+
 std::string vk::PresenterReport()
 {
     std::string out;
@@ -1502,8 +2038,37 @@ std::string vk::PresenterReport()
     };
     add("presenter: running %d, swapchains made %llu, %zu swapchain images, %ux%u, present mode FIFO\n",
         int(g.running.load()), (unsigned long long)g.swapchainsMade, g.images.size(), g.extent.width, g.extent.height);
-    add("presenter: %u frames in flight, present_wait %d, suboptimal expected %d, fullscreen %d\n",
-        kFramesInFlight, int(g.presentWait), int(g.suboptimalIsExpected), int(g.fullscreen));
+    add("presenter: %u frames in flight (deep queue %s, PES17_TESTING_DEEP_QUEUE=%d%s), "
+        "swapchain min images %u, present_wait %d, suboptimal expected %d, fullscreen %d\n",
+        g.framesInFlight, DeepQueueOn() ? "on" : "off", DeepQueueOn() ? 1 : 0,
+        DeepQueueOn() && g.framesInFlight == kFramesInFlight
+            ? ", held at two by frame generation" : "",
+        g.swapchainMinImages, int(g.presentWait), int(g.suboptimalIsExpected),
+        int(g.fullscreen));
+    {
+        const auto meanMs = [](const std::atomic<uint64_t>& ns,
+                               const std::atomic<uint64_t>& calls) {
+            const uint64_t n = calls.load(std::memory_order_relaxed);
+            return n ? double(ns.load(std::memory_order_relaxed)) / double(n) / 1e6 : 0.0;
+        };
+        const uint64_t queueSamples = g.frameQueueSamples.load(std::memory_order_relaxed);
+        add("presenter queue: vkQueueSubmit %.3f ms a call (%llu), queue mutex wait "
+            "%.3f ms; acquire fence %.2f ms + acquire block %.2f ms (%llu acquires); "
+            "frame queue mean %.2f, most %u, deep latency drops %llu; WaitUntilTaken "
+            "blocked %.2f ms a wait (%llu waits)\n",
+            meanMs(g.queueSubmitNs, g.queueSubmitCalls),
+            (unsigned long long)g.queueSubmitCalls.load(std::memory_order_relaxed),
+            meanMs(g.queueMutexWaitNs, g.queueMutexWaits),
+            meanMs(g.acquireFenceNs, g.acquires), meanMs(g.acquireBlockNs, g.acquires),
+            (unsigned long long)g.acquires.load(std::memory_order_relaxed),
+            queueSamples ? double(g.frameQueueSum.load(std::memory_order_relaxed)) /
+                               double(queueSamples)
+                         : 0.0,
+            g.frameQueueMax.load(std::memory_order_relaxed),
+            (unsigned long long)g.deepDrops.load(std::memory_order_relaxed),
+            meanMs(g.takenWaitNs, g.takenWaits),
+            (unsigned long long)g.takenWaits.load(std::memory_order_relaxed));
+    }
     add("presents: %llu total, %llu through the upscaler, %llu through the plain blit, %llu with nothing to show, "
         "%llu frames let go unshown (newest-wins when the title is off the blank)\n",
         (unsigned long long)g.presented.load(), (unsigned long long)g.upscaledPresents.load(),
@@ -1515,8 +2080,29 @@ std::string vk::PresenterReport()
         (unsigned long long)g.stretched, (unsigned long long)g.behindCount[0], (unsigned long long)g.behindCount[1],
         (unsigned long long)g.behindCount[2], (unsigned long long)g.behindCount[3]);
     add("upscaler: %s now\n", vk::upscale::Enabled() ? "on" : "off");
-    add("framegen: %s now, %llu frames made\n", vk::framegen::Wanted(frame_rate::Limit(), g.periodNs) ? "on" : "off",
-        (unsigned long long)vk::framegen::MadeFrames());
+    {
+        const vk::grade::Params p = vk::grade::Current();
+        add("colour grade: %s, %llu presents graded (brightness %.2f, contrast %.2f, "
+            "saturation %.2f, temperature %.2f, tint %.2f, gamma %.2f, sharpness %.2f)\n",
+            vk::grade::Active() ? "on" : "neutral",
+            (unsigned long long)g.gradedPresents.load(std::memory_order_relaxed),
+            p.brightness, p.contrast, p.saturation, p.temperature, p.tint, p.gamma, p.sharpness);
+    }
+    {
+        const vk::framegen::Stats stats = vk::framegen::GetStats();
+        add("framegen: %s now, lite %s, %llu frames made, pairs stood down: menu %llu, late %llu, gap %llu\n",
+            vk::framegen::Wanted(frame_rate::Limit(), g.periodNs) ? "on" : "off",
+            vk::framegen::Lite() ? "on" : "off", (unsigned long long)stats.made,
+            (unsigned long long)stats.menuSkipped, (unsigned long long)stats.lateSkipped,
+            (unsigned long long)stats.gapSkipped);
+    }
+    add("display pacing: switch %s, %llu presents planned, %llu held (mean %.2f ms, longest %.2f ms), "
+        "%llu resyncs, VK_GOOGLE_display_timing %s, VK_EXT_present_timing %s\n",
+        DisplayPacingOn() ? "on" : "off",
+        (unsigned long long)g.pacingPlanned.load(), (unsigned long long)g.pacingWaits.load(),
+        g.pacingWaits.load() ? double(g.pacingWaitedNs.load()) / double(g.pacingWaits.load()) / 1e6 : 0.0,
+        double(g.pacingMaxWaitNs.load()) / 1e6, (unsigned long long)g.pacing.resyncs,
+        g.googleDisplayTiming ? "offered" : "absent", g.extPresentTiming ? "offered" : "absent");
 
     if (g.physical)
     {

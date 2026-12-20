@@ -78,6 +78,10 @@ android {
         buildConfigField("String", "PES_XEX_SHA256", "\"$pesXexSha256\"")
         buildConfigField("String", "BUILD_SHA", "\"${setting("PES17_BUILD_SHA") ?: "local"}\"")
         buildConfigField("String", "BUILD_STAMP", "\"${setting("PES17_BUILD_STAMP") ?: "unstamped"}\"")
+        // The compat build (PES_ARMV82=OFF) runs on ARMv8.0 cores like the
+        // Snapdragon 845; the CPU gate and the update checker both need to
+        // know which build they are in.
+        buildConfigField("boolean", "COMPAT_BUILD", (setting("PES17_COMPAT") == "1").toString())
 
         ndk {
             // The guest's address space is 4 GiB reserved in one mapping, so
@@ -112,7 +116,10 @@ android {
 
     // One executable, one app: PES 2017 is installed from the disc as it is.
     defaultConfig {
-        resValue("string", "app_name", "PES 2018")
+        // Beta builds carry their version in the launcher label
+        // (PES17_APP_LABEL, set by beta.yml) so a test build is never
+        // mistaken for the release beside it.
+        resValue("string", "app_name", setting("PES17_APP_LABEL") ?: "PES 2018")
     }
 
     // -PprebuiltNative=<dir with arm64-v8a/*.so> packages libraries built by

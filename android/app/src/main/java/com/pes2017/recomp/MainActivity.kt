@@ -404,7 +404,7 @@ class MainActivity : LocalizedActivity() {
             } else {
                 getString(if (autoFound) R.string.status_ready_auto else R.string.status_ready, gameDirectory)
             }
-            directLaunchSwitch.visibility = android.view.View.VISIBLE
+            directLaunchSwitch.visibility = android.view.View.GONE
 
             if (relaunchRequested) {
                 relaunchRequested = false

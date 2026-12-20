@@ -29,6 +29,19 @@ namespace vk::bindings
     constexpr uint32_t kTextureSet = 1;
     constexpr uint32_t kTextureSlots = 32;
 
+    // The bindless form of set 1 (the Testing switch, where the device offers
+    // descriptor indexing whole): one runtime-sized array of combined image
+    // samplers per kind a slot can be declared as -- 2D, cube, volume, the
+    // textureKinds numbering -- at the binding of its kind. A draw names the
+    // table entry for each of its 32 slots in push constants (below); entry
+    // zero of each array is that kind's fallback. The capacities are what is
+    // asked for; the device's update-after-bind limits may shrink them.
+    constexpr uint32_t kBindlessKinds = 3;
+    constexpr uint32_t kBindlessWanted[kBindlessKinds] = { 8192, 256, 256 };
+    // Below this many 2D entries the table would churn through its grace
+    // period faster than entries could be reused, so the pooled sets stay.
+    constexpr uint32_t kBindlessLeast = 512;
+
     // Set 2: the frame arena as an array of dwords. A vertex fetch constant
     // holds a guest physical address; the renderer copies what the draw reads
     // into the arena and rewrites the constant to point at the copy.
@@ -48,4 +61,9 @@ namespace vk::bindings
     // Then two floats: 1/(the copies' scale) and 1/(the target's scale), for
     // texture sizes and the pixel position (PES17_SCENE_SCALE below 1).
     constexpr uint32_t kScaledPushOffset = 32, kScaledPushBytes = 12;
+    // Bindless only, both stages: one table index per texture slot, in slot
+    // order. Undeclared slots carry zero, the fallback's entry.
+    constexpr uint32_t kTextureIndexPushOffset = 44;
+    constexpr uint32_t kTextureIndexPushBytes = kTextureSlots * 4;
+    constexpr uint32_t kPushBytes = kTextureIndexPushOffset + kTextureIndexPushBytes;
 }

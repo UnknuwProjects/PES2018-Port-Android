@@ -587,7 +587,7 @@ namespace
                     if (block)
                     {
                         const uint32_t posTag = (neededPos & ~3u) | (neededSeq & 3u);
-                        std::fprintf(stderr, "[W] hang_monitor: T_D3D_ArenaWait spinning for >2s while GPU ring is idle (readIndex=%u, wptr=%u)! Auto-resolving arena deadlock to seq=%u, pos=%08X\n",
+                        std::fprintf(stderr, "[W] hang_monitor: arena progress stale for >2s while GPU ring is idle (readIndex=%u, wptr=%u; no T_D3D_ArenaWait hook is compiled for this title, so no guest wait was observed)! Auto-resolving arena deadlock to seq=%u, pos=%08X\n",
                                      batch.readIndex, batch.wptr, neededSeq, posTag);
                         std::fflush(stderr);
                         gpu::ForceArenaProgress(neededSeq, posTag);
@@ -677,6 +677,7 @@ const char* crash::CurrentThreadName() { return t_name; }
 
 void crash::UnregisterThread()
 {
+    profiler::Forget();
     std::lock_guard g(g_threadsLock);
     pthread_t self = pthread_self();
     for (auto it = g_threads.begin(); it != g_threads.end(); ++it)
@@ -860,7 +861,7 @@ void crash::RegisterThread(const char* name)
 }
 
 const char* crash::CurrentThreadName() { return t_name; }
-void crash::UnregisterThread() {}
+void crash::UnregisterThread() { profiler::Forget(); }
 
 void crash::DumpAllThreads(const char* reason)
 {

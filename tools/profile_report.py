@@ -38,13 +38,28 @@ def locate(addr):
             return path, addr - bases.get(path, start - off)
     return None, addr
 
+# The guest CPU sampler's ten-second reports (PES17_TESTING_GUEST_CPU) are
+# already module+offset; every report in the log is summed, so a whole match
+# reads as one profile. Only the top rows of each report were logged, so a
+# function under every report's cut is missing here, not zero.
+guest_totals, guest_rows = collections.Counter(), []
+for l in text:
+    m = re.search(r'guest-cpu: (\S+): (\d+) samples', l)
+    if m: guest_totals[m.group(1)] += int(m.group(2))
+    m = re.search(r'guest-cpu (leaf|incl) (\S+) [0-9.]+% (\S+)\+0x([0-9a-f]+) \((\d+)\)', l)
+    if m: guest_rows.append((m.group(1), m.group(2), m.group(3), int(m.group(4), 16), int(m.group(5))))
+
 located = {a: locate(a) for a in {r[3] for r in rows}}
-mine = sorted({o for p, o in located.values() if p and os.path.basename(p) == 'libpes17.so'})
+mine = sorted({o for p, o in located.values() if p and os.path.basename(p) == 'libpes17.so'} |
+              {r[3] for r in guest_rows if r[2] == 'libpes17.so'})
 names = {}
 if mine:
-    out = subprocess.run([symbolizer, '--obj=' + lib, '-f', '-C', '--no-inlines'] + [hex(o) for o in mine],
-                         capture_output=True, text=True).stdout.split('\n\n')
-    for o, block in zip(mine, out): names[o] = block.split('\n')[0].strip() or '?'
+    try:
+        out = subprocess.run([symbolizer, '--obj=' + lib, '-f', '-C', '--no-inlines'] + [hex(o) for o in mine],
+                             capture_output=True, text=True).stdout.split('\n\n')
+        for o, block in zip(mine, out): names[o] = block.split('\n')[0].strip() or '?'
+    except FileNotFoundError:
+        pass   # no symbolizer on this host: the offsets still read
 
 def label(addr):
     path, off = located[addr]
@@ -59,5 +74,17 @@ for thread in sorted({r[1] for r in rows}):
         agg = collections.Counter()
         for k, t, c, a in rows:
             if k == kind and t == thread: agg[label(a)] += c
+        print(f'  -- {title}')
+        for name, c in agg.most_common(top): print(f'     {c / n * 100:5.1f}%  {name[:100]}')
+
+for thread in sorted(guest_totals):
+    n = guest_totals[thread] or 1
+    print(f'== guest-cpu {thread}: {n} samples')
+    for kind, title in (('leaf', 'where it is'), ('incl', 'on the stack')):
+        agg = collections.Counter()
+        for k, th, mod, off, c in guest_rows:
+            if k == kind and th == thread:
+                agg[names.get(off, f'{mod}+{off:x}') if mod == 'libpes17.so'
+                    else f'{mod}+{off:x}'] += c
         print(f'  -- {title}')
         for name, c in agg.most_common(top): print(f'     {c / n * 100:5.1f}%  {name[:100]}')

@@ -143,6 +143,29 @@
 
                     </LinearLayout>
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/preset_potato"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/preset_potato" />
+
+                        <Button
+                            android:id="@+id/preset_maxed"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/preset_maxed" />
+
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/preset_detected"
                         style="@style/SettingHint"
@@ -204,12 +227,14 @@
 
                     <TextView
                         android:id="@+id/ball_scale_label"
+                        android:visibility="gone"
                         style="@style/SettingLabel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
 
                     <SeekBar
                         android:id="@+id/ball_scale"
+                        android:visibility="gone"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
 
@@ -217,6 +242,7 @@
                         style="@style/SettingHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:visibility="gone"
                         android:text="@string/ball_scale_hint" />
 
                 </LinearLayout>
@@ -360,7 +386,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/hud_off"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/hud_minimal"
@@ -368,7 +394,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/hud_minimal"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/hud_normal"
@@ -376,7 +402,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/hud_normal"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/hud_complete"
@@ -384,7 +410,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/hud_complete"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                     </RadioGroup>
 
@@ -420,6 +446,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/fps_limit_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/force60"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/force_60" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/force_60_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/prefer60"
@@ -471,12 +510,43 @@
                         android:layout_height="wrap_content"
                         android:text="@string/perf_hint_hint" />
 
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/crowd"
-                        style="@style/SettingSwitch"
+                    <TextView
+                        style="@style/SettingLabel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/crowd" />
+
+                    <RadioGroup
+                        android:id="@+id/crowd"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingStart="6dp">
+
+                        <RadioButton
+                            android:id="@+id/crowd_full"
+                            style="@style/SettingRadio"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/crowd_full" />
+
+                        <RadioButton
+                            android:id="@+id/crowd_reduced"
+                            style="@style/SettingRadio"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/crowd_reduced" />
+
+                        <RadioButton
+                            android:id="@+id/crowd_off"
+                            style="@style/SettingRadio"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/crowd_off" />
+                    </RadioGroup>
 
                     <TextView
                         style="@style/SettingHint"
@@ -550,7 +620,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/button_style_playstation"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/button_style_xbox"
@@ -558,7 +628,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/button_style_xbox"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                     </RadioGroup>
 
@@ -574,6 +644,34 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/arrange_controls_hint" />
+
+                    <Button
+                        android:id="@+id/gamepad_mapping"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/gamepad_mapping_title" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/gamepad_mapping_settings_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/replay_edge_wide"
+                        android:visibility="gone"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/replay_edge_wide" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:text="@string/replay_edge_wide_hint" />
 
                 </LinearLayout>
 
@@ -722,7 +820,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/arena_auto"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/arena_128"
@@ -730,7 +828,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="128"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/arena_192"
@@ -738,7 +836,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="192"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/arena_256"
@@ -746,7 +844,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="256"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                         <RadioButton
                             android:id="@+id/arena_320"
@@ -754,7 +852,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="320"
-                            android:textColor="@color/pes_text" />
+                            style="@style/SettingRadio" />
 
                     </RadioGroup>
 
@@ -1018,6 +1116,12 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/saves_backup_hint" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/saves_autosave_hint" />
 
                 </LinearLayout>
 

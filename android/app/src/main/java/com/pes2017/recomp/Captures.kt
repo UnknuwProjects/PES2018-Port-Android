@@ -18,8 +18,8 @@ object Captures {
         val name: String get() = folder.name
     }
 
-    fun directory(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "captures")
+    /** Beside the game, in the shared base: a capture is the player's to keep. */
+    fun directory(context: Context): File = SharedStorage.dir(context, "captures")
 
     /** Newest first; the folder a running capture writes into is not one yet. */
     fun list(context: Context): List<Item> =
@@ -48,7 +48,13 @@ object Captures {
     /** The share sheet with the zip attached (a chat, mail or a drive). */
     fun share(context: Context, folder: File): Boolean {
         val zip = try { zip(folder) } catch (_: Throwable) { null } ?: return false
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.captures", zip)
+        // The capture lives beside the game, at a path FileProvider cannot
+        // name ahead of time, so the zip is staged in the cache for sharing.
+        val staged = try {
+            val dir = File(context.cacheDir, "capture-share").apply { mkdirs() }
+            zip.copyTo(File(dir, zip.name), overwrite = true)
+        } catch (_: Throwable) { zip }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.captures", staged)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)

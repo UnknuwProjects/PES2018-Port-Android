@@ -23,6 +23,7 @@
 #include "../install/crypto.h"
 #include "../kernel/disc_table.h"
 #include "../gpu/vulkan/presenter.h"
+#include "../gpu/vulkan/color_grade.h"
 #include "../gpu/vulkan/texture_cache.h"
 #include "../gpu/vulkan/pipeline.h"
 #include "../gpu/vulkan/renderer_state.h"
@@ -368,8 +369,8 @@ PES17_NATIVE(jboolean, nativeInit)(JNIEnv* env, jobject, jstring filesDir, jstri
     return JNI_TRUE;
 }
 
-// A setting from the app, as one of the runtime's PES17_* switches. Set before
-// the run starts; nothing reads them again afterwards.
+// A setting from the app, as one of the runtime's PES17_* switches. Most are
+// set before the run starts; the live ones are sent again from the panel.
 PES17_NATIVE(void, nativeKeyboardResult)(JNIEnv* env, jobject, jboolean ok, jstring text)
 {
     std::function<void(bool, const std::string&)> done;
@@ -388,6 +389,10 @@ PES17_NATIVE(void, nativeSetOption)(JNIEnv* env, jobject, jstring key, jstring v
     if (name.empty()) return;
     if (text.empty()) unsetenv(name.c_str());
     else setenv(name.c_str(), text.c_str(), 1);
+    // The panel sends live settings through here mid-match too: the
+    // registry is what their consumers read per frame (env.h). A switch
+    // with no live consumer only remembers the value.
+    env::SetLive(name.c_str(), text.c_str());
 
     // The app sends its settings one call at a time -- forty of them in a
     // row before the first frame, half of them cache paths -- so each line
@@ -530,9 +535,22 @@ PES17_NATIVE(void, nativeSurfaceDestroyed)(JNIEnv*, jobject)
     android::detail::DestroyWindow();
 }
 
+// The panel's colour grade, live: the next presented frame carries
+// it, and a repaint shows it behind the panel while the match is
+// paused. Values are color_grade.h's normalised units.
+PES17_NATIVE(void, nativeSetColorGrade)(JNIEnv*, jobject, jfloat brightness, jfloat contrast,
+                                        jfloat saturation, jfloat temperature, jfloat tint,
+                                        jfloat gamma, jfloat sharpness)
+{
+    vk::grade::SetParams({ brightness, contrast, saturation, temperature, tint, gamma,
+                           sharpness });
+    vk::RequestGradeRepaint();
+}
+
 PES17_NATIVE(void, nativeSetPaused)(JNIEnv*, jobject, jboolean paused)
 {
     android::detail::SetPaused(paused == JNI_TRUE);
+    vk::SetPaused(paused == JNI_TRUE);
     android::audio::SetMuted(paused == JNI_TRUE);
     // Leaving the game may mean it is killed (it often is): the caches' writes are
     // throttled while it runs, so what is pending is written now.

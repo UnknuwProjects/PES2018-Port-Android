@@ -18,6 +18,7 @@
 #include "bindings.h"
 #include "dynamic_scale.h"
 #include "texture_cache.h"
+#include "pass_trim.h"
 #include "pipeline.h"
 #include "recorder.h"
 #include "shader_translator.h"
@@ -54,13 +55,20 @@ namespace vk::renderer::detail
     constexpr uint32_t kPresentImages = 4;
     // How many submissions the GPU may be holding while the CPU records the
     // next; a frame is about six. Each needs its own share of the arena, and a
-    // heavy MP submission copies 87 MB into it: at six slots the shares
-    // overflowed and draws were dropped, at three they never do.
-    constexpr uint32_t kFrameSlots = 3;
+    // heavy MP submission copies 87 MB into it: at six slots of the old arena
+    // the shares overflowed and draws were dropped, at three they never do.
+    // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
+    // default) asks for six and a 768 MB arena to feed them, and falls back
+    // to three when a share would come out under 96 MB; off, three exactly
+    // as before. The arrays are made for the most either way and
+    // State::frameSlots says how many of them this run uses: every ring,
+    // modulo and loop over slots is bounded by that, never by the array.
+    constexpr uint32_t kFrameSlots = 3;       // the depth with the switch off
+    constexpr uint32_t kMaxFrameSlots = 6;    // and with it on
     // Command buffers made for a slot at the start, and again each time a
     // submission needs more segments than it has: a frame has about twenty.
     constexpr uint32_t kSegmentBuffers = 32;
-    static_assert(kFrameSlots <= vk::textures::kUploadSlots, "a slot's uploads need a slot too");
+    static_assert(kMaxFrameSlots <= vk::textures::kUploadSlots, "a slot's uploads need a slot too");
     // The title's own occlusion queries. One of the title's brackets takes as
     // many of these as it covers render passes, because a Vulkan query has to
     // begin and end inside one of those, and their counts are summed. The pool
@@ -91,6 +99,11 @@ namespace vk::renderer::detail
         uint32_t samples = 1;   // the render pass's, so the rasteriser matches it
         uint32_t depthControl = 0; // for legacy mode where depth/stencil is static
         uint32_t modeCntl = 0;     // for legacy mode where cull/frontface is static
+        // The layout the pipeline is built against: the descriptor table's
+        // or the pooled sets'. Fixed for a run, but in the key so a pipeline
+        // is never handed to a draw of the other form.
+        uint32_t bindless = vk::pipeline::FullBindless() ? 1 : 0;
+        uint32_t reserved = 0;     // the key is hashed by its bytes: no padding
         auto operator<=>(const PipelineKey&) const = default;
     };
 
@@ -239,7 +252,7 @@ namespace vk::renderer::detail
     // must not land in a different image from the first.
     struct ResolveRing
     {
-        Resolved copies[kFrameSlots];
+        Resolved copies[kMaxFrameSlots];
         uint32_t newest = 0;        // the copy the last resolve wrote
         uint64_t frame = UINT64_MAX;  // and the frame it wrote it in
         // A fetch smaller than the surface: PES 2017 resolves its exposure into
@@ -249,7 +262,7 @@ namespace vk::renderer::detail
         // seen, and every resolve after that also copies the top-left corner
         // of that size into an image of its own, which such fetches sample.
         uint32_t fetchWidth = 0, fetchHeight = 0;
-        Resolved exact[kFrameSlots];
+        Resolved exact[kMaxFrameSlots];
     };
 
     // The surface each resolve destination is the start of, as
@@ -257,6 +270,13 @@ namespace vk::renderer::detail
     // one of these is writing part of that surface, not a surface of its own.
     struct ResolveSurface { uint32_t bytes = 0, rowBytes = 0; uint64_t frame = 0; };
 
+    // The depth and stencil tests RB_DEPTHCONTROL asks for, as dynamic state.
+    struct DepthTests
+    {
+        VkBool32 depthTest = VK_FALSE, depthWrite = VK_FALSE, stencilTest = VK_FALSE;
+        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;
+        VkStencilOpState front{}, back{};
+    };
     struct State
     {
         bool ready = false;
@@ -290,6 +310,18 @@ namespace vk::renderer::detail
         // Where this frame drew the ball, in the frame's pixels, for frame generation (framegen.h).
         struct { bool seen = false; float x = 0, y = 0, radius = 0; } frameBall;
         bool heatScale = false, loadScale = false; // the rules (dynamic_scale.h SetRules)
+        // PES17_TESTING_GPU_DYNRES (the pause panel's Testing tab): the GPU-ms
+        // rule in dynamic_scale.h, fed by the same per-pass timestamps as the
+        // load rule and replacing it while on. `wanted` is the switch as stated,
+        // `gpuDynRes` whether it is actually steering (internal scale 1 and a
+        // device that can timestamp); the rest is what the boot line reports.
+        bool gpuDynResWanted = false, gpuDynRes = false, gpuDynResFailedLogged = false;
+        // PES17_TESTING_DYNRES_QUALITY (the Testing tab, off by default):
+        // quality-first dynamic resolution (dynamic_scale.h) -- the floor
+        // below is raised toward the player's scale and the GPU-ms rule
+        // steps down later and back up sooner.
+        bool dynResQuality = false;
+        uint32_t gpuDynResTargetFps = 60, gpuDynResFloor = 8, gpuDynResCeiling = 16;
         vk::dynscale::Controller dynScale;
         std::atomic<int> thermalStatus{ 0 };
         // Whether the passes' timing is written to the log (files/gpu_timing); with the
@@ -326,8 +358,15 @@ namespace vk::renderer::detail
             // and still says what it said about the one before.
             uint64_t queuedAt = 0;
         };
-        Slot slots[kFrameSlots];
+        Slot slots[kMaxFrameSlots];
         uint32_t slot = kFrameSlots - 1;   // BeginFrame moves on before it records
+        // The deep queue (PES17_TESTING_DEEP_QUEUE): the switch as stated,
+        // and how many of the slots above this run actually cycles through
+        // (kFrameSlots, or kMaxFrameSlots when the arena could feed them).
+        // Settled in Initialise before anything records; the boot line
+        // states both and the reason when they differ.
+        bool deepQueue = false;
+        uint32_t frameSlots = kFrameSlots;
         // The current segment's command buffer. Commands go into it through
         // Record, never directly: the recorder thread owns it (recorder.h).
         VkCommandBuffer command = VK_NULL_HANDLE;
@@ -394,7 +433,7 @@ namespace vk::renderer::detail
             uint32_t count = 0;               // passes stamped this frame
             uint32_t key[kTimedPasses]{};     // what each was: size, samples, depth
         };
-        PassTiming passTiming[kFrameSlots];
+        PassTiming passTiming[kMaxFrameSlots];
         bool timingOn = false;
         float timestampPeriod = 1.0f;         // ns a tick
         uint32_t timedPass = ~0u;             // the open pass's index, ~0 when not stamped
@@ -455,10 +494,17 @@ namespace vk::renderer::detail
             bool depthBiasValid = false;
             uint32_t stencil[2]{};  // RB_STENCILREFMASK for front and back faces
             bool stencilValid = false;
-            uint32_t modeCntl = 0;       // PA_SU_SC_MODE_CNTL: culling and winding
+            // The culling/winding and the depth/stencil tests as last emitted:
+            // the derived state, so a register bit that changes neither does
+            // not re-emit them (pass_trim.h).
+            VkCullModeFlags cullMode = 0;
+            VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
             bool facesValid = false;
-            uint32_t depthControl = 0;   // RB_DEPTHCONTROL: the depth and stencil tests
+            DepthTests depthTests{};
             bool depthTestsValid = false;
+            // The raw registers as last seen, only to count the re-emits the
+            // derived comparison saved (State::stateEmitsSkipped).
+            uint32_t prevModeCntl = 0, prevDepthControl = 0;
             uint32_t push[4]{};
             bool pushValid = false;
             float ndc[4]{};          // window -> clip, for a pre-transformed vertex
@@ -466,6 +512,8 @@ namespace vk::renderer::detail
             uint32_t scaled = 0;     // the slots bound to a resolve's copy
             float scaledFactors[2]{}; // 1/(copy scale), 1/(target scale)
             bool scaledValid = false;
+            uint32_t textureIndices[bindings::kTextureSlots]{}; // bindless table entries
+            bool textureIndicesValid = false;
             VkBuffer indexBuffer = VK_NULL_HANDLE;
             uint32_t indexOffset = 0;
             int indexType = -1;
@@ -486,6 +534,17 @@ namespace vk::renderer::detail
         // opens over what its first draw touches and grows if a later one reaches past.
         uint32_t passAreaWidth = 0, passAreaHeight = 0;
         bool smallPasses = false;     // files/small_passes turns it on, for comparing
+        // Lean pass barriers (PES17_TESTING_LEAN_BARRIERS, Testing tab, off
+        // by default; pass_trim.h): the record generation counts every
+        // recorded command, and EndPass leaves the generation its barrier
+        // covers, so a pass begun with nothing recorded since may leave its
+        // own barrier out.
+        bool leanBarriers = false;
+        uint64_t recordGeneration = 0;
+        uint64_t barrierCovered = vk::passtrim::kNothingCovered;
+        uint64_t beginBarriersSkipped = 0, beginBarriersKept = 0;
+        uint64_t resolveCopies = 0, resolveBlits = 0;
+        uint64_t stencilEmitsSkipped = 0, stateEmitsSkipped = 0;
 
         // So a frame is not overwritten while it is on screen.
         VkImage present[kPresentImages]{};
@@ -521,6 +580,22 @@ namespace vk::renderer::detail
         // unlatched.
         uint32_t syncAttempts = 0, syncOk = 0, syncTotalMs = 0, syncMaxMs = 0;
         bool syncBroken = false;
+
+        // ---- the queue, counted always (the deep queue's evidence) ----
+        // What the submission path actually costs, on or off: the recorder
+        // thread's vkQueueSubmit and its wait for the queue mutex, and
+        // WaitForSlot split into waiting for the recorder to hand the
+        // submission over and waiting for the GPU to finish it (blocked:
+        // the fence was not yet signalled when the second wait began). The
+        // depth is the submissions in flight just after each one is queued.
+        // Atomics: the submit pair is written on the recorder thread, the
+        // rest on the consumer, and the report reads them from either.
+        std::atomic<uint64_t> queueSubmitNs{ 0 }, queueSubmitCalls{ 0 };
+        std::atomic<uint64_t> queueMutexWaitNs{ 0 }, queueMutexWaits{ 0 };
+        std::atomic<uint64_t> slotRecordWaitNs{ 0 }, slotFenceWaitNs{ 0 };
+        std::atomic<uint64_t> slotWaits{ 0 }, slotBlocked{ 0 };
+        std::atomic<uint64_t> inFlightSum{ 0 }, inFlightSamples{ 0 };
+        std::atomic<uint32_t> inFlightMax{ 0 };
 
         // ---- counted for the report only; kept through Shutdown ----
         uint64_t resolves = 0, submits = 0;
@@ -662,8 +737,35 @@ namespace vk::renderer::detail
     // The crowd (renderer_draw.cpp): whether its draws are dropped now. PES17_NO_CROWD sets it
     // for the run; PES17_CROWD_ALTERNATE=<frames> flips it every that many frames, to measure
     // the crowd's cost on one match (the flip is made where the frame is counted).
+    // PES17_CROWD_REDUCED draws the crowd's sprite atlas on even frames only; the
+    // billboards and composite draw every frame from the retained atlas copy, whose
+    // resolve SuppressCrowdAtlasResolve holds back on odd frames. LogCrowdMode states
+    // the mode and the Testing tab's master switch (PES17_TESTING_CROWD_REDUCED) at boot.
     bool CrowdOff();
+    bool CrowdReduced();
+    bool SuppressCrowdAtlasResolve(uint32_t destination);
+    // A crowd atlas resolve was recorded into its retained copy: that
+    // address (only) is ready to be held back on odd reduced frames.
+    void NoteCrowdAtlasResolveRecorded(uint32_t destination);
+    void LogCrowdMode();
     void FlipCrowdEvery();
+    // Undistorted interface (hud_fit.h, renderer_draw.cpp): the Testing
+    // tab's switch (PES17_TESTING_HUD_FIT, off by default) pre-shrinks
+    // classified interface draws so the presenter's stretch under
+    // PES17_ASPECT lands them at authored proportions. The title's
+    // pre-interface resolve arms classification for the rest of the frame;
+    // the swap disarms it and names the front buffer, whose own resolve
+    // must not arm the next frame. LogHudFitMode states the switch, the
+    // correction and the coverage at boot.
+    void LogHudFitMode();
+    // Ambient cull census (ambient_cull.h, renderer_draw.cpp): the Testing
+    // tab's switch (PES17_TESTING_AMBIENT_CULL, off by default) counts
+    // cameraman/staff/board/flag candidate draws; the verified table is
+    // empty, so nothing is culled yet. LogAmbientCullMode states it at boot.
+    void LogAmbientCullMode();
+    void NoteHudResolve(uint32_t destination, uint32_t width, uint32_t height,
+                        uint32_t destX, uint32_t destY, bool floatSource);
+    void NoteHudSwap(uint32_t frontBuffer);
     // Debug: only draws numbered lo..hi of each frame are drawn (files/draw_range holds "lo hi").
     extern uint32_t g_drawLo, g_drawHi, g_frameDraw;
     extern bool g_dumpHeaders;       // CAPTURE burst: one 'DUMP draw' line per draw, nothing else
@@ -772,6 +874,7 @@ namespace vk::renderer::detail
     // which is the consumer's and will have moved on by the time it runs.
     template <class Call> inline void Record(Call&& call)
     {
+        g.recordGeneration++;
         vk::record::Command(std::forward<Call>(call));
     }
 
@@ -931,13 +1034,6 @@ namespace vk::renderer::detail
     void StopPreparing();
     void ReportPreparing();
 
-    // The depth and stencil tests RB_DEPTHCONTROL asks for, as dynamic state.
-    struct DepthTests
-    {
-        VkBool32 depthTest = VK_FALSE, depthWrite = VK_FALSE, stencilTest = VK_FALSE;
-        VkCompareOp depthCompare = VK_COMPARE_OP_ALWAYS;
-        VkStencilOpState front{}, back{};
-    };
     DepthTests DepthTestsFor(uint32_t depthControl);
     // The culling and winding PA_SU_SC_MODE_CNTL asks for.
     void FacesFor(uint32_t modeCntl, VkCullModeFlags& cull, VkFrontFace& front);

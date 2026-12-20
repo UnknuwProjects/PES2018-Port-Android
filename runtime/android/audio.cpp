@@ -409,6 +409,22 @@ void android::audio::Write(const float* samples, uint32_t frames)
         stereo[i * 2]     = std::clamp(left, -1.0f, 1.0f);
         stereo[i * 2 + 1] = std::clamp(right, -1.0f, 1.0f);
     }
+    // Peak level, logged every ~10 s of mixer frames: menu music silent
+    // while gameplay sounds (beta-03299fe) is either silent frames from
+    // the guest or a sink problem, and this line tells them apart.
+    {
+        static float peak = 0.0f;
+        static uint32_t sinceLog = 0;
+        for (float v : stereo) peak = std::max(peak, std::fabs(v));
+        sinceLog += frames;
+        if (sinceLog >= 480000)
+        {
+            LOGI("audio: peak %.3f over the last %u frames, muted %d",
+                 peak, sinceLog, g_muted.load(std::memory_order_relaxed) ? 1 : 0);
+            peak = 0.0f;
+            sinceLog = 0;
+        }
+    }
     g_ring.Push(stereo.data(), frames);
 }
 

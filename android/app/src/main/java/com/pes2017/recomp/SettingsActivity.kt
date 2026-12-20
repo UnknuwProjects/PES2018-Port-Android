@@ -98,13 +98,16 @@ class SettingsActivity : LocalizedActivity() {
         // ---- graphics: preset, display, image quality ----
         presets()
         bar(R.id.resolution, R.id.resolution_label, 65, ((prefs.resolutionScale * 100f) - 35f).roundToInt(),
-            { getString(R.string.resolution, it + 35) }) { prefs.resolutionScale = (it + 35) / 100f }
+            { getString(R.string.resolution, it + 35) }) { prefs.resolutionScale = (it + 35) / 100f; presetTouched() }
         switch(R.id.widescreen, prefs.widescreen) { prefs.widescreen = it }
         switch(R.id.fill_screen, prefs.fillScreen) { prefs.fillScreen = it }
         bar(R.id.ball_scale, R.id.ball_scale_label, 20, (prefs.ballScalePercent - 100) / 10,
             { getString(R.string.ball_scale, 100 + it * 10) }) { prefs.ballScalePercent = 100 + it * 10 }
-        bar(R.id.scene_scale, R.id.scene_scale_label, 10, (prefs.sceneScalePercent - 50) / 5,
-            { getString(R.string.scene_scale, 50 + it * 5) }) { prefs.sceneScalePercent = 50 + it * 5; presetTouched() }
+        bar(R.id.scene_scale, R.id.scene_scale_label, ResolutionLabels.SCENE_STEPS,
+            ResolutionLabels.sceneStep(prefs.sceneScalePercent),
+            { sceneScaleLabel(ResolutionLabels.scenePercentForStep(it)) }) {
+            prefs.sceneScalePercent = ResolutionLabels.scenePercentForStep(it); presetTouched()
+        }
         switch(R.id.msaa, prefs.multisampling) { prefs.multisampling = it; presetTouched() }
         switch(R.id.fsr, prefs.fsr) { prefs.fsr = it; presetTouched() }
         switch(R.id.frame_gen, prefs.frameGeneration) { prefs.frameGeneration = it; presetTouched() }
@@ -121,22 +124,31 @@ class SettingsActivity : LocalizedActivity() {
         switch(R.id.exp_dynamic_depth, prefs.expDynamicDepth) { prefs.expDynamicDepth = it }
         switch(R.id.exp_sync_large, prefs.syncLargePipelines) { prefs.syncLargePipelines = it }
         bar(R.id.fsr_sharp, R.id.fsr_sharp_label, 20, (prefs.fsrSharpness * 10f).roundToInt(),
-            { getString(R.string.fsr_sharp, it / 10f) }) { prefs.fsrSharpness = it / 10f }
+            { getString(R.string.fsr_sharp, it / 10f) }) { prefs.fsrSharpness = it / 10f; presetTouched() }
 
         // ---- performance: frame rate, heat and battery ----
         bar(R.id.fps_limit, R.id.fps_limit_label, 6, (prefs.fpsLimit - 30) / 5,
             { if (it == 6) getString(R.string.fps_limit_off) else getString(R.string.fps_limit, 30 + it * 5) }) {
             prefs.fpsLimit = 30 + it * 5; presetTouched()
         }
-        switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it }
+        switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it; presetTouched() }
+        // Force 60 rides on every preset; it is not a preset change.
+        switch(R.id.force60, prefs.force60Fps) { prefs.force60Fps = it }
         // Off / Minimal / Normal / Complete, in Prefs.HUD_* order.
         val hudChoices = intArrayOf(R.id.hud_off, R.id.hud_minimal, R.id.hud_normal, R.id.hud_complete)
         val hudLevel: android.widget.RadioGroup = findViewById(R.id.hud_level)
         hudLevel.check(hudChoices[prefs.hudLevel])
         hudLevel.setOnCheckedChangeListener { _, id -> prefs.hudLevel = hudChoices.indexOf(id).coerceAtLeast(0) }
         switch(R.id.heat_scale, prefs.heatScale) { prefs.heatScale = it; presetTouched() }
-        switch(R.id.perf_hint, prefs.perfHint) { prefs.perfHint = it }
-        switch(R.id.crowd, prefs.crowd) { prefs.crowd = it }
+        switch(R.id.perf_hint, prefs.perfHint) { prefs.perfHint = it; presetTouched() }
+        // Full / Reduced / Off, in CrowdMode's order.
+        val crowdChoices = intArrayOf(R.id.crowd_full, R.id.crowd_reduced, R.id.crowd_off)
+        val crowd: android.widget.RadioGroup = findViewById(R.id.crowd)
+        crowd.check(crowdChoices[prefs.crowd.ordinal])
+        crowd.setOnCheckedChangeListener { _, id ->
+            prefs.crowd = CrowdMode.values()[crowdChoices.indexOf(id).coerceAtLeast(0)]
+            presetTouched()
+        }
 
         // ---- controls and sound ----
         switch(R.id.touch, prefs.touchControls) { prefs.touchControls = it }
@@ -148,18 +160,26 @@ class SettingsActivity : LocalizedActivity() {
         findViewById<Button>(R.id.arrange_controls).setOnClickListener {
             startActivity(Intent(this, ControlsEditorActivity::class.java))
         }
+        findViewById<Button>(R.id.gamepad_mapping).setOnClickListener {
+            startActivity(Intent(this, GamepadMappingActivity::class.java))
+        }
+        switch(R.id.replay_edge_wide, prefs.replayEdgeWide) { prefs.replayEdgeWide = it }
         switch(R.id.audio, prefs.audioEnabled) { prefs.audioEnabled = it }
 
         // ---- advanced: rendering, memory, testing ----
-        bar(R.id.render_scale, R.id.render_scale_label, 2, prefs.renderScale - 1,
-            { getString(R.string.render_scale, it + 1) }) { prefs.renderScale = it + 1 }
+        bar(R.id.render_scale, R.id.render_scale_label, DeviceProfile.MAX_RENDER_SCALE - 1, prefs.renderScale - 1,
+            { renderScaleLabel(it + 1) }) {
+            prefs.renderScale = it + 1
+            findViewById<TextView>(R.id.scene_scale_label).text = sceneScaleLabel(prefs.sceneScalePercent)
+            presetTouched()
+        }
         switch(R.id.load_scale, prefs.loadScale) { prefs.loadScale = it; presetTouched() }
         switch(R.id.low_memory, prefs.lowMemory) { prefs.lowMemory = it; presetTouched() }
         // 0 means "let the runtime decide"; then 128 MB steps to 2 GB.
         bar(R.id.texture_budget, R.id.texture_label, 15,
             if (prefs.textureBudgetMB <= 0) 0 else (prefs.textureBudgetMB / 128).coerceIn(1, 15),
-            { textureText(it) }) { prefs.textureBudgetMB = if (it == 0) 0 else it * 128 }
-        switch(R.id.prewarm_all, prefs.prewarmAllShaders) { prefs.prewarmAllShaders = it }
+            { textureText(it) }) { prefs.textureBudgetMB = if (it == 0) 0 else it * 128; presetTouched() }
+        switch(R.id.prewarm_all, prefs.prewarmAllShaders) { prefs.prewarmAllShaders = it; presetTouched() }
         switch(R.id.gamepad_p2, prefs.padAsPlayer2) { prefs.padAsPlayer2 = it }
         // The test options only exist for someone who turned the developer tools on.
         // The bug-hunting experiments (arena size, render path, the black-frame guard) are the same: hidden
@@ -306,16 +326,22 @@ class SettingsActivity : LocalizedActivity() {
      * crash-history is kept: a crash deleted here is a crash nobody can report.
      */
     private fun clearLogs() {
-        val sharedLogs = GameFolder.logDirectory(prefs)
+        val sharedLogs = SharedStorage.logsDir(this)
         for (name in listOf(
             "game.log", "game.log.1", "launcher.log", "launcher.log.1",
             "events-launcher.txt", "events-launcher.txt.1",
             "events-game.txt", "events-game.txt.1",
+            "telemetry.csv", "telemetry.csv.1",
         )) {
+            // Every place a log has lived: the shared folder, the internal
+            // fallback, and the external mirror older builds wrote.
+            try { java.io.File(sharedLogs, name).delete() } catch (_: Throwable) {}
             try { java.io.File(filesDir, name).delete() } catch (_: Throwable) {}
-            if (sharedLogs != null) try { java.io.File(sharedLogs, name).delete() } catch (_: Throwable) {}
+            try { getExternalFilesDir(null)?.let { java.io.File(it, name).delete() } } catch (_: Throwable) {}
         }
         try {
+            sharedLogs.listFiles()?.filter { it.isFile && it.name.startsWith("last-crash-") && it.name.endsWith(".txt") }
+                ?.forEach { try { it.delete() } catch (_: Throwable) {} }
             filesDir.listFiles()?.filter { it.isFile && it.name.startsWith("last-crash-") && it.name.endsWith(".txt") }
                 ?.forEach { try { it.delete() } catch (_: Throwable) {} }
         } catch (_: Throwable) {}
@@ -359,6 +385,16 @@ class SettingsActivity : LocalizedActivity() {
                 recreate()
             }
         }
+        listOf(
+            R.id.preset_potato to DeviceProfile.PRESET_POTATO,
+            R.id.preset_maxed to DeviceProfile.PRESET_MAXED,
+        ).forEach { (id, name) ->
+            findViewById<Button>(id).setOnClickListener {
+                DeviceProfile.applyExtreme(prefs, name)
+                intent.putExtra(EXTRA_TAB, TAB_GRAPHICS)
+                recreate()
+            }
+        }
     }
 
     private lateinit var presetLabel: TextView
@@ -376,6 +412,8 @@ class SettingsActivity : LocalizedActivity() {
             DeviceProfile.Tier.LOW.name -> R.string.preset_low
             DeviceProfile.Tier.MEDIUM.name -> R.string.preset_medium
             DeviceProfile.Tier.HIGH.name -> R.string.preset_high
+            DeviceProfile.PRESET_POTATO -> R.string.preset_potato
+            DeviceProfile.PRESET_MAXED -> R.string.preset_maxed
             else -> R.string.preset_custom
         },
     )
@@ -423,10 +461,33 @@ class SettingsActivity : LocalizedActivity() {
 
     private fun refreshSaves() {
         val saves = SaveBackup.savesDir(this, prefs)
-        val packages = SaveBackup.packages(saves)
+        val packages = SaveBackup.packageDetails(saves)
         savesSummary.text =
             if (packages.isEmpty()) getString(R.string.saves_none, saves.absolutePath)
-            else getString(R.string.saves_summary, packages.size, saves.absolutePath, packages.joinToString(", "))
+            else buildString {
+                append(getString(R.string.saves_summary, packages.size, saves.absolutePath))
+                // One package per row, newest first, with the real date and
+                // time it was last written -- the game's own screens show
+                // its calendar (a Master League season's date), which does
+                // not tell the player which save is the recent one.
+                for (detail in packages) {
+                    append("\n\n• ").append(detail.name)
+                    append("\n    ")
+                    append(getString(R.string.saves_package_saved, formatSaveTime(detail.lastModified)))
+                }
+            }
+    }
+
+    /**
+     * A save's real date and time in the chosen UI language and the phone's
+     * timezone. The wrapped context's locale is the language choice itself
+     * (LocalizedActivity), so this follows the same picker as the strings.
+     */
+    private fun formatSaveTime(time: Long): String {
+        val locale = resources.configuration.locales[0]
+        return java.text.DateFormat
+            .getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, locale)
+            .format(java.util.Date(time))
     }
 
     private fun backupTo(uri: android.net.Uri) {
@@ -447,7 +508,9 @@ class SettingsActivity : LocalizedActivity() {
     private fun chooseRestore() {
         val automatic = SaveBackup.automaticBackups(this)
         val names = listOf(getString(R.string.restore_from_file)) +
-            automatic.map { getString(R.string.restore_auto_entry, it.name.removePrefix("auto-").removeSuffix(".zip")) }
+            automatic.map {
+                getString(R.string.restore_auto_entry, formatSaveTime(SaveBackup.automaticBackupTime(it)))
+            }
         AlertDialog.Builder(this)
             .setTitle(R.string.restore_saves)
             .setItems(names.toTypedArray()) { _, which ->
@@ -531,7 +594,10 @@ class SettingsActivity : LocalizedActivity() {
     private fun shaderCacheFiles(): List<java.io.File> {
         val base = gameBase()
         return listOf(
+            java.io.File(SharedStorage.cacheDir(this), "shader_cache.bin"),
+            java.io.File(SharedStorage.cacheDir(this), "skipped_pipelines.bin"),
             java.io.File(base, "shader_cache.bin"),
+            java.io.File(base, "skipped_pipelines.bin"),
             java.io.File(filesDir, "shader_cache.bin"),
             java.io.File(filesDir, "pipeline.cache"),
         )
@@ -684,6 +750,21 @@ class SettingsActivity : LocalizedActivity() {
     private fun textureText(step: Int): String =
         if (step == 0) getString(R.string.texture_budget_auto)
         else getString(R.string.texture_budget, step * 128)
+
+    private fun renderScaleLabel(scale: Int): String {
+        val size = ResolutionLabels.internal(scale)
+        return getString(R.string.render_scale, scale, size.width, size.height)
+    }
+
+    private fun sceneScaleLabel(percent: Int): String {
+        val size = ResolutionLabels.scene(prefs.renderScale, percent)
+        val label = if (ResolutionLabels.sceneApplies(prefs.renderScale)) {
+            R.string.scene_scale
+        } else {
+            R.string.scene_scale_unused
+        }
+        return getString(label, ResolutionLabels.sceneEffectivePercent(percent), size.width, size.height)
+    }
 
     private fun switch(id: Int, initial: Boolean, onChange: (Boolean) -> Unit) {
         val view: SwitchCompat = findViewById(id)

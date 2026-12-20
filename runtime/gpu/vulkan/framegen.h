@@ -13,6 +13,11 @@
 //
 // Off unless PES17_FRAMEGEN=1; it also needs the title off the blank at no more than half the
 // display's rate, and stays out of the way otherwise. `files/framegen_off` turns it off live.
+//
+// The lite rule (PES17_TESTING_FRAMEGEN_LITE, the pause panel's Testing tab, off by default)
+// spends less of it: no made frame in a menu, none for a pair that has missed its blank or
+// lost a frame between its two, a steadier interface in the warp, and no second fetch where
+// two candidate vectors are near enough the same (framegen_policy.h, warp.comp).
 #include <cstdint>
 #include "loader.h"
 
@@ -52,7 +57,15 @@ namespace vk::framegen
     // match's cost) in TRANSFER_SRC-compatible GENERAL layout, and its size; for tools/framegen_check.
     VkImage DebugField(uint32_t& width, uint32_t& height, uint32_t level);
 
-    // Frames made so far, for the presenter's report.
+    // Whether the lite rule was asked for (PES17_TESTING_FRAMEGEN_LITE), for the boot log.
+    bool Lite();
+
+    // Frames made so far, and the pairs stood down, for the presenter's report.
+    struct Stats
+    {
+        uint64_t made = 0, menuSkipped = 0, lateSkipped = 0, gapSkipped = 0;
+    };
+    Stats GetStats();
     uint64_t MadeFrames();
 
     // Everything it made. The device must be idle.

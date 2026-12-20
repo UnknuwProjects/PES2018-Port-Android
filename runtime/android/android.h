@@ -143,6 +143,10 @@ namespace android::input
     // merged for user 0, the pad alone for the others. False when nothing is
     // connected for that user.
     bool Poll(uint32_t user, Pad& out);
+    // Just the merged button bits Poll would answer with, without the
+    // look area: Poll consumes the look accumulator, so a reader that
+    // only wants buttons (the replay-skip assist) must not call it.
+    uint16_t Buttons(uint32_t user);
     // Whether anything at all can drive that user.
     bool Connected(uint32_t user);
 

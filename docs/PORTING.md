@@ -1,4 +1,11 @@
-# PES 2017 → Android: status and what is left
+# PES 2017 → Android: status and what is left (archived)
+
+> **Archived and stale.** This is the historical record of the PES 2017
+> port this repository grew out of, kept for the findings in it. It does
+> not describe the current PES 2018 port: the title, the app identity,
+> the counts and the "not done" list below are as they stood then and
+> have not been re-audited since. For the current status see
+> [PES2018.md](PES2018.md) and the [README](../README.md).
 
 PES 2017 (Xbox 360, Europe, `default.xex`, 32 MB) is recompiled ahead of time
 with [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) into C++ that is
@@ -20,7 +27,7 @@ front half of one, and a PES 2017 runtime.
 | Prologue helpers | save/rest GPR/FPR/VMX addresses located by byte pattern, in `config/PES.toml` |
 | Function bounds | 205 leaf functions whose jump tables XenonAnalyse ended early (`tools/fixbounds.py`) plus one `bdzf` ladder (`tools/fix_ladders.py`); `build.sh` loops recompile → fix until nothing changes |
 | Recompile | `ppc/`: 0 switch-table errors; 44 undecodable words at the tail of `.text` (data after the last function, `0x83D76674`…) |
-| Kernel imports | 281 used by the game; 168 implemented by the runtime, 113 stubbed with a log-once stub (`ppc/stubs_generated.cpp`) |
+| Kernel imports | 281 used by the game; 168 implemented by the runtime, 113 stubbed with a log-once stub at the time (`ppc/stubs_generated.cpp`; the current generated file has 70 stubs, as [PES2018.md](PES2018.md) states) |
 | Runtime | `runtime/title.h` written for PES; every runtime source compiles for arm64 |
 | Install filter | the installer copies `*.cpk` and `nxeart` from the disc (PES's archives) |
 | App | Gradle project: one app, `com.pes2017.recomp`, "PES 2017" |

@@ -1,7 +1,9 @@
 package com.pes2017.recomp.patch
 
 import android.content.Context
+import com.pes2017.recomp.Captures
 import com.pes2017.recomp.GameFolder
+import com.pes2017.recomp.SharedStorage
 import com.pes2017.recomp.PatchesRepository
 import com.pes2017.recomp.Prefs
 import com.pes2017.recomp.SaveBackup
@@ -74,7 +76,10 @@ data class StorageFacts(
             val prefs = Prefs(ctx)
             val appBase = ctx.getExternalFilesDir(null) ?: ctx.filesDir
             val shaderFiles = listOf(
+                File(SharedStorage.cacheDir(ctx), "shader_cache.bin"),
+                File(SharedStorage.cacheDir(ctx), "skipped_pipelines.bin"),
                 File(appBase, "shader_cache.bin"),
+                File(appBase, "skipped_pipelines.bin"),
                 File(ctx.filesDir, "shader_cache.bin"),
                 File(ctx.filesDir, "pipeline.cache"),
             )
@@ -93,14 +98,16 @@ data class StorageFacts(
                 "events-game.txt",
                 "events-game.txt.1",
                 "crash-history",
-            ).map { File(ctx.filesDir, it) }
+            ).flatMap { name ->
+                listOf(File(SharedStorage.logsDir(ctx), name), File(ctx.filesDir, name))
+            }.distinctBy { it.absolutePath }
             return measure(
                 root = root,
                 game = File(prefs.gameDirectory),
                 saveBackups = SaveBackup.automaticDir(ctx),
                 shaders = shaderFiles,
                 logs = logFiles,
-                captures = File(appBase, "captures"),
+                captures = Captures.directory(ctx),
             )
         }
 

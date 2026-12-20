@@ -28,10 +28,13 @@ object NativeBridge {
         // The library is built for ARMv8.2-A (inline LSE atomics for the guest's
         // lwarx/stwcx., fp16, dot product). On an older core the first such
         // instruction is SIGILL inside loadLibrary, which no catch below sees, so
-        // the CPU is checked first and the launcher says why.
-        missingCpuFeature()?.let {
-            loadError = context.getString(R.string.cpu_lacks_feature, it)
-            return false
+        // the CPU is checked first and the launcher says why. The compat build
+        // is compiled without those instructions, so it skips the check.
+        if (!BuildConfig.COMPAT_BUILD) {
+            missingCpuFeature()?.let {
+                loadError = context.getString(R.string.cpu_lacks_feature, it)
+                return false
+            }
         }
         return try {
             System.loadLibrary("pes17")
@@ -100,6 +103,16 @@ object NativeBridge {
     external fun nativeSurfaceChanged(surface: Any?, width: Int, height: Int, refreshHz: Float)
     external fun nativeSurfaceDestroyed()
     external fun nativeSetPaused(paused: Boolean)
+
+    /**
+     * The colour grade, live (color_grade.h's normalised units): the
+     * next presented frame carries it, and a repaint shows it behind
+     * the panel while the match is paused.
+     */
+    external fun nativeSetColorGrade(
+        brightness: Float, contrast: Float, saturation: Float, temperature: Float,
+        tint: Float, gamma: Float, sharpness: Float,
+    )
     external fun nativeTrimMemory(level: Int)
 
     /** Give back what a trim took away, once the run is in front again. */

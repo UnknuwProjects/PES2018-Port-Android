@@ -103,7 +103,7 @@ class CaptureSession(private val activity: Activity, private val prefs: Prefs) {
             logBytes = if (it.isFile) it.length() else 0L
             logStamp = if (it.isFile) it.lastModified() else 0L
         }
-        folder = File(base, "captures/pending").apply { deleteRecursively(); mkdirs() }
+        folder = File(Captures.directory(activity), "pending").apply { deleteRecursively(); mkdirs() }
         File(folder, "frames").mkdirs()
         // The renderer's black-frame probe runs while a capture does (it reads every frame back, which
         // costs a little speed): game.log gets "probe:" lines saying how many frames came out black and
@@ -132,7 +132,7 @@ class CaptureSession(private val activity: Activity, private val prefs: Prefs) {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(startedWall))
         val clean = name.trim().map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
             .joinToString("").ifEmpty { "capture" }
-        val finalFolder = File(base, "captures/$stamp-$clean")
+        val finalFolder = File(Captures.directory(activity), "$stamp-$clean")
         val events = Macro.stopRecording(activity, clean)
         screenshot(surface) { png ->
             // Give the renderer a moment to write its capture lines to the log.
@@ -307,11 +307,11 @@ class CaptureSession(private val activity: Activity, private val prefs: Prefs) {
         // each process left (internal storage), the launcher's log, and how Android says earlier
         // runs of this app ended (killed for memory, native crash, ANR).
         for (name in listOf("last-crash-game.txt", "last-crash-launcher.txt")) {
-            val file = File(activity.filesDir, name)
+            val file = File(SharedStorage.logsDir(activity), name)
             if (file.isFile && file.length() > 0)
                 try { File(target, name).writeText(file.readTextTail(200_000)) } catch (_: Throwable) { }
         }
-        logFile("launcher.log", File(activity.filesDir, "launcher.log")).let { file ->
+        logFile("launcher.log", File(SharedStorage.logsDir(activity), "launcher.log")).let { file ->
             if (file.isFile && file.length() > 0)
                 try { File(target, "launcher.log").writeText(file.readTextTail(200_000)) } catch (_: Throwable) { }
         }

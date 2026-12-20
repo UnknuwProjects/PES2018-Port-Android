@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pad focus on a pause panel control: a cyan wash and outline over the
+     row, plain at TV distance. Drawn as the foreground, so it sits over
+     switches, radios and sliders alike without replacing their faces. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#4038BDF8" />
+            <stroke android:width="3dp" android:color="@color/pes_cyan" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+        </shape>
+    </item>
+</selector>

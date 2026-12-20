@@ -1,15 +1,15 @@
 #include "upscaler.h"
+#include "../../env.h"
 
 #ifndef PES17_HAVE_VULKAN
 bool vk::upscale::Enabled()
 {
     // Off unless asked for: the two passes cost about 5 fps (2.3 ms a frame) on the Snapdragon 865 once it
     // has throttled, for a picture only a little sharper than the blit at the window's 1.25x scale.
-    // PES17_UPSCALER=fsr, or `touch files/upscaler_on`, turns it on.
-    static const bool wanted = [] {
-        const char* mode = std::getenv("PES17_UPSCALER");
-        return mode && std::strcmp(mode, "fsr") == 0;
-    }();
+    // PES17_UPSCALER=fsr, or `touch files/upscaler_on`, turns it on. The
+    // switch is live (env::Live): the panel sends "fsr" or unsets it.
+    static env::LiveValue& wantedValue = env::Live("PES17_UPSCALER");
+    const bool wanted = env::LiveFlag(wantedValue);
     if (g.tried && !g.ready) return false;
 #ifdef PES17_ANDROID
     // `files/upscaler_on` / `files/upscaler_off`: live, looked at twice a second.
@@ -30,8 +30,11 @@ bool vk::upscale::Enabled()
 VkImage vk::upscale::Record(VkDevice, VkPhysicalDevice, VkCommandBuffer, uint32_t, VkImage, uint32_t,
                             uint32_t, uint32_t, uint32_t) { return VK_NULL_HANDLE; }
 void vk::upscale::Destroy(VkDevice) {}
+bool vk::upscale::AdaptiveSharpen() { return false; }
+void vk::upscale::SetSceneScale(float) {}
 #else
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -39,6 +42,7 @@ void vk::upscale::Destroy(VkDevice) {}
 #include <map>
 #include <string>
 #include <unistd.h>
+#include "sharpen.h"
 #include "util.h"
 #include "../../env.h"
 #include "../../log.h"
@@ -55,7 +59,15 @@ namespace
 #include "ffx/guest_output_ffx_fsr_rcas_ps.h"
     }
 
-    constexpr uint32_t kSlots = 2;                       // the presenter's frames in flight
+    // The presenter's frames in flight at their deepest: two, or three
+    // under the deep queue (PES17_TESTING_DEEP_QUEUE). The descriptor sets
+    // are made for the most; the slots' images only for the depth in use.
+    constexpr uint32_t kSlots = 3;
+    uint32_t SlotsInUse()
+    {
+        static const uint32_t slots = env::Flag("PES17_TESTING_DEEP_QUEUE") ? kSlots : 2;
+        return slots;
+    }
     constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
     struct Rect { float x, y, width, height; };          // the vertex shader's push constants, in NDC
@@ -89,8 +101,14 @@ namespace
         Slot slots[kSlots];
         uint32_t width = 0, height = 0;                  // the size the slots' images were made for
         std::map<VkImage, VkImageView> sourceViews;      // the renderer's present images, viewed once
-        float sharpness = 1.0f;
+        // PES17_FSR_SHARPNESS is not cached here: it is live, and Destroy
+        // resets this state, so Record reads it from the registry each frame.
+        float loggedStops = -1.0f;                       // the last adaptive stop count logged
+        bool loggedSkip = false;                         // the near-1x skip, logged once
     } g;
+
+    // The scene scale behind the frame, stated by the renderer (upscaler.h).
+    std::atomic<float> gSceneScale{ 1.0f };
 
     bool Check(VkResult result, const char* what)
     {
@@ -212,8 +230,7 @@ namespace
     bool Setup(VkDevice device)
     {
         g.tried = true;
-        const double stops = std::getenv("PES17_FSR_SHARPNESS") ? std::atof(std::getenv("PES17_FSR_SHARPNESS")) : 0.2;
-        g.sharpness = std::exp2f(-float(stops));          // FsrRcasCon's const0.x
+        const double stops = std::clamp(env::LiveReal("PES17_FSR_SHARPNESS", 0.2), 0.0, 2.0);
 
         VkSamplerCreateInfo sampler{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
         sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
@@ -262,7 +279,9 @@ namespace
         g.easuPipeline = Pipeline(device, g.easuPs, g.easuLayout, g.easuPass);
         g.rcasPipeline = Pipeline(device, g.rcasPs, g.rcasLayout, g.rcasPass);
         if (!g.easuPipeline || !g.rcasPipeline) return false;
-        LOGI("upscaler: FSR 1 (EASU + RCAS, sharpness %.2f stops) for the window", stops);
+        LOGI("upscaler: FSR 1 (EASU + RCAS, sharpness %.2f stops%s, %u slots) for the window",
+             stops, vk::upscale::AdaptiveSharpen() ? ", adaptive (Testing)" : "",
+             SlotsInUse());
         return true;
     }
 
@@ -331,10 +350,16 @@ namespace
         vkDeviceWaitIdle(device);
         for (auto& slot : g.slots) { DestroyImage(device, slot.easu); DestroyImage(device, slot.rcas); }
         g.width = g.height = 0;
-        for (auto& slot : g.slots)
+        for (uint32_t i = 0; i < SlotsInUse(); i++)
         {
+            Slot& slot = g.slots[i];
+            // SAMPLED on RCAS too: the colour grade samples this output
+            // when it runs (color_grade.cpp); without the bit the driver
+            // may lay the image out for attachment and blit only, and a
+            // texture read of it comes back garbled.
             if (!MakeImage(device, physical, slot.easu, g.easuPass, width, height, VK_IMAGE_USAGE_SAMPLED_BIT) ||
-                !MakeImage(device, physical, slot.rcas, g.rcasPass, width, height, VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+                !MakeImage(device, physical, slot.rcas, g.rcasPass, width, height,
+                           VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
                 return false;
             VkDescriptorImageInfo image{ VK_NULL_HANDLE, slot.easu.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
             VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
@@ -377,10 +402,10 @@ bool vk::upscale::Enabled()
 {
     // Off unless asked for, as in the header: the Settings switch sends PES17_UPSCALER=fsr when it is
     // on and leaves it unset when it is off (nativeSetOption unsets an empty value), so unset is off.
-    static const bool wanted = [] {
-        const char* mode = std::getenv("PES17_UPSCALER");
-        return mode && std::strcmp(mode, "fsr") == 0;
-    }();
+    // Live (env::Live), so the panel switch lands on the next present; the
+    // files below still overrule it for A/B runs, as before.
+    static env::LiveValue& wantedValue = env::Live("PES17_UPSCALER");
+    const bool wanted = env::LiveFlag(wantedValue);
     if (g.tried && !g.ready) return false;
 #ifdef PES17_ANDROID
     // `files/upscaler_on` / `files/upscaler_off`: live, looked at twice a second.
@@ -398,12 +423,56 @@ bool vk::upscale::Enabled()
 #endif
 }
 
+bool vk::upscale::AdaptiveSharpen()
+{
+    static env::LiveValue& onValue = env::Live("PES17_TESTING_ADAPTIVE_SHARPEN");
+    return env::LiveFlag(onValue);
+}
+
+void vk::upscale::SetSceneScale(float scale)
+{
+    gSceneScale.store(std::clamp(scale, 0.5f, 1.0f), std::memory_order_relaxed);
+}
+
 VkImage vk::upscale::Record(VkDevice device, VkPhysicalDevice physical, VkCommandBuffer commands, uint32_t slot,
                             VkImage source, uint32_t sourceWidth, uint32_t sourceHeight,
                             uint32_t width, uint32_t height)
 {
+    if (!sourceWidth || !sourceHeight || !width || !height) return VK_NULL_HANDLE;
+    const float stretchX = float(width) / float(sourceWidth);
+    // Adaptive sharpening (sharpen.h) leaves a near-1x picture to the blit,
+    // before any pipeline is made for it.
+    if (AdaptiveSharpen() &&
+        !vk::sharpen::WorthUpscaling(stretchX, float(height) / float(sourceHeight)))
+    {
+        if (!g.loggedSkip)
+        {
+            g.loggedSkip = true;
+            LOGI("upscaler: adaptive sharpening (Testing) leaves the %ux%u picture to the plain "
+                 "blit at a %.2fx stretch", width, height, stretchX);
+        }
+        return VK_NULL_HANDLE;
+    }
     if (!g.tried) g.ready = Setup(device);
-    if (!g.ready || slot >= kSlots || !source || !sourceWidth || !sourceHeight || !width || !height) return VK_NULL_HANDLE;
+    if (!g.ready || slot >= kSlots || !source) return VK_NULL_HANDLE;
+    // The slider's stop count, read live each frame (Destroy resets the
+    // state, so it cannot live there); adaptive sharpening then moves it
+    // with the scene scale and the stretch (sharpen.h).
+    static env::LiveValue& sharpnessValue = env::Live("PES17_FSR_SHARPNESS");
+    const float userStops = float(std::clamp(env::LiveReal(sharpnessValue, 0.2), 0.0, 2.0));
+    float sharpness = std::exp2f(-userStops);            // FsrRcasCon's const0.x
+    if (AdaptiveSharpen())
+    {
+        const float scene = gSceneScale.load(std::memory_order_relaxed);
+        const float stops = vk::sharpen::AdaptiveStops(userStops, scene, stretchX);
+        sharpness = std::exp2f(-stops);
+        if (g.loggedStops < 0.0f || std::fabs(stops - g.loggedStops) >= 0.05f)
+        {
+            g.loggedStops = stops;
+            LOGI("upscaler: adaptive sharpening (Testing) %.2f stops (slider %.2f, scene %.4g, "
+                 "stretch %.2fx)", stops, userStops, scene, stretchX);
+        }
+    }
     if (!Resize(device, physical, width, height)) { g.ready = false; return VK_NULL_HANDLE; }
     Slot& s = g.slots[slot];
 
@@ -428,7 +497,7 @@ VkImage vk::upscale::Record(VkDevice device, VkPhysicalDevice physical, VkComman
     const Easu easu{ { float(sourceWidth) / float(width), float(sourceHeight) / float(height) },
                      { 1.0f / float(sourceWidth), 1.0f / float(sourceHeight) } };
     Draw(commands, g.easuPass, s.easu.framebuffer, g.easuPipeline, g.easuLayout, s.sourceSet, &easu, sizeof(easu));
-    const Rcas rcas{ { 0, 0 }, g.sharpness };
+    const Rcas rcas{ { 0, 0 }, sharpness };
     Draw(commands, g.rcasPass, s.rcas.framebuffer, g.rcasPipeline, g.rcasLayout, s.easuSet, &rcas, sizeof(rcas));
 
     vk::util::Barrier(commands, source, VK_IMAGE_ASPECT_COLOR_BIT,

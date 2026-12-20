@@ -188,7 +188,7 @@ object LogSummary {
         }
         for (name in listOf("last-crash-game.txt", "last-crash-launcher.txt"))
         {
-            val file = File(context.filesDir, name)
+            val file = File(SharedStorage.logsDir(context), name)
             if (!file.exists()) continue
             append("===== ").append(name).append(" =====\n")
             append(file.readTextTail(8_000)).append("\n\n")
@@ -221,12 +221,12 @@ object LogSummary {
     {
         for (name in listOf("last-crash-game.txt", "last-crash-launcher.txt"))
         {
-            val file = File(context.filesDir, name)
+            val file = File(SharedStorage.logsDir(context), name)
             if (file.exists() && file.length() > 0) return file.readTextTail(8_000)
         }
         // crash-history keeps the ones the per-process files rotate away, so it
         // is the last place the crash of the last run can still be found.
-        newestIn(File(context.filesDir, "crash-history"))?.let {
+        newestIn(File(SharedStorage.logsDir(context), "crash-history"))?.let {
             if (it.length() > 0) return it.readTextTail(8_000)
         }
         return Trail.lastCrash(context)

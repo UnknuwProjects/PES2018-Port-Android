@@ -121,15 +121,21 @@ object UpdateFeed {
         fun nameOf(asset: Map<String, Any?>) = (asset["name"] as? String).orEmpty()
 
         // The APK the workflow names after the tag first, then any declared as
-        // an Android package, then the first .apk in the list.
-        val preferred = assets.firstOrNull {
+        // an Android package, then the first .apk in the list. A release also
+        // carries the compat build for ARMv8.0 phones; each build must only
+        // ever be offered its own variant, so the other one is filtered out
+        // before any of those preferences run.
+        val mine = assets.filter {
+            nameOf(it).contains("compat", ignoreCase = true) == BuildConfig.COMPAT_BUILD
+        }
+        val preferred = mine.firstOrNull {
             nameOf(it).equals("PES2018-recomp-$tag.apk", ignoreCase = true) ||
                 nameOf(it).equals("PES2018-recomp-$versionName.apk", ignoreCase = true)
         }
-        val typed = assets.firstOrNull {
+        val typed = mine.firstOrNull {
             (it["content_type"] as? String)?.contains("package-archive", ignoreCase = true) == true
         }
-        val anyApk = assets.firstOrNull { nameOf(it).endsWith(".apk", ignoreCase = true) }
+        val anyApk = mine.firstOrNull { nameOf(it).endsWith(".apk", ignoreCase = true) }
         val apk = preferred ?: typed ?: anyApk
         val digest = (apk?.get("digest") as? String).orEmpty()
         return Release(

@@ -368,24 +368,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         Trail.note(this, "game: sustained performance mode ${if (noSustained) "off" else "on"}")
         watchThermalStatus()
         // Frame generation pairs a 30 fps game with a 60 Hz screen (PES17_FRAMEGEN).
-        if (prefs.prefer60Hz || prefs.frameGeneration) {
-            val attributes = window.attributes
-            attributes.preferredRefreshRate = 60f
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
-                else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                if (displayObj != null) {
-                    val mode60 = displayObj.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
-                    if (mode60 != null) {
-                        attributes.preferredDisplayModeId = mode60.modeId
-                    }
-                }
-            }
-            window.attributes = attributes
-        }
+        if (prefs.prefer60Hz || prefs.frameGeneration || prefs.force60Fps) request60Hz()
 
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
@@ -719,7 +702,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         // multisampling at all and a game that asks for it may not start, so it stays
         // off for as long as that driver is the one in use, whatever the switch says.
         NativeBridge.nativeSetOption("PES17_NO_MSAA", if (prefs.multisampling && !prefs.maliSx2InUse) "0" else "1")
-        if (prefs.renderScale in 1..3) {
+        if (prefs.renderScale in 1..DeviceProfile.MAX_RENDER_SCALE) {
             NativeBridge.nativeSetOption("PES17_SCALE", prefs.renderScale.toString())
         }
         NativeBridge.nativeSetOption("PES17_STUTTERS", "1")
@@ -742,18 +725,107 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_HEAT_SCALE", if (prefs.heatScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_LOAD_SCALE", if (prefs.loadScale) "1" else "")
         NativeBridge.nativeSetOption("PES17_HINT", if (prefs.perfHint) "" else "0")
-        NativeBridge.nativeSetOption("PES17_NO_CROWD", if (prefs.crowd) "" else "1")
+        NativeBridge.nativeSetOption("PES17_NO_CROWD", if (prefs.crowd == CrowdMode.OFF) "1" else "")
+        // Reduced crowd updates its sprite atlas every other frame. Its master switch lives on
+        // the pause panel's Testing tab: off, the reduced level draws in full
+        // because PES17_CROWD_REDUCED is simply not sent. The switch itself is
+        // always stated, so the boot log can name it either way.
+        NativeBridge.nativeSetOption(
+            "PES17_CROWD_REDUCED",
+            if (prefs.crowd == CrowdMode.REDUCED && prefs.testingCrowdReduced) "1" else "",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_CROWD_REDUCED", if (prefs.testingCrowdReduced) "1" else "0",
+        )
+        // GPU dynamic resolution (the Testing tab): always stated, so the boot
+        // log can name the switch either way. On, it replaces the load-adaptive
+        // rule in the renderer; the heat rule above still applies.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_GPU_DYNRES", if (prefs.testingGpuDynRes) "1" else "0",
+        )
+        // CPU thread affinity (the Testing tab): always stated, so the
+        // boot log can name the switch and the core topology either way.
+        // On is the placement the port already ran with; off pins nothing.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_CPU_AFFINITY", if (prefs.testingCpuAffinity) "1" else "0",
+        )
+        // Display pacing (the Testing tab): always stated, so the boot log
+        // can name the switch, the mechanism and the refresh either way.
+        // On releases presents against the display's refresh grid; every
+        // fallback is the pacing the port already had.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_DISPLAY_PACING", if (prefs.testingDisplayPacing) "1" else "0",
+        )
+        // Bindless descriptors (the Testing tab, off by default): always
+        // stated, so the boot log can name the switch and the path taken.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_BINDLESS", if (prefs.testingBindless) "1" else "0",
+        )
+        // Undistorted HUD (the Testing tab, off by default): always
+        // stated, so the boot log can name the switch and the correction.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_HUD_FIT", if (prefs.testingHudFit) "1" else "0",
+        )
+        // Guest CPU sampler (the Testing tab, off by default): always
+        // stated, so the boot log can name the switch either way. On, the
+        // guest threads are sampled and the hot functions logged every ten
+        // seconds; off, nothing samples.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_GUEST_CPU", if (prefs.testingGuestCpu) "1" else "0",
+        )
+        // Lean pass barriers (the Testing tab, off by default): always
+        // stated, so the boot log can name the switch either way.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_LEAN_BARRIERS", if (prefs.testingLeanBarriers) "1" else "0",
+        )
+        // Quality-first dynamic resolution and adaptive FSR sharpening
+        // (the Testing tab, off by default): always stated, so the boot
+        // log can name each switch either way.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_DYNRES_QUALITY", if (prefs.testingDynResQuality) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_ADAPTIVE_SHARPEN", if (prefs.testingAdaptiveSharpen) "1" else "0",
+        )
+        // Frame generation lite (the Testing tab, off by default): always
+        // stated, so the boot log can name the switch either way.
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_FRAMEGEN_LITE", if (prefs.testingFramegenLite) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_DEEP_QUEUE", if (prefs.testingDeepQueue) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_AMBIENT_CULL", if (prefs.testingAmbientCull) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_CONST_TRIM", if (prefs.testingConstTrim) "1" else "0",
+        )
+        NativeBridge.nativeSetOption(
+            "PES17_TESTING_UPLOAD_TRIM", if (prefs.testingUploadTrim) "1" else "0",
+        )
         NativeBridge.nativeSetOption("PES17_UPSCALER", if (prefs.fsr) "fsr" else "")
         NativeBridge.nativeSetOption("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", prefs.fsrSharpness))
+        pushColorGrade()
         // For trying other caps without a rebuild: a number in files/fps_limit
         // (adb shell "echo 40 > /sdcard/Android/data/com.unknuw.pes2018.unofficial/files/fps_limit") wins over the switch.
         val fpsOverride = try {
             getExternalFilesDir(null)?.let { File(it, "fps_limit") }?.takeIf { it.isFile }?.readText()?.trim()
         } catch (_: Exception) { null }
-        NativeBridge.nativeSetOption("PES17_FRAMEGEN", if (prefs.frameGeneration) "1" else "")
+        // Force 60: the limit is 60 and frame generation is off, so the
+        // 60 is the game's own frames (DeviceProfile.effectiveFrameRate).
+        val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
+            prefs.force60Fps, prefs.fpsLimit, prefs.frameGeneration,
+        )
+        Trail.note(
+            this,
+            "game: frame rate ${if (prefs.force60Fps) "forced 60" else "$effectiveFps"} fps" +
+                if (effectiveFrameGen) " with frame generation" else "",
+        )
+        NativeBridge.nativeSetOption("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
         val fpsLimit = when {
-            prefs.frameGeneration -> "30"
-            prefs.fpsLimit < 60 -> prefs.fpsLimit.toString()
+            effectiveFrameGen -> "30"
+            effectiveFps < 60 -> effectiveFps.toString()
             else -> ""
         }
         NativeBridge.nativeSetOption("PES17_FPS_LIMIT", fpsOverride?.takeIf { it.isNotEmpty() } ?: fpsLimit)
@@ -762,6 +834,8 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             if (prefs.widescreen) String.format(Locale.US, "%.4f", screenAspect()) else "",
         )
         NativeBridge.nativeSetOption("PES17_FILL_SCREEN", if (prefs.fillScreen) "1" else "")
+        // The replay-skip assist (Settings > Controls), off unless asked for.
+        NativeBridge.nativeSetOption("PES17_REPLAY_EDGE_WIDE", if (prefs.replayEdgeWide) "1" else "")
         NativeBridge.nativeSetOption("PES17_NO_SHADOW", if (prefs.lowMemory) "1" else "")
         // Full synchronous precompile at boot when the player asked for it in
         // Settings; otherwise the tiered instant-boot budget + background warmup.
@@ -770,25 +844,36 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
             "PES17_TEXTURE_BUDGET_MB",
             if (prefs.textureBudgetMB > 0) prefs.textureBudgetMB.toString() else "",
         )
-        // Both caches live in the app's own folder and make the second start
-        // of a level far quicker than the first.
-        val extDir = getExternalFilesDir(null)
-        val shaderCacheFile = if (extDir != null) File(extDir, "shader_cache.bin") else File(filesDir, "shader_cache.bin")
-        if (!shaderCacheFile.exists()) {
-            val internalCache = File(filesDir, "shader_cache.bin")
-            val legacyShaders = File(filesDir, "shaders")
-            if (internalCache.exists() && internalCache.length() > 0) {
-                internalCache.copyTo(shaderCacheFile, overwrite = true)
-            } else if (legacyShaders.exists() && legacyShaders.length() > 0) {
-                legacyShaders.copyTo(shaderCacheFile, overwrite = true)
-            } else {
-                adoptRicherSeed(shaderCacheFile)
-            }
-        } else {
-            // A fuller bundled seed replaces a thinner installed cache, so a
-            // recorded playthrough shipped in the APK actually reaches play.
-            adoptRicherSeed(shaderCacheFile)
+        // The shader cache lives beside the game, in the shared base's
+        // cache folder: it is months of recorded pipelines, and an
+        // uninstall must not take it. Caches from the app's own folders
+        // (where it lived before) merge in as a union and are removed.
+        val shaderCacheFile = File(SharedStorage.cacheDir(this), "shader_cache.bin")
+        for (old in listOfNotNull(
+            getExternalFilesDir(null)?.let { File(it, "shader_cache.bin") },
+            File(filesDir, "shader_cache.bin"),
+            File(filesDir, "shaders"),
+        )) {
+            SharedStorage.mergeShaderCache(old, shaderCacheFile)
         }
+        // The skipped-pipelines list sits beside the shader cache; the same
+        // move, unioned record by record.
+        val skippedFile = File(shaderCacheFile.parentFile, "skipped_pipelines.bin")
+        for (old in listOfNotNull(
+            getExternalFilesDir(null)?.let { File(it, "skipped_pipelines.bin") },
+            File(filesDir, "skipped_pipelines.bin"),
+        )) {
+            SharedStorage.mergeSkippedPipelines(old, skippedFile)
+        }
+        // The bundled seed merges into the player's cache as a union, so
+        // a recorded playthrough shipped in the APK reaches play without
+        // ever thinning a cache the player grew themselves.
+        mergeBundledSeed(shaderCacheFile)
+        // Telemetry is a log: it belongs with the logs beside the game.
+        NativeBridge.nativeSetOption(
+            "PES17_TELEMETRY_PATH",
+            File(SharedStorage.logsDir(this), "telemetry.csv").absolutePath,
+        )
         NativeBridge.nativeSetOption("PES17_PIPELINE_CACHE", "${filesDir.absolutePath}/pipeline.cache")
         NativeBridge.nativeSetOption("PES17_SHADER_CACHE", shaderCacheFile.absolutePath)
         // Textures converted for the GPU (BC to ASTC) in earlier sessions,
@@ -804,51 +889,31 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativePadEnabled(prefs.gamepadEnabled)
     }
 
-    private data class SeedCounts(val magic: Int, val version: Int, val shaders: Int, val pipelines: Int)
-
-    private fun readSeedCounts(stream: java.io.InputStream): SeedCounts? = try {
-        stream.use {
-            val head = ByteArray(16)
-            var read = 0
-            while (read < 16) {
-                val n = it.read(head, read, 16 - read)
-                if (n <= 0) break
-                read += n
-            }
-            if (read < 16) null
-            else {
-                val words = java.nio.ByteBuffer.wrap(head).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
-                SeedCounts(words[0], words[1], words[2], words[3])
-            }
-        }
-    } catch (_: Exception) {
-        null
-    }
-
-    // The APK ships a recorded seed; a fuller one wins over a thinner
-    // installed cache, whichever side it came from. Headers compared, never
-    // trusted blindly; a foreign or corrupt file is left alone.
-    private fun adoptRicherSeed(target: File) {
-        val seed = try {
-            readSeedCounts(assets.open("shader_cache.bin"))
-        } catch (_: Exception) {
-            null
-        } ?: return
-        val have = if (target.exists() && target.length() >= 16) {
-            try {
-                readSeedCounts(target.inputStream())
-            } catch (_: Exception) {
-                null
-            }
-        } else null
-        val take = have == null ||
-            (seed.magic == have.magic && seed.version == have.version && seed.pipelines > have.pipelines)
-        if (!take) return
+    // The APK ships a recorded shader seed; merging it into the player's
+    // cache (ShaderSeed) means a fresh install prewarms from the recording
+    // instead of compiling through its first matches, and an update never
+    // replaces what the player already recorded.
+    private fun mergeBundledSeed(target: File) {
         try {
-            assets.open("shader_cache.bin").use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            val seed = assets.open("shader_cache.bin").use { it.readBytes() }
+            val user = if (target.exists()) target.readBytes() else null
+            when (val decision = ShaderSeed.decide(seed, user)) {
+                is ShaderSeed.Decision.Keep -> Unit
+                is ShaderSeed.Decision.Write -> {
+                    val tmp = File(target.parentFile, target.name + ".seed.tmp")
+                    tmp.writeBytes(decision.bytes)
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                        tmp.delete()
+                    }
+                    android.util.Log.i(
+                        "PES17",
+                        "Shader seed: cache now ${decision.shaders} shaders / " +
+                            "${decision.pipelines} pipelines " +
+                            "(+${decision.addedShaders} / +${decision.addedPipelines} from the seed)",
+                    )
+                }
             }
-            android.util.Log.i("PES17", "Shader seed: bundled ${seed.pipelines} pipelines replaces ${have?.pipelines ?: 0}")
         } catch (_: Exception) {
         }
     }
@@ -871,19 +936,24 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
      * that knows every way in and out (Resume, Quit, Back, the hamburger,
      * and the hand-off to the pad editor, which holds its own pause).
      */
-    private fun showMenu() {
+    private fun showMenu(fromPad: Boolean = false) {
         if (overlay.editing) return
-        if (panelOpen) closePanel() else openPanel()
+        if (panelOpen) closePanel() else openPanel(fromPad)
     }
 
-    private fun openPanel() {
+    private fun openPanel(fromPad: Boolean = false) {
         if (pausePanel == null) pausePanel = PausePanel(this, root, prefs, this)
-        pausePanel?.open()
+        pausePanel?.open(fromPad)
+        // Releases are consumed by the panel, so nothing held on the
+        // way in may stay held in the match.
+        pads.releaseHeld()
         NativeBridge.nativeSetPaused(true)
     }
 
     private fun closePanel() {
         pausePanel?.close()
+        thumbClicksHeld.clear()
+        pads.releaseHeld()
         NativeBridge.nativeSetPaused(false)
         goFullscreen()
     }
@@ -895,12 +965,92 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     override fun panelEditControls() {
         // No resume on the way out: the editor takes the pause over.
         pausePanel?.close()
+        pads.releaseHeld()
         beginEditing()
     }
 
     override fun panelApplyRestart(values: QuickGraphics.Values) {
         startActivity(QuickGraphics.relaunchIntent(this, values))
         quit()
+    }
+
+    /** Ask the display for its 60 Hz mode, at boot or when framegen turns on live. */
+    private fun request60Hz() {
+        val attributes = window.attributes
+        attributes.preferredRefreshRate = 60f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val displayObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display
+            else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            if (displayObj != null) {
+                val mode60 = displayObj.supportedModes.firstOrNull { kotlin.math.abs(it.refreshRate - 60f) < 1f }
+                if (mode60 != null) {
+                    attributes.preferredDisplayModeId = mode60.modeId
+                }
+            }
+        }
+        window.attributes = attributes
+    }
+
+    /**
+     * The panel's live settings into the running match: the same switches
+     * applyOptions sends at boot, for the settings whose consumers read
+     * them per frame. Frame generation, the FPS limit and force 60 move
+     * together, as one effective pair, so the presenter never sees a
+     * mismatched frame of either.
+     */
+    override fun panelLivePreview(values: QuickGraphics.Values) {
+        if (!NativeBridge.isLoaded()) return
+        fun send(key: String, value: String) = NativeBridge.nativeSetOption(key, value)
+        fun flag(key: String, on: Boolean) = send(key, if (on) "1" else "0")
+        send("PES17_SCENE_SCALE", String.format(Locale.US, "%.4f", values.scene / 100.0))
+        send("PES17_BALL_SCALE", String.format(Locale.US, "%.2f", values.ballScale / 100.0))
+        flag("PES17_HEAT_SCALE", values.heat)
+        flag("PES17_LOAD_SCALE", values.loadScale)
+        send("PES17_NO_CROWD", if (values.crowd == CrowdMode.OFF) "1" else "")
+        send(
+            "PES17_CROWD_REDUCED",
+            if (values.crowd == CrowdMode.REDUCED && values.testingCrowdReduced) "1" else "",
+        )
+        flag("PES17_TESTING_CROWD_REDUCED", values.testingCrowdReduced)
+        flag("PES17_TESTING_GPU_DYNRES", values.testingGpuDynRes)
+        flag("PES17_TESTING_DISPLAY_PACING", values.testingDisplayPacing)
+        flag("PES17_TESTING_HUD_FIT", values.testingHudFit)
+        flag("PES17_TESTING_LEAN_BARRIERS", values.testingLeanBarriers)
+        flag("PES17_TESTING_DYNRES_QUALITY", values.testingDynResQuality)
+        flag("PES17_TESTING_ADAPTIVE_SHARPEN", values.testingAdaptiveSharpen)
+        flag("PES17_TESTING_FRAMEGEN_LITE", values.testingFramegenLite)
+        flag("PES17_TESTING_AMBIENT_CULL", values.testingAmbientCull)
+        flag("PES17_TESTING_CONST_TRIM", values.testingConstTrim)
+        flag("PES17_TESTING_UPLOAD_TRIM", values.testingUploadTrim)
+        send("PES17_UPSCALER", if (values.fsr) "fsr" else "")
+        send("PES17_FSR_SHARPNESS", String.format(Locale.US, "%.1f", values.fsrSharpness))
+        val (effectiveFps, effectiveFrameGen) = DeviceProfile.effectiveFrameRate(
+            values.force60Fps, values.fps, values.frameGeneration,
+        )
+        if (effectiveFrameGen || values.force60Fps) request60Hz()
+        send("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
+        send(
+            "PES17_FPS_LIMIT",
+            when {
+                effectiveFrameGen -> "30"
+                effectiveFps < 60 -> effectiveFps.toString()
+                else -> ""
+            },
+        )
+        send("PES17_FILL_SCREEN", if (values.fillScreen) "1" else "")
+        send(
+            "PES17_TEXTURE_BUDGET_MB",
+            if (values.textureBudgetMB > 0) values.textureBudgetMB.toString() else "",
+        )
+    }
+
+    /** The footer's Save: store the live settings, nothing restarts. */
+    override fun panelSaveLive(values: QuickGraphics.Values) {
+        values.storeLive(prefs)
+        Trail.note(this, "game: live settings saved from the panel")
     }
 
     override fun panelSetTouchControls(on: Boolean) = setTouchControls(on)
@@ -915,6 +1065,22 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         hudContainer.visibility = if (prefs.showStats) View.VISIBLE else View.GONE
     }
 
+    override fun panelColorGradeChanged() = pushColorGrade()
+
+    /** The stored grade into the presenter, in color_grade.h's units. */
+    private fun pushColorGrade() {
+        if (!NativeBridge.isLoaded()) return
+        NativeBridge.nativeSetColorGrade(
+            prefs.gradeBrightness / 100f,
+            prefs.gradeContrast / 100f,
+            prefs.gradeSaturation / 100f,
+            prefs.gradeTemperature / 50f,
+            prefs.gradeTint / 50f,
+            prefs.gradeGamma / 100f,
+            prefs.gradeSharpness / 100f,
+        )
+    }
+
     override fun panelMacroPressed() {
         if (Macro.playing) Macro.stopPlayback() else pickMacro()
     }
@@ -923,6 +1089,12 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         // The panel stays open behind the driver screen, and onResume keeps
         // the match paused while it is.
         startActivity(Intent(this, DriverActivity::class.java))
+    }
+
+    override fun panelOpenGamepadMapping() {
+        // The panel stays open behind the mapping screen; onResume reads
+        // the profiles back and renumbers the pads under them.
+        startActivity(Intent(this, GamepadMappingActivity::class.java))
     }
 
     /** A physical pad took over: the touch pad is out of the way until the screen is touched. */
@@ -1023,21 +1195,100 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
 
     // ---- input ------------------------------------------------------------------------
 
+    /** Stick clicks currently held by player 1's pad, for the panel combo. */
+    private val thumbClicksHeld = mutableSetOf<Int>()
+
+    private fun isPadEvent(event: KeyEvent): Boolean =
+        event.source and android.view.InputDevice.SOURCE_GAMEPAD ==
+            android.view.InputDevice.SOURCE_GAMEPAD ||
+            event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
+            android.view.InputDevice.SOURCE_JOYSTICK ||
+            // Some pads report the d-pad under its own source alone;
+            // without this its keys took the keyboard branch and any
+            // pad, not just player 1's, could walk the panel.
+            event.source and android.view.InputDevice.SOURCE_DPAD ==
+            android.view.InputDevice.SOURCE_DPAD
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The dialogs, the editor and the pause panel come first; a pad
-        // should not play the match through a menu. While the panel is open
-        // the event falls through to its widgets, which is what makes the
-        // panel pad-navigable.
-        if (started && !overlay.editing && !panelOpen && pads.onKey(event)) {
+        // should not play the match through a menu.
+        if (overlay.editing) {
+            // The combo picker answers DPAD_CENTER/BACK, not a pad's
+            // A/B; B with no dialog open is the way out of the editor.
+            return super.dispatchKeyEvent(ControlEditPanel.editorKey(event))
+        }
+        if (panelOpen) {
+            if (isPadEvent(event)) {
+                // Only player 1's pad drives the panel, and only while
+                // pads are switched on. Every other pad is consumed
+                // here, so it can neither navigate nor reach the match.
+                if (prefs.gamepadEnabled && pads.slotForDevice(event.deviceId) == 0) {
+                    pausePanel?.handleKeyEvent(event)
+                }
+                return true
+            }
+            // A keyboard drives it too; its other keys fall through.
+            if (pausePanel?.handleKeyEvent(event) == true) return true
+            return super.dispatchKeyEvent(event)
+        }
+        if (started && !overlay.editing && isPadEvent(event)) {
+            // A pad's Back never opens the panel: player 1's L3+R3 is
+            // the pad's way in, and no other pad has one.
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
+            if (prefs.gamepadEnabled && !Macro.playing &&
+                (event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBL ||
+                    event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBR) &&
+                pads.slotForDevice(event.deviceId) == 0
+            ) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        thumbClicksHeld.add(event.keyCode)
+                        if (thumbClicksHeld.size == 2 && event.repeatCount == 0) {
+                            thumbClicksHeld.clear()
+                            hideTouchForPad()
+                            openPanel(fromPad = true)
+                            return true
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> thumbClicksHeld.remove(event.keyCode)
+                }
+                // A lone stick click falls through: L3/R3 keep their
+                // game functions. (R3 was assumed to skip the menu music;
+                // on device it does not, and no such binding has been
+                // found in the title -- the press reaches the guest and
+                // is logged there, so the next run can tell.)
+            }
+        }
+        if (started && !overlay.editing && pads.onKey(event)) {
             if (event.action == KeyEvent.ACTION_DOWN) hideTouchForPad()
             return true
         }
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (started && !overlay.editing && !panelOpen && pads.onMotion(event)) return true
-        return super.onGenericMotionEvent(event)
+    /**
+     * Motion is caught at dispatch, before the view hierarchy: the
+     * focused surface, scroll page or slider gets first refusal in
+     * onGenericMotionEvent, and a pad whose d-pad is a hat (motion,
+     * not keys) then never reaches the panel at all -- L1/R1 switched
+     * tabs while the d-pad and sticks did nothing.
+     */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.source and android.view.InputDevice.SOURCE_JOYSTICK ==
+            android.view.InputDevice.SOURCE_JOYSTICK
+        ) {
+            if (panelOpen) {
+                // Sticks follow the same rule as keys: player 1
+                // navigates, every other pad is consumed before the
+                // match sees it.
+                if (prefs.gamepadEnabled && pads.slotForDevice(event.deviceId) == 0) {
+                    pausePanel?.handleMotionEvent(event)
+                }
+                return true
+            }
+            if (started && !overlay.editing && pads.onMotion(event)) return true
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     // ---- lifecycle ---------------------------------------------------------------------
@@ -1058,6 +1309,9 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeRestoreMemory()
         pads.firstSlot = if (prefs.padAsPlayer2 && prefs.developerTools) 1 else 0
         pads.setEnabled(prefs.gamepadEnabled)
+        // The mapping screen (another process) may have rewritten the pad
+        // profiles meanwhile; a changed file renumbers under the new mapping.
+        pads.reloadProfilesIfChanged()
         pads.refreshDevices()
         // The pad may have been arranged in Settings meanwhile (ControlsEditorActivity,
         // another process): this run saved its own copy on the way out, so read it back.
@@ -1372,7 +1626,7 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
     private fun warnIfPowerSaving() {
         val power = getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager ?: return
         if (power.isPowerSaveMode)
-            android.widget.Toast.makeText(this, "Battery Saver is on: the game runs slower and less smoothly. Turn it off for 60 fps.",
+            android.widget.Toast.makeText(this, R.string.battery_saver_on,
                 android.widget.Toast.LENGTH_LONG).show()
     }
 

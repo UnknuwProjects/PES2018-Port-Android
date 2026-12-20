@@ -234,7 +234,13 @@ class TouchOverlayView @JvmOverloads constructor(
             if (!element.visible) continue
             val on = held.contains(element.id) || toggled.contains(element.id)
             when (element.kind) {
-                ControlKind.BUTTON -> if (on) buttons = buttons or element.value
+                ControlKind.BUTTON -> if (on) {
+                    // A combo button's value is the OR of its buttons, with
+                    // any trigger it holds carried as a flag (PadButtons).
+                    buttons = buttons or PadButtons.guestMask(element.value)
+                    if (PadButtons.holdsLeftTrigger(element.value)) leftTrigger = 255
+                    if (PadButtons.holdsRightTrigger(element.value)) rightTrigger = 255
+                }
                 ControlKind.TRIGGER -> if (on) {
                     if (element.value == 0) leftTrigger = 255 else rightTrigger = 255
                 }
@@ -900,8 +906,15 @@ class TouchOverlayView @JvmOverloads constructor(
             stroke.strokeWidth = max(1.5f, r * 0.055f)
             canvas.drawCircle(cx, cy, r - stroke.strokeWidth * 0.5f, stroke)
             text.color = shade(alpha, pressed, faded)
-            text.textSize = r * (if (element.label.length > 2) 0.52f else 0.8f)
-            canvas.drawText(element.label, cx, cy - (text.descent() + text.ascent()) * 0.5f, text)
+            // A combo's label is its buttons ("R1+X", longer with four):
+            // shrink it to the circle instead of spilling over the edge.
+            text.textSize = r * when {
+                label.length <= 2 -> 0.8f
+                label.length <= 5 -> 0.52f
+                label.length <= 8 -> 0.40f
+                else -> 0.30f
+            }
+            canvas.drawText(label, cx, cy - (text.descent() + text.ascent()) * 0.5f, text)
         }
     }
 

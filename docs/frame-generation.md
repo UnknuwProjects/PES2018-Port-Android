@@ -39,8 +39,9 @@ the field there follows the pitch, and at the ball's halfway point that vector l
 both ends and agrees. Taking the previous frame where the ends disagree keeps the ball solid;
 the ball then moves at 30 while the pitch moves at 60.
 
-The ball at 60 (2026-10-26, checked on the S20 FE): the renderer knows the ball's draw (4020
-indices, vertex shader 5867DE0B52B6EFCE, the one `PES17_BALL_SCALE` enlarges), so for that draw it
+The ball at 60 (2026-10-26, checked on the S20 FE): the renderer knows the ball's draw (vertex
+shader 5867DE0B52B6EFCE at a ball-model index count from `ball_draw.h` -- PES 2017's 4020 matched
+nothing in this title, whose ball000 is 3618; the one `PES17_BALL_SCALE` enlarges), so for that draw it
 runs 24 of the ball's vertices through the vertex shader on the CPU (`NoteBall` in
 renderer_draw.cpp), divides by w and applies the viewport: the ball's exact centre and radius in
 the frame's pixels, handed to framegen by frame serial. The warp then copies the ball from the
@@ -48,6 +49,20 @@ current frame to the midpoint of its two centres and fills the spots it left and
 the frame where it is not. In live play the ball is found in about 600 of every 600 frames
 (radius 6-9 pixels); where it is not (kick-off, replays) the hold above applies. Its shadow is
 still held at 30.
+
+The lite rule (`PES17_TESTING_FRAMEGEN_LITE=1`, the pause panel's Testing tab, off by
+default) spends less of the same generator: no made frame in a menu, where the warp trusts
+no motion and the made frame only held the previous one; none for a pair that missed its
+blank (three blanks apart, against the plain five) or lost a frame between its two, so the
+real frame shows at once instead of a stale midpoint first; a still interface kept as drawn
+where its two ends agree closely, instead of losing to a field vector that agrees with
+itself over the pitch; and no second fetch where two candidate vectors are near enough the
+same. The presenter report counts the pairs stood down. What it does not change: the cost
+in a match is still the whole 1280x720 frame whatever the scene scale (the made frame is
+made from the finished picture, HUD included), roughly thirteen million texture taps and a
+full-frame copy per made frame by the passes' own arithmetic, and that cost is not in the
+render-pass timestamps dynamic resolution steers by -- its 78% budget is the headroom the
+generator and the present upscale live in.
 
 Checked on a Mac (`tools/framegen_check.sh before.ppm truth.ppm after.ppm [made.ppm]`, which runs
 the same framegen.cpp on MoltenVK) with frames from a phone recording of live play: the made

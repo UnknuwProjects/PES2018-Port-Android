@@ -20,7 +20,8 @@ namespace spirv
     // Only what the translator needs; the values are from the specification.
     enum class Op : uint16_t
     {
-        Nop = 0, Name = 5, MemberName = 6, ExtInstImport = 11, ExtInst = 12,
+        Nop = 0, Name = 5, MemberName = 6, Extension = 10,
+        ExtInstImport = 11, ExtInst = 12,
         MemoryModel = 14, EntryPoint = 15, ExecutionMode = 16, Capability = 17,
         TypeVoid = 19, TypeBool = 20, TypeInt = 21, TypeFloat = 22,
         TypeVector = 23, TypeMatrix = 24, TypeImage = 25, TypeSampler = 26,
@@ -78,6 +79,17 @@ namespace spirv
         Block = 2, BufferBlock = 3, ArrayStride = 6, BuiltIn = 11,
         NonWritable = 24, Location = 30, Binding = 33, DescriptorSet = 34,
         Offset = 35,
+        // SPV_EXT_descriptor_indexing: the decorated id is not dynamically
+        // uniform, so the driver must not assume one descriptor per draw.
+        NonUniform = 5300,
+    };
+
+    // SPV_EXT_descriptor_indexing's capabilities.
+    enum class Capability : uint32_t
+    {
+        ShaderNonUniform = 5301,
+        RuntimeDescriptorArray = 5302,
+        SampledImageArrayNonUniformIndexing = 5307,
     };
 
     enum class BuiltIn : uint32_t
@@ -97,6 +109,15 @@ namespace spirv
 
         std::vector<uint32_t>& Capabilities()  { return m_capabilities; }
         void RequireCapability(uint32_t capability);
+        // An OpExtension, once however often asked. The bindless variant
+        // names SPV_EXT_descriptor_indexing, which the extension requires
+        // even where its capabilities are core.
+        void RequireExtension(const char* name);
+        // The header's version word. 1.0 unless raised: descriptor indexing's
+        // runtime arrays are a Vulkan 1.1 / SPIR-V 1.3 environment, so the
+        // bindless variant says 1.3 (the entry point interface is still only
+        // Input and Output there; 1.4 would want every global listed).
+        void SetVersion(uint32_t version) { m_version = version; }
         std::vector<uint32_t>& Preamble()      { return m_preamble; }
         std::vector<uint32_t>& EntryPoints()   { return m_entryPoints; }
         std::vector<uint32_t>& ExecutionModes(){ return m_executionModes; }
@@ -142,7 +163,9 @@ namespace spirv
     private:
         Id m_nextId = 1;
         Id m_glslSet = 0;
-        std::vector<uint32_t> m_capabilities, m_preamble, m_entryPoints,
+        uint32_t m_version = 0x00010000u;   // SPIR-V 1.0
+        std::vector<std::string> m_extensionNames;
+        std::vector<uint32_t> m_capabilities, m_extensions, m_preamble, m_entryPoints,
                               m_executionModes, m_debug, m_decorations,
                               m_declarations, m_code;
 

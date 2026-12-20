@@ -249,6 +249,23 @@ bool android::input::Poll(uint32_t user, Pad& out)
     return any;
 }
 
+uint16_t android::input::Buttons(uint32_t user)
+{
+    if (user >= 4) return 0;
+    uint16_t buttons = 0;
+    if (user == 0)
+    {
+        std::lock_guard lock(g_touch.lock);
+        if (g_touch.connected) buttons |= g_touch.pad.buttons;
+    }
+    if (HardwarePadEnabled())
+    {
+        std::lock_guard lock(g_hardware[user].lock);
+        if (g_hardware[user].connected) buttons |= g_hardware[user].pad.buttons;
+    }
+    return buttons;
+}
+
 void android::input::Rumble(uint32_t user, uint16_t low, uint16_t high)
 {
     if (g_rumble) g_rumble(user, low, high);

@@ -71,12 +71,16 @@ namespace vk::textures
     uint64_t UploadData(const gpu::TextureData& data, uint32_t xenosFormat,
                         const char** error);
 
-    // One combined image sampler per fetch slot, with a 1x1 image standing in for
-    // every unbound slot, because the layout declares all thirty-two whatever the
-    // shader samples. `kinds`, when given, says what the shaders declare each
-    // slot as (see shader::Translation::textureKinds); a texture of another kind
-    // is bound as a fallback of the declared one instead.
-    void* DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds = nullptr);
+    // One combined image sampler per fetch slot; a 1x1 fallback stands in
+    // for unbound slots and for a texture of the wrong kind (`kinds`).
+    // `declared` masks the slots the shaders declare: with the bindless
+    // switch on a pooled set is reused and only needed slots are written.
+    // With the descriptor table running the set is the table's, the same
+    // every draw, and `indices` takes each slot's entry in its kind's array
+    // (zero, the fallback, where a slot is undeclared or unbound) for the
+    // draw to push.
+    void* DescriptorSet(const uint64_t ids[kSlots], const uint8_t* kinds = nullptr,
+                        uint32_t declared = ~0u, uint32_t* indices = nullptr);
 
     bool Readback(uint64_t id, std::vector<uint8_t>& bytes, const char** error);
 
@@ -105,7 +109,9 @@ namespace vk::textures
     // EndSubmission the last one; each returns the VkCommandBuffer to submit
     // ahead of the segment's draws, or null when nothing was uploaded. Outside
     // a submission, an upload is submitted and waited for on its own.
-    constexpr uint32_t kUploadSlots = 4;
+    // One per renderer submission slot at its deepest (the deep queue's
+    // six; three with the switch off, and the rest simply never open).
+    constexpr uint32_t kUploadSlots = 6;
     void BeginUploads(uint32_t slot);
     void* EndSegment();
     void* EndSubmission();

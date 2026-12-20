@@ -142,6 +142,7 @@ if(WIN32)
     target_link_options(version-test PRIVATE -static)
     target_link_options(xmp-test PRIVATE -static)
     target_link_options(skipped-keys-test PRIVATE -static)
+    target_link_options(bindless-test PRIVATE -static)
 endif()
 
 # ---- the dynamic scene scale -------------------------------------------------
@@ -153,6 +154,26 @@ add_executable(dynamic-scale-test
 target_include_directories(dynamic-scale-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME dynamic-scale COMMAND dynamic-scale-test)
 
+# ---- the CPU topology behind thread affinity ---------------------------------
+# Which cores are prime, performance and worker, from each core's top clock
+# (runtime/cpu_topology.h). Header-only arithmetic over fake clock tables:
+# 4+4, 2+6, 1+3+4, uniform, and readings that must pin nothing.
+add_executable(cpu-topology-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/cpu_topology_test.cpp")
+target_include_directories(cpu-topology-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME cpu-topology COMMAND cpu-topology-test)
+
+# ---- the display pacing scheduler --------------------------------------------
+# Presents released against the refresh grid the present wait measures
+# (runtime/gpu/vulkan/display_pacing.h). Header-only arithmetic over fake
+# timestamps: 60 on 60 Hz, 30 on 60 and 120 Hz, frame generation's pair on
+# alternate blanks, a missed blank, a stall, a refresh change, and the
+# cadences that must plan nothing.
+add_executable(display-pacing-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/display_pacing_test.cpp")
+target_include_directories(display-pacing-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME display-pacing COMMAND display-pacing-test)
+
 # ---- the presenter's fit -----------------------------------------------------
 # Where the frame lands in a window of another shape (runtime/gpu/vulkan/
 # present_fit.h): fitted at its own proportions with bars, stretched over the
@@ -162,6 +183,27 @@ add_executable(present-fit-test
     "${CMAKE_CURRENT_SOURCE_DIR}/present_fit_test.cpp")
 target_include_directories(present-fit-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME present-fit COMMAND present-fit-test)
+
+# ---- the undistorted interface ----------------------------------------------
+# The HUD-fit correction under PES17_ASPECT (runtime/gpu/vulkan/hud_fit.h):
+# the pre-shrink factors for a wide phone and for tablets, the
+# classification that decides which draws take them, and the
+# viewport/scissor arithmetic. Header-only arithmetic.
+add_executable(hud-fit-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/hud_fit_test.cpp")
+target_include_directories(hud-fit-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME hud-fit COMMAND hud-fit-test)
+
+# ---- ambient culling ---------------------------------------------------------
+# The stadium-dressing cull (runtime/gpu/vulkan/ambient_cull.h): exact-tuple
+# classification behind the ball/interface/crowd denylist, the small-target
+# and primitive guards, the census window and the per-frame cap -- and the
+# stage-A guarantee that the verified table is empty, so nothing culls yet.
+# Header-only arithmetic.
+add_executable(ambient-cull-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/ambient_cull_test.cpp")
+target_include_directories(ambient-cull-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME ambient-cull COMMAND ambient-cull-test)
 
 # ---- the disc table ----------------------------------------------------------
 # The root of the disc as one table from an image or an extracted folder
@@ -179,6 +221,19 @@ target_include_directories(disc-table-test PRIVATE
     "${PES17_RUNTIME}" "${CMAKE_CURRENT_SOURCE_DIR}/../launcher")
 add_test(NAME disc-table COMMAND disc-table-test)
 
+# ---- bindless descriptors --------------------------------------------------
+# The descriptor table's entry lifetime and the pooled sets' write plan
+# (runtime/gpu/vulkan/bindless_table.h, descriptor_reuse.h), and the SPIR-V
+# the translator emits for each form, from a fabricated two-fetch program:
+# runtime arrays at the bindings of their kinds, indexed by the pushed
+# per-slot index, against one variable per slot as before.
+add_executable(bindless-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/bindless_test.cpp"
+    "${PES17_RUNTIME}/gpu/vulkan/shader_translator.cpp"
+    "${PES17_RUNTIME}/gpu/vulkan/spirv.cpp")
+target_include_directories(bindless-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME bindless COMMAND bindless-test)
+
 # ---- the disc backend ------------------------------------------------------
 # The file layer's drive over an image, as NtCreateFile makes it (runtime/
 # kernel/disc_paths.h over the disc table): a guest path split and resolved,
@@ -192,3 +247,65 @@ add_executable(disc-backend-test
     "${PES17_RUNTIME}/kernel/disc_table.cpp")
 target_include_directories(disc-backend-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME disc-backend COMMAND disc-backend-test)
+
+# ---- the guest CPU sampler's aggregation -------------------------------------
+# Leaf and inclusive counts over sampled stacks (runtime/profile_agg.h): a
+# repeated stack address once a sample, zero frames skipped, the top cut and
+# the percentages the ten-second guest-cpu report prints. Header-only.
+add_executable(profile-agg-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/profile_agg_test.cpp")
+target_include_directories(profile-agg-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME profile-agg COMMAND profile-agg-test)
+
+# ---- the renderer work trims ----------------------------------------------
+# When a pass may leave its begin barrier out, when a resolve may copy
+# instead of blit, and when the stencil state needs emitting
+# (runtime/gpu/vulkan/pass_trim.h). Header-only arithmetic.
+add_executable(pass-trim-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/pass_trim_test.cpp")
+target_include_directories(pass-trim-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME pass-trim COMMAND pass-trim-test)
+
+# ---- adaptive FSR sharpening -------------------------------------------------
+# The RCAS stop count as a function of the scene scale and the stretch to
+# the window, and when a near-1x picture is left to the blit
+# (runtime/gpu/vulkan/sharpen.h). Header-only arithmetic.
+add_executable(sharpen-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/sharpen_test.cpp")
+target_include_directories(sharpen-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME sharpen COMMAND sharpen-test)
+
+# ---- frame generation's pairing rule ----------------------------------------
+# When a made frame is worth making: the plain five-blank rule and the lite
+# rule's menu stand-down, three-blank lateness and dropped-frame gap
+# (runtime/gpu/vulkan/framegen_policy.h). Header-only arithmetic.
+add_executable(framegen-policy-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/framegen_policy_test.cpp")
+target_include_directories(framegen-policy-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME framegen-policy COMMAND framegen-policy-test)
+
+# ---- the colour grade -------------------------------------------------------
+# Neutral is the identity, each slider moves the picture as labelled,
+# ranges clamp (runtime/gpu/vulkan/color_grade.h). Header-only
+# arithmetic, mirrored by the fragment shader.
+add_executable(color-grade-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/color_grade_test.cpp")
+target_include_directories(color-grade-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME color-grade COMMAND color-grade-test)
+
+# ---- live panel settings -----------------------------------------------------
+# The switch registry a mid-match panel change travels through (runtime/env.h):
+# seeded from the environment, unset apart from off, updated in place.
+add_executable(live-settings-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/live_settings_test.cpp")
+target_include_directories(live-settings-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME live-settings COMMAND live-settings-test)
+
+# ---- the replay-skip gate --------------------------------------------------
+# Which states may force or inject DEMO_SKIP (runtime/replay_skip.h):
+# demo mode 2 only, live play never, one injection per press.
+# Header-only.
+add_executable(replay-skip-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/replay_skip_test.cpp")
+target_include_directories(replay-skip-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME replay-skip COMMAND replay-skip-test)

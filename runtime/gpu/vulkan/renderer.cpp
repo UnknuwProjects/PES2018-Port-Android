@@ -32,6 +32,7 @@ bool vk::renderer::DumpingDraws() { return false; }
 #endif
 #include "display_table.h"
 #include "texture_cache.h"
+#include "upscaler.h"
 #include "../memory_watch.h"
 #include "../../guest_memory.h"
 #include "../../crash.h"
@@ -102,6 +103,9 @@ static void RollbackInitialise()
         vkDestroyQueryPool(g.device, g.guestQueries, nullptr);
         g.guestQueries = VK_NULL_HANDLE;
     }
+    for (auto& timing : g.passTiming)
+        if (timing.pool) { vkDestroyQueryPool(g.device, timing.pool, nullptr); timing.pool = VK_NULL_HANDLE; }
+    g.timingOn = false;
     if (g.setupCommands)
     {
         vkDestroyCommandPool(g.device, g.setupCommands, nullptr);
@@ -139,6 +143,16 @@ bool vk::renderer::Initialise()
     g.queue = static_cast<VkQueue>(vk::pipeline::Queue());
     if (!g.device || !g.queue) { RollbackInitialise(); return false; }
     if (!vk::textures::Initialise()) { RollbackInitialise(); return false; }
+
+    // The deep queue (PES17_TESTING_DEEP_QUEUE, the Testing tab, off by
+    // default): six submission slots instead of three, settled for good
+    // once the arena below says whether it can feed them. The slots are
+    // made for the depth asked for; a fallback leaves the extra ones idle
+    // rather than unmaking them, and Shutdown still destroys the lot.
+    g.deepQueue = env::Flag("PES17_TESTING_DEEP_QUEUE");
+    g.frameSlots = g.deepQueue ? kMaxFrameSlots : kFrameSlots;
+    g.slot = g.frameSlots - 1;   // BeginFrame moves on before it records
+    const uint32_t requestedSlots = g.frameSlots;
 
     vkGetPhysicalDeviceMemoryProperties(g.physical, &g.memory);
     VkPhysicalDeviceProperties properties{};
@@ -205,13 +219,15 @@ bool vk::renderer::Initialise()
                      : "the device draws at 1x only");
     }
 
-    // PES17_SCALE=2 or 3 draws everything that many times wider and taller. A
+    // PES17_SCALE=2..4 draws everything that many times wider and taller. A
     // surface is at most 4096 of the title's pixels either way, and the scale
-    // is lowered until that fits an image of the device's.
+    // is lowered until that fits an image of the device's — so 4x needs a
+    // 16384-pixel image limit, and no phone's 8192 or 16384 limit holds the
+    // 32768 an 8x scale would need.
     {
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g.physical, &properties);
-        const uint32_t asked = uint32_t(std::clamp<uint64_t>(env::Number("PES17_SCALE", 1), 1, 3));
+        const uint32_t asked = uint32_t(std::clamp<uint64_t>(env::Number("PES17_SCALE", 1), 1, 4));
         g.scale = asked;
         while (g.scale > 1 && 4096 * g.scale > properties.limits.maxImageDimension2D) g.scale--;
         g.presentWidth *= g.scale;
@@ -223,7 +239,7 @@ bool vk::renderer::Initialise()
             LOGI("renderer: drawing at %ux the title's sizes, a %ux%u frame", g.scale,
                  g.presentWidth, g.presentHeight);
         // PES17_BALL_SCALE: the ball model drawn this many times larger (1 = off).
-        double ballAsked = env::Real("PES17_BALL_SCALE", 1.0);
+        double ballAsked = env::LiveReal("PES17_BALL_SCALE", 1.0);
 #ifdef PES17_ANDROID
         // files/ball_scale overrides it, for debugging (a huge ball shows whether the draw is the right one).
         if (FILE* f = std::fopen((android::GetPaths().external + "/ball_scale").c_str(), "r"))
@@ -240,7 +256,7 @@ bool vk::renderer::Initialise()
         g.sceneScale = 1.0f;
         if (g.scale == 1)
         {
-            double asked = env::Real("PES17_SCENE_SCALE", 1.0);
+            double asked = env::LiveReal("PES17_SCENE_SCALE", 1.0);
 #ifdef PES17_ANDROID
             // files/scene_scale overrides it, for measuring.
             if (FILE* f = std::fopen((android::GetPaths().external + "/scene_scale").c_str(), "r"))
@@ -259,23 +275,66 @@ bool vk::renderer::Initialise()
             // PES17_HEAT_SCALE and PES17_LOAD_SCALE (PES17_DYNAMIC_SCALE is both): the scale the
             // player chose is the most it will be, and half of 1280x720 the least. The GPU time the
             // load rule keeps the passes under is a share of one frame at the rate the title is
-            // held to.
-            const bool both = env::Flag("PES17_DYNAMIC_SCALE");
-            g.heatScale = both || env::Flag("PES17_HEAT_SCALE");
-            g.loadScale = both || env::Flag("PES17_LOAD_SCALE");
-            g.dynamicScale = g.heatScale || g.loadScale;
-            if (g.dynamicScale)
+            // held to. PES17_TESTING_GPU_DYNRES is the Testing tab's GPU-ms rule on the same
+            // timestamps and the same bounds; on, it replaces the load rule (dynamic_scale.h),
+            // and the heat rule keeps its ceiling either way. The rate held to is frame
+            // generation's 30 when that is on, else the FPS limit, else the console's 60.
+            const bool both = env::LiveFlag("PES17_DYNAMIC_SCALE");
+            g.heatScale = both || env::LiveFlag("PES17_HEAT_SCALE");
+            g.loadScale = both || env::LiveFlag("PES17_LOAD_SCALE");
+            g.dynResQuality = env::LiveFlag("PES17_TESTING_DYNRES_QUALITY");
+            g.gpuDynResWanted = env::LiveFlag("PES17_TESTING_GPU_DYNRES");
+            g.gpuDynRes = g.gpuDynResWanted;
+            g.gpuDynResFailedLogged = false;
+            g.dynamicScale = g.heatScale || g.loadScale || g.gpuDynRes;
             {
                 const uint32_t limit = frame_rate::Limit();
-                const double period = 1000.0 / double(limit ? std::min(limit, 240u) : 60u);
-                g.dynScale.Configure(int(std::lround(g.sceneScale * 16.0f)), 8, period * 0.78);
+                uint32_t target = limit ? std::min(limit, 240u) : 60u;
+                if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+                g.gpuDynResTargetFps = target;
+                g.gpuDynResCeiling = uint32_t(std::lround(g.sceneScale * 16.0f));
+                // Quality-first raises the floor toward the player's scale
+                // (dynamic_scale.h); every rule sharing the bounds -- heat
+                // included -- then stays inside the narrower range.
+                g.gpuDynResFloor = g.dynResQuality
+                    ? uint32_t(vk::dynscale::Controller::QualityFloor(int(g.gpuDynResCeiling)))
+                    : 6;
+            }
+            vk::upscale::SetSceneScale(g.sceneScale);
+            if (g.dynamicScale)
+            {
+                const double period = 1000.0 / double(g.gpuDynResTargetFps);
+                g.dynScale.Configure(int(g.gpuDynResCeiling), int(g.gpuDynResFloor), period * 0.78);
                 g.dynScale.SetRules(g.heatScale, g.loadScale);
+                g.dynScale.SetGpuMs(g.gpuDynRes);
+                g.dynScale.SetQualityFirst(g.dynResQuality);
                 g.dynScale.SetThermal(g.thermalStatus.load());
                 LOGI("renderer: the scene scale moves with %s%s%s: %u/16 to %u/16, passes under %.1f ms",
-                     g.heatScale ? "the phone's heat" : "", g.heatScale && g.loadScale ? " and " : "",
-                     g.loadScale ? "the GPU time" : "", unsigned(g.dynScale.Floor()),
-                     unsigned(g.dynScale.Ceiling()), g.dynScale.Budget());
+                     g.heatScale ? "the phone's heat" : "",
+                     g.heatScale && (g.loadScale || g.gpuDynRes) ? " and " : "",
+                     g.gpuDynRes ? "the GPU time (GPU dynamic resolution)"
+                                 : g.loadScale ? "the GPU time" : "",
+                     unsigned(g.dynScale.Floor()), unsigned(g.dynScale.Ceiling()),
+                     g.dynScale.Budget());
             }
+        }
+        else
+        {
+            // The scene scale is only read at internal scale 1, so every rule
+            // that moves it is inert here; the switch is still stated for the
+            // boot line below.
+            g.gpuDynResWanted = env::LiveFlag("PES17_TESTING_GPU_DYNRES");
+            g.dynResQuality = env::LiveFlag("PES17_TESTING_DYNRES_QUALITY");
+            g.gpuDynRes = false;
+            g.heatScale = g.loadScale = g.dynamicScale = false;
+            const uint32_t limit = frame_rate::Limit();
+            uint32_t target = limit ? std::min(limit, 240u) : 60u;
+            if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+            g.gpuDynResTargetFps = target;
+            g.gpuDynResCeiling = 16;
+            g.gpuDynResFloor = g.dynResQuality
+                ? uint32_t(vk::dynscale::Controller::QualityFloor(16)) : 8;
+            vk::upscale::SetSceneScale(1.0f);
         }
     }
 
@@ -285,8 +344,9 @@ bool vk::renderer::Initialise()
     allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocate.commandBufferCount = 1;
     // A pool each, because a slot is reset on its own while the others are busy.
-    for (State::Slot& slot : g.slots)
+    for (uint32_t i = 0; i < requestedSlots; i++)
     {
+        State::Slot& slot = g.slots[i];
         if (vkCreateCommandPool(g.device, &pool, nullptr, &slot.commands) != VK_SUCCESS)
         {
             RollbackInitialise();
@@ -333,6 +393,15 @@ bool vk::renderer::Initialise()
     if (access((android::GetPaths().external + "/small_passes").c_str(), F_OK) == 0) g.smallPasses = true;
 #endif
     LOGI("renderer: render passes are opened over %s", g.smallPasses ? "the area their draws touch" : "the whole surface");
+    // Lean pass barriers (the pause panel's Testing tab, off by default):
+    // a pass begun with nothing recorded since the last one ended leaves its
+    // begin barrier out, the ended pass's barrier already ordering it
+    // (pass_trim.h). The report counts skipped against kept.
+    g.leanBarriers = env::Flag("PES17_TESTING_LEAN_BARRIERS");
+    g.barrierCovered = vk::passtrim::kNothingCovered;
+    LOGI("renderer: lean pass barriers (Testing) %s (PES17_TESTING_LEAN_BARRIERS=%d); "
+         "resolve copies, derived-state and stencil trims always on",
+         g.leanBarriers ? "on" : "off", g.leanBarriers ? 1 : 0);
 
     // GPU timing of the render passes (files/gpu_timing).
     {
@@ -344,31 +413,69 @@ bool vk::renderer::Initialise()
         if (!wanted) wanted = access((android::GetPaths().external + "/gpu_timing").c_str(), F_OK) == 0;
 #endif
         g.timingReport = wanted;
-        // The load rule reads the passes' times, so it needs them taken.
-        if (g.loadScale) wanted = true;
-        if (wanted && props.limits.timestampComputeAndGraphics)
+        // The load rule and the GPU-ms rule read the passes' times, so they need them taken.
+        if (g.loadScale || g.gpuDynRes) wanted = true;
+        // The pools are made whenever the device can timestamp, wanted or
+        // not: they are 256 timestamps a slot, and having them is what lets
+        // the load and GPU-ms rules be switched on live from the panel
+        // (renderer_frame.cpp). Recording into them -- the per-pass stamps
+        // and the readback -- stays gated on timingOn, so an idle pool
+        // costs nothing a frame.
+        bool poolsMade = false;
+        if (props.limits.timestampComputeAndGraphics)
         {
             VkQueryPoolCreateInfo timestamps{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
             timestamps.queryType = VK_QUERY_TYPE_TIMESTAMP;
             timestamps.queryCount = 2 * State::kTimedPasses;
-            g.timingOn = true;
-            for (auto& timing : g.passTiming)
-                if (vkCreateQueryPool(g.device, &timestamps, nullptr, &timing.pool) != VK_SUCCESS)
-                    { timing.pool = VK_NULL_HANDLE; g.timingOn = false; }
-            if (g.timingReport) LOGW("renderer: GPU timing of the render passes is on (%.2f ns a tick)", g.timestampPeriod);
+            poolsMade = true;
+            for (uint32_t i = 0; i < requestedSlots; i++)
+                if (vkCreateQueryPool(g.device, &timestamps, nullptr, &g.passTiming[i].pool) != VK_SUCCESS)
+                    { g.passTiming[i].pool = VK_NULL_HANDLE; poolsMade = false; }
+            if (g.timingReport && poolsMade) LOGW("renderer: GPU timing of the render passes is on (%.2f ns a tick)", g.timestampPeriod);
         }
-        if (g.loadScale && !g.timingOn)
+        g.timingOn = wanted && poolsMade;
+        if ((g.loadScale || g.gpuDynRes) && !g.timingOn)
         {
+            // No timestamps, no steering: the scale stays where the player put
+            // it, apart from the heat rule, which needs no clock.
             LOGW("renderer: the device cannot timestamp render passes, so the scene scale cannot follow the GPU time");
             g.loadScale = false;
+            g.gpuDynRes = false;
             g.dynScale.SetRules(g.heatScale, false);
+            g.dynScale.SetGpuMs(false);
             g.dynamicScale = g.heatScale;
         }
+        // The Testing switch, stated either way, with what it steers by and the
+        // bounds it steers inside: one line a device run can be judged from.
+        LOGI("renderer: GPU dynamic resolution (Testing) %s: timing %s, scene scale %u/16 to %u/16, "
+             "target %u fps, passes under %.1f ms%s%s",
+             g.gpuDynResWanted ? "on" : "off",
+             g.timingOn ? "per-pass GPU timestamps"
+                        : g.gpuDynResWanted && g.scale == 1 ? "unavailable" : "not taken",
+             g.gpuDynResFloor, g.gpuDynResCeiling, g.gpuDynResTargetFps,
+             1000.0 / double(g.gpuDynResTargetFps) * 0.78,
+             g.gpuDynResWanted && g.scale > 1 ? " (inert above internal scale 1)" : "",
+             g.gpuDynResWanted && g.scale == 1 && !g.gpuDynRes
+                 ? " (off for this run: no GPU timing, scale left fixed)" : "");
+        // The two quality switches, stated either way like the one above:
+        // quality-first bounds the adaptive scale from below, adaptive
+        // sharpening moves RCAS's stop count with the scale it stands at.
+        LOGI("renderer: quality-first dynamic resolution (Testing) %s "
+             "(PES17_TESTING_DYNRES_QUALITY=%d): scene scale floor %u/16 under a %u/16 ceiling%s",
+             g.dynResQuality ? "on" : "off", g.dynResQuality ? 1 : 0,
+             g.gpuDynResFloor, g.gpuDynResCeiling,
+             g.dynResQuality && g.scale > 1 ? " (inert above internal scale 1)" : "");
+        LOGI("renderer: adaptive FSR sharpening (Testing) %s "
+             "(PES17_TESTING_ADAPTIVE_SHARPEN=%d)%s",
+             vk::upscale::AdaptiveSharpen() ? "on" : "off",
+             vk::upscale::AdaptiveSharpen() ? 1 : 0,
+             vk::upscale::AdaptiveSharpen() && !vk::upscale::Enabled()
+                 ? " (FSR itself is off, so it does nothing this run)" : "");
     }
 
     VkFenceCreateInfo fence{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-    for (State::Slot& slot : g.slots)
-        if (vkCreateFence(g.device, &fence, nullptr, &slot.fence) != VK_SUCCESS)
+    for (uint32_t i = 0; i < requestedSlots; i++)
+        if (vkCreateFence(g.device, &fence, nullptr, &g.slots[i].fence) != VK_SUCCESS)
         {
             RollbackInitialise();
             return false;
@@ -386,16 +493,20 @@ bool vk::renderer::Initialise()
     // largest size did not fit would be the wrong answer.
     // The arena is one buffer, but a shader sees one slot's share of it through a dynamic storage descriptor,
     // and what lies past maxStorageBufferRange of a binding reads as zero. So the arena may be as large as
-    // three ranges, and no more: a slot's share (a third of it) must fit the range. The Adreno 735's is 128 MB,
-    // so its arena stays 384 MB. The guest-memory shadow that used to sit behind the arena is gone: it was
+    // a range per slot, and no more: a slot's share must fit the range. The Adreno 735's is 128 MB,
+    // so its arena stays 384 MB at three slots. The guest-memory shadow that used to sit behind the arena is gone: it was
     // read only with files/vertex_shadow (off, it makes players draw wrong), and cost 512 MB of memory. Before
     // this the arena itself was held to the range, which kept it at 96 MB there and the frame 40% slower.
-    // PES17_IGNORE_STORAGE_RANGE=1 skips the check.
-    uint32_t wanted = uint32_t(env::Number("PES17_ARENA_MB", kArenaWanted >> 20)) << 20;
+    // PES17_IGNORE_STORAGE_RANGE=1 skips the check. The deep queue asks for 768 MB so six shares
+    // stay near what three had; PES17_ARENA_MB still overrules either default.
+    constexpr uint32_t kDeepArenaWanted = 768u << 20;
+    const uint32_t arenaWanted = g.deepQueue ? kDeepArenaWanted : kArenaWanted;
+    uint32_t wanted = uint32_t(env::Number("PES17_ARENA_MB", arenaWanted >> 20)) << 20;
+    const uint32_t wantedArena = wanted;
     const VkDeviceSize storageRange = env::Flag("PES17_IGNORE_STORAGE_RANGE") ? ~VkDeviceSize(0) : properties.limits.maxStorageBufferRange;
     for (; wanted >= kArenaLeast; wanted /= 2)
     {
-        if (VkDeviceSize(wanted / kFrameSlots) > storageRange) continue;
+        if (VkDeviceSize(wanted / requestedSlots) > storageRange) continue;
         VkBufferCreateInfo buffer{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
         buffer.size = wanted;
         buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
@@ -428,18 +539,39 @@ bool vk::renderer::Initialise()
     // A slot's share has to hold everything one submission copies -- a frame's
     // is about 50 MB here against the 512 MB asked for, so three shares fit with
     // room to spare. An overflow is reported rather than silently wrapping.
+    // The deep queue's six shares have to clear 96 MB each -- a heavy MP
+    // submission copies 87 MB -- or the depth falls back to three: a deeper
+    // queue that drops draws for want of arena is worse than a shallow one.
+    // The allocation is kept and only the part of it the three shares may
+    // use is: a share must still fit maxStorageBufferRange, which the six
+    // were sized against and three of the same arena might not.
+    const char* deepFallback = "";
+    if (g.deepQueue && g.arenaBytes / requestedSlots < (96u << 20))
+    {
+        g.frameSlots = kFrameSlots;
+        g.slot = g.frameSlots - 1;
+        deepFallback = " (fell back to three slots: a share of the arena that "
+                       "could be had came out under 96 MB)";
+        if (storageRange != ~VkDeviceSize(0) &&
+            VkDeviceSize(g.arenaBytes) > storageRange * kFrameSlots)
+            g.arenaBytes = uint32_t(storageRange * kFrameSlots);
+    }
     // A constant window is copied at the length its shader reads, but its
     // descriptor range is the full 256 vec4 either way, and Vulkan requires the
     // offset plus that range to stay inside the buffer. So every slot stops
     // 4 KB short of where its share ends.
     constexpr uint32_t kWindowHeadroom = bindings::kBlockBytes[bindings::kVertexFloats];
-    const uint32_t share = (g.arenaBytes / kFrameSlots) & ~(g.uniformAlignment - 1);
+    const uint32_t share = (g.arenaBytes / g.frameSlots) & ~(g.uniformAlignment - 1);
     g.arenaSlotBytes = share - kWindowHeadroom;
     g.arenaWindow = share;
-    for (uint32_t i = 0; i < kFrameSlots; i++) g.slots[i].arenaBase = i * share;
+    for (uint32_t i = 0; i < g.frameSlots; i++) g.slots[i].arenaBase = i * share;
     g.command = g.slots[g.slot].buffers[0];
     g.arenaBase = g.slots[g.slot].arenaBase;
-    LOGI("renderer: %u frame slots of %u KB of arena each", kFrameSlots, g.arenaSlotBytes / 1024);
+    LOGI("renderer: deep queue (Testing) %s (PES17_TESTING_DEEP_QUEUE=%d): submission "
+         "slots requested %u, actual %u; arena wanted %u MB, got %u MB%s",
+         g.deepQueue ? "on" : "off", g.deepQueue ? 1 : 0, requestedSlots, g.frameSlots,
+         wantedArena >> 20, g.arenaBytes >> 20, deepFallback);
+    LOGI("renderer: %u frame slots of %u KB of arena each", g.frameSlots, g.arenaSlotBytes / 1024);
     LOGI("renderer: arena %u MB, each slot seen through a %u MB storage window against maxStorageBufferRange %llu MB",
          g.arenaBytes >> 20, g.arenaWindow >> 20, (unsigned long long)(properties.limits.maxStorageBufferRange >> 20));
 
@@ -551,6 +683,9 @@ bool vk::renderer::Initialise()
         g.presentMemory[i] = image.memory;
     }
 
+    LogCrowdMode();
+    LogHudFitMode();
+    LogAmbientCullMode();
     LOGI("renderer: ready on %s, depth %s, %u MB frame arena%s", vk::pipeline::DeviceName(),
          g.depthFormat == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", g.arenaBytes >> 20,
          g.shadowBase ? " and a shadow of guest memory behind it" : ", no shadow of guest memory");
@@ -607,7 +742,7 @@ void vk::renderer::Shutdown()
     }
     for (auto& [address, ring] : g.resolvedTo)
         for (Resolved* list : { ring.copies, ring.exact })
-        for (uint32_t i = 0; i < kFrameSlots; i++)
+        for (uint32_t i = 0; i < g.frameSlots; i++)
         {
             Resolved& resolved = list[i];
             if (resolved.view) vkDestroyImageView(g.device, resolved.view, nullptr);
@@ -631,6 +766,8 @@ void vk::renderer::Shutdown()
     for (auto& timing : g.passTiming)
         if (timing.pool) { vkDestroyQueryPool(g.device, timing.pool, nullptr); timing.pool = VK_NULL_HANDLE; }
     g.timingOn = false;
+    // The whole array, not just the slots in use: a deep queue that fell
+    // back made pools and fences for six and cycled three.
     for (State::Slot& slot : g.slots)
     {
         if (slot.fence) vkDestroyFence(g.device, slot.fence, nullptr);

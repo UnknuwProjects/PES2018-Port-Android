@@ -34,8 +34,10 @@ namespace
     class Translator
     {
     public:
-        Translator(shader::Type type, const uint32_t* words, size_t count, uint32_t scale)
-            : m_type(type), m_words(words), m_count(count), m_scale(scale) {}
+        Translator(shader::Type type, const uint32_t* words, size_t count, uint32_t scale,
+                   bool bindless)
+            : m_type(type), m_words(words), m_count(count), m_scale(scale),
+              m_bindless(bindless) {}
 
         shader::Translation Run();
 
@@ -113,6 +115,7 @@ namespace
         // How many times wider and taller than the title's the render targets
         // are (bindings::kScaledPushOffset).
         uint32_t m_scale;
+        bool m_bindless;   // sample through set 1's descriptor arrays
 
         Module m_module;
         shader::Translation m_result;
@@ -130,6 +133,7 @@ namespace
         Id m_ndc = 0;
         Id m_pushBlock = 0;          // whichever of the two this stage has
         uint32_t m_scaledMember = 0; // and where the scaled slots are in it
+        uint32_t m_indexMember = 0;  // bindless: the first texture index in it
         Id m_position = 0;
         Id m_vertexIndex = 0;         // the index the sequencer puts in r0.x
         Id m_fragCoord = 0;           // pixel shaders: for the param gen register
@@ -137,6 +141,9 @@ namespace
         Id m_pointSize = 0;
         Id m_colours[4]{};
         Id m_textures[32]{};
+        // Bindless: the descriptor array of each kind, declared once however
+        // many slots sample it; a slot's variable is its kind's array.
+        Id m_textureArrays[bindings::kBindlessKinds]{};
         Id m_textureTypes[32]{};
         Id m_textureImageTypes[32]{};   // the image behind the sampled image
         // A slot is only ever sampled at one dimensionality within one program.
@@ -398,6 +405,10 @@ namespace
         operands.push_back(m_uint);
         operands.push_back(m_float);
         operands.push_back(m_float);
+        // Bindless: a table index per texture slot after them.
+        if (m_bindless)
+            for (uint32_t slot = 0; slot < bindings::kTextureSlots; slot++)
+                operands.push_back(m_uint);
         auto& declarations = m_module.Declarations();
         declarations.push_back(Head(Op::TypeStruct, uint32_t(operands.size()) + 1));
         declarations.insert(declarations.end(), operands.begin(), operands.end());
@@ -412,6 +423,13 @@ namespace
                 Module::Emit(m_module.Decorations(), Op::MemberDecorate,
                              { block, m_scaledMember + k, uint32_t(Decoration::Offset),
                                bindings::kScaledPushOffset + 4 * k });
+            m_indexMember = m_scaledMember + 3;
+            if (m_bindless)
+                for (uint32_t slot = 0; slot < bindings::kTextureSlots; slot++)
+                    Module::Emit(m_module.Decorations(), Op::MemberDecorate,
+                                 { block, m_indexMember + slot,
+                                   uint32_t(Decoration::Offset),
+                                   bindings::kTextureIndexPushOffset + 4 * slot });
         }
         Id pointer = m_module.Pointer(StorageClass::PushConstant, block);
         Id variable = m_module.Allocate();
@@ -512,6 +530,36 @@ namespace
             Id image = m_module.Image(m_float, dim, false);
             Id sampled = m_module.SampledImage(image);
             m_textureImageTypes[slot] = image;
+            m_textureTypes[slot] = sampled;
+            if (m_bindless)
+            {
+                // One runtime-sized array per kind at the binding of its kind;
+                // the draw's push constants say which entry each slot reads.
+                const uint32_t kind = m_result.textureKinds[slot];
+                if (!m_textureArrays[kind])
+                {
+                    m_module.SetVersion(0x00010300u);   // SPIR-V 1.3
+                    m_module.RequireExtension("SPV_EXT_descriptor_indexing");
+                    m_module.RequireCapability(uint32_t(Capability::ShaderNonUniform));
+                    m_module.RequireCapability(uint32_t(Capability::RuntimeDescriptorArray));
+                    m_module.RequireCapability(
+                        uint32_t(Capability::SampledImageArrayNonUniformIndexing));
+                    Id array = m_module.RuntimeArrayOf(sampled);
+                    Id pointer = m_module.Pointer(StorageClass::UniformConstant, array);
+                    Id variable = m_module.Allocate();
+                    Module::Emit(m_module.Declarations(), Op::Variable,
+                                 { pointer, variable,
+                                   uint32_t(StorageClass::UniformConstant) });
+                    Module::Emit(m_module.Decorations(), Op::Decorate,
+                                 { variable, uint32_t(Decoration::DescriptorSet),
+                                   bindings::kTextureSet });
+                    Module::Emit(m_module.Decorations(), Op::Decorate,
+                                 { variable, uint32_t(Decoration::Binding), kind });
+                    m_textureArrays[kind] = variable;
+                }
+                m_textures[slot] = m_textureArrays[kind];
+                continue;
+            }
             Id pointer = m_module.Pointer(StorageClass::UniformConstant, sampled);
             Id variable = m_module.Allocate();
             Module::Emit(m_module.Declarations(), Op::Variable,
@@ -521,7 +569,6 @@ namespace
             Module::Emit(m_module.Decorations(), Op::Decorate,
                          { variable, uint32_t(Decoration::Binding), slot });
             m_textures[slot] = variable;
-            m_textureTypes[slot] = sampled;
             // Before SPIR-V 1.4 the entry point's interface lists only Input and
             // Output variables.
         }
@@ -1623,7 +1670,31 @@ namespace
         // The size of level 0, in texels: offsets are in half texels of it, and
         // unnormalised coordinates are texels of it.
         m_module.RequireCapability(kCapabilityImageQuery);
-        Id sampler = Emit(Op::Load, m_textureTypes[slot], { m_textures[slot] });
+        Id sampler;
+        if (m_bindless)
+        {
+            // The slot's table index, pushed per draw. It is the same for
+            // every invocation of the draw, but the access is decorated
+            // NonUniform as descriptor indexing asks: a driver that assumed
+            // one descriptor per draw would be right here and wrong the day
+            // the index stops being a push constant.
+            Id index = Emit(Op::Load, m_uint,
+                            { Emit(Op::AccessChain,
+                                   m_module.Pointer(StorageClass::PushConstant, m_uint),
+                                   { m_pushBlock,
+                                     m_module.ConstantU(m_indexMember + slot) }) });
+            Id element = Emit(Op::AccessChain,
+                              m_module.Pointer(StorageClass::UniformConstant,
+                                               m_textureTypes[slot]),
+                              { m_textures[slot], index });
+            Module::Emit(m_module.Decorations(), Op::Decorate,
+                         { element, uint32_t(Decoration::NonUniform) });
+            sampler = Emit(Op::Load, m_textureTypes[slot], { element });
+            Module::Emit(m_module.Decorations(), Op::Decorate,
+                         { sampler, uint32_t(Decoration::NonUniform) });
+        }
+        else
+            sampler = Emit(Op::Load, m_textureTypes[slot], { m_textures[slot] });
         Id bare = Emit(Op::Image, m_textureImageTypes[slot], { sampler });
         const uint32_t sizeCount = dimension == FetchDimension::D3 ? 3 : 2;
         Id size = Emit(Op::ConvertSToF, sizeCount == 3 ? m_module.Float3() : m_module.Float2(),
@@ -2476,10 +2547,12 @@ namespace
 }
 
 shader::Translation shader::Translate(Type type, const uint32_t* words, size_t count,
-                                      uint32_t scale)
+                                      uint32_t scale, bool bindless)
 {
-    Translator translator(type, words, count, scale);
-    return translator.Run();
+    Translator translator(type, words, count, scale, bindless);
+    shader::Translation result = translator.Run();
+    result.bindless = bindless;
+    return result;
 }
 
 std::string shader::Describe(const Translation& result)

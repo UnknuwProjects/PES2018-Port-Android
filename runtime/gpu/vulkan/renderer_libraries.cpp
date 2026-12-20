@@ -230,6 +230,11 @@ namespace
     void Work()
     {
         crash::RegisterThread("shader compiler");
+        // Background compiling belongs on the worker cores: left alone
+        // these inherit the main thread's prime mask and compile against
+        // the game loop. They already stand aside while a match plays;
+        // this keeps the loading burst off that core too.
+        platform::SetThreadAffinity(platform::ThreadAffinityRole::WorkerCore);
         Lower();
         std::unique_lock lock(p.lock);
         while (true)
@@ -283,6 +288,7 @@ namespace
         // optimised ones in the multiplayer, but cost the campaign's heavier
         // shaders enough GPU time to lose frames on trainer. It only has the
         // pipelines actually drawn with to do, a few hundred a level.
+        platform::SetThreadAffinity(platform::ThreadAffinityRole::WorkerCore);
         platform::IdleThreadPriority();
         std::unique_lock lock(o.lock);
         while (true)
@@ -310,7 +316,8 @@ namespace vk::renderer::detail
         Shader entry;
         entry.type = type;
         entry.code.assign(code, code + words);
-        entry.translation = shader::Translate(type, code, words, g.scale);
+        entry.translation =
+            shader::Translate(type, code, words, g.scale, vk::pipeline::FullBindless());
         if (entry.translation.ok && entry.translation.droppedMemoryExports)
             LOGW("shader: a %s program (%u dwords) writes guest memory (memory export), which is not emulated: %u export(s) dropped",
                  type == shader::Type::Vertex ? "vertex" : "pixel", unsigned(words), unsigned(entry.translation.droppedMemoryExports));

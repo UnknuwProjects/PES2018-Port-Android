@@ -38,21 +38,67 @@ object SaveBackup {
         return File(game?.parentFile ?: base, "saves")
     }
 
-    /** Where the automatic backups are kept: the app's own folder, so no permission is needed. */
-    fun automaticDir(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "save_backups")
+    /**
+     * Where the automatic backups are kept: beside the game, in the shared
+     * base, so they survive an uninstall -- a backup that goes with the app
+     * is no backup. The app's own folder is the fallback before a game
+     * folder is chosen, and whatever gathered there is migrated across.
+     */
+    fun automaticDir(context: Context): File = SharedStorage.dir(context, "save_backups")
 
     /** The packages in the saves folder (one directory each), for showing what a backup holds. */
     fun packages(saves: File): List<String> =
         saves.listFiles()
             ?.filter {
                 it.isDirectory &&
-                    !it.name.endsWith(".bak", ignoreCase = true) &&
+                    !it.name.contains(".bak", ignoreCase = true) &&
                     it.name !in NOT_SAVES
             }
             ?.map { it.name }
             ?.sorted()
             ?: emptyList()
+
+    /** One save package and when it was last written, for the Files page. */
+    data class PackageDetail(val name: String, val lastModified: Long)
+
+    /**
+     * The packages with their real last-saved times, newest first. A
+     * package is a directory, and a directory's own time only moves when
+     * entries come and go, so the time shown is the newest file inside it:
+     * the moment the game last wrote that save. (The date inside the game,
+     * like a Master League season's, is the game's own calendar and is not
+     * touched by this.)
+     */
+    fun packageDetails(saves: File): List<PackageDetail> =
+        packages(saves)
+            .map { name -> PackageDetail(name, lastModifiedOf(File(saves, name))) }
+            .sortedByDescending { it.lastModified }
+
+    private fun lastModifiedOf(packageDir: File): Long {
+        var newest = 0L
+        packageDir.walkTopDown().forEach { file ->
+            if (file.isFile && file.lastModified() > newest) newest = file.lastModified()
+        }
+        // An empty package has no file to date it by; its folder's time is
+        // the best there is.
+        return if (newest > 0) newest else packageDir.lastModified()
+    }
+
+    /**
+     * When an automatic backup was taken. The stamp in its name is the wall
+     * time it was written, which stays right even if the file is later
+     * copied about; the file's own time is the fallback for a name that
+     * does not parse.
+     */
+    fun automaticBackupTime(backup: File): Long {
+        val stamp = backup.name.removePrefix("auto-").removeSuffix(".zip")
+        return try {
+            SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).parse(stamp)?.time
+                ?: backup.lastModified()
+        } catch (_: Exception) {
+            backup.lastModified()
+        }
+    }
 
     /** Whether the game's process is up: its saves must not be replaced under it. */
     fun gameRunning(context: Context): Boolean {

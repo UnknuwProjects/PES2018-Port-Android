@@ -1,10 +1,18 @@
 package com.pes2017.recomp
 
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.FrameLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -20,17 +28,17 @@ import kotlin.math.roundToInt
  * the deep navy of its menus, white flat rows, and the cyan bar it draws
  * under a chosen entry. It replaces the old pause list of dialogs.
  *
- * Two kinds of setting live here, and the panel keeps them apart. Controls
- * and the HUD level act at once, through the host. Everything on the
- * Graphics, Performance and Cheats pages is staged in a
- * [QuickGraphics.Values] and only leaves the panel through the footer's
- * "Apply & restart", because the renderer reads those settings once as a
- * run starts — the footer appears only while something staged differs.
- * The Performance page leads with a saver preset that stages the bundle
- * the Mali phones start from, in one tap.
- * The language, though it sits on the Controls page, is staged the same
- * way: it is the app's one global choice, stored by the launcher like
- * everything else staged here, and the whole app comes back in it.
+ * Two kinds of setting live here, and the panel keeps them apart. Most
+ * act at once: a change previews in the running match through the host,
+ * and the footer's Save stores it — no restart is asked for. The few the
+ * renderer reads once as a run starts (internal resolution, MSAA, the
+ * bindless table, the deep queue, the camera aspect, affinity, the
+ * sampler, prewarm, low memory, the perf hint, the language) stay staged
+ * in a [QuickGraphics.Values] behind the footer's separate
+ * "Apply & restart", which appears only while one of those differs.
+ * The Performance page leads with a saver preset that applies the bundle
+ * the Mali phones start from, in one tap: its live half at once, its
+ * restart half staged like any other.
  *
  * The panel is a plain view on the game screen's root (the control
  * editor's pattern), so it pauses nothing by itself: the host pairs
@@ -56,6 +64,12 @@ class PausePanel(
         /** Send the staged values to the launcher and start the match again. */
         fun panelApplyRestart(values: QuickGraphics.Values)
 
+        /** A live setting moved; the running match follows at once. */
+        fun panelLivePreview(values: QuickGraphics.Values)
+
+        /** Store the live settings (the footer's Save); no restart. */
+        fun panelSaveLive(values: QuickGraphics.Values)
+
         fun panelSetTouchControls(on: Boolean)
         fun panelSetGamepad(on: Boolean)
 
@@ -65,11 +79,17 @@ class PausePanel(
         /** The HUD level changed; its readout follows at once. */
         fun panelHudLevelChanged()
 
+        /** A colour-grade slider moved; the picture follows at once. */
+        fun panelColorGradeChanged()
+
         /** Play a macro, or stop the one playing (developer tools). */
         fun panelMacroPressed()
 
         /** Open the launcher's driver screen; the panel stays open and paused behind it. */
         fun panelOpenDriver()
+
+        /** Open the Stik 1 / Stik 2 mapping screen; the panel stays open and paused behind it. */
+        fun panelOpenGamepadMapping()
     }
 
     private companion object {
@@ -78,18 +98,26 @@ class PausePanel(
         const val TAB_CONTROLS = 2
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
+        const val TAB_COUNT = 5
 
-        // The saver preset's bundle: the settings DeviceProfile starts
-        // every Mali phone from, with the 30 fps / frame generation
-        // pairing made explicit so the preset is complete on any phone.
-        const val SAVER_SCENE = 60
-        const val SAVER_FPS = 30
+        private val NAV_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_BACK,
+        )
     }
 
     private val view: View by lazy { inflate() }
     private lateinit var card: View
     private lateinit var resumeButton: Button
+    private lateinit var quitButton: Button
+    private lateinit var closeButton: Button
     private lateinit var applyButton: Button
+    private lateinit var saveButton: Button
     private lateinit var footerNote: TextView
     private val tabButtons = mutableListOf<Button>()
     private val tabPages = mutableListOf<View>()
@@ -112,7 +140,36 @@ class PausePanel(
     private lateinit var ballLabel: TextView
     private lateinit var ballBar: SeekBar
     private lateinit var languageGroup: RadioGroup
+    private lateinit var crowdGroup: RadioGroup
+    private lateinit var testingCrowdReducedSwitch: SwitchCompat
+    private lateinit var testingGpuDynResSwitch: SwitchCompat
+    private lateinit var testingCpuAffinitySwitch: SwitchCompat
+    private lateinit var testingDisplayPacingSwitch: SwitchCompat
+    private lateinit var testingBindlessSwitch: SwitchCompat
+    private lateinit var testingHudFitSwitch: SwitchCompat
+    private lateinit var testingGuestCpuSwitch: SwitchCompat
+    private lateinit var testingLeanBarriersSwitch: SwitchCompat
+    private lateinit var testingDynResQualitySwitch: SwitchCompat
+    private lateinit var testingAdaptiveSharpenSwitch: SwitchCompat
+    private lateinit var testingFramegenLiteSwitch: SwitchCompat
+    private lateinit var testingDeepQueueSwitch: SwitchCompat
+    private lateinit var testingAmbientCullSwitch: SwitchCompat
+    private lateinit var testingConstTrimSwitch: SwitchCompat
+    private lateinit var testingUploadTrimSwitch: SwitchCompat
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
+    private lateinit var widescreenSwitch: SwitchCompat
+    private lateinit var fillSwitch: SwitchCompat
+    private lateinit var force60Switch: SwitchCompat
+
+    // Live colour-grade widgets (Graphics page): stored and pushed to
+    // the presenter the moment a slider moves, never staged.
+    private lateinit var gradeBars: List<SeekBar>
+    private lateinit var gradeLabels: List<TextView>
+
+    /** The crowd levels on the Graphics page, in CrowdMode's order. */
+    private val crowdIds = listOf(
+        R.id.panel_crowd_full, R.id.panel_crowd_reduced, R.id.panel_crowd_off,
+    )
 
     /** The language choices on the Controls page, in AppLanguage's order. */
     private val languageIds = listOf(
@@ -120,9 +177,79 @@ class PausePanel(
         R.id.panel_language_es, R.id.panel_language_pt,
     )
 
+    /** The preset row, weakest first; the middle three are the detected tiers. */
+    private val presetNames = listOf(
+        DeviceProfile.PRESET_POTATO, DeviceProfile.Tier.LOW.name,
+        DeviceProfile.Tier.MEDIUM.name, DeviceProfile.Tier.HIGH.name,
+        DeviceProfile.PRESET_MAXED,
+    )
+
     private var values: QuickGraphics.Values = QuickGraphics.Values.from(prefs)
     private var quiet = false
     private var tab = TAB_GRAPHICS
+
+    /** The staged handler behind each slider, so a pad can step it too. */
+    private val barHandlers = mutableMapOf<SeekBar, (Int) -> Unit>()
+
+    /** Where the pad last was on each page, so L1/R1 comes back to it. */
+    private val lastFocus = arrayOfNulls<View>(TAB_COUNT)
+
+    // Stick navigation repeats while held, at a pace a menu can follow.
+    // A steady hold sends no new motion events, so a ticker steps the
+    // held direction itself; the pad only says what is held now.
+    private var stickDirection = 0
+    private var stickSteppedAt = 0L
+    private var sliderDirection = 0
+    private var sliderSteppedAt = 0L
+    private var scrollPush = 0f
+    private var scrollTickedAt = 0L
+    private var scrollDeadzone = PanelNav.SCROLL_DEADZONE
+
+    // The pad's right-stick pair, settled the same way the match
+    // settles it: some pads report Z/RZ as a steady zero and move
+    // RX/RY, and presence alone left this panel's stick dead.
+    private val rightPair = GamepadMapping.RightStickPair()
+    private var rightPairDeviceId = -1
+
+    // When the pad last sent a motion event. A steady hold repeats
+    // from the ticker, but only while the pad is still speaking: a
+    // pad that goes quiet (let go, disconnected, focus lost) must
+    // not keep stepping or scrolling on its last word forever.
+    private var lastMotionAt = 0L
+    private var navTickerArmed = false
+    private val navHandler = Handler(Looper.getMainLooper())
+    private val navTicker = object : Runnable {
+        override fun run() {
+            navTickerArmed = false
+            if (!isOpen) return
+            val now = SystemClock.uptimeMillis()
+            if (PanelNav.motionStale(lastMotionAt, now)) {
+                stickDirection = PanelNav.NONE
+                sliderDirection = 0
+                scrollPush = 0f
+                return
+            }
+            tickSticks(now)
+            armNavTicker()
+        }
+    }
+
+    /**
+     * Post the ticker if it is not already posted. A chatty pad sends
+     * motion events faster than the tick; re-posting on every one
+     * pushed the tick back forever and the right stick never
+     * scrolled, because scrolling only happens in the tick.
+     */
+    private fun armNavTicker() {
+        if (stickDirection == PanelNav.NONE && sliderDirection == 0 && scrollPush == 0f) {
+            navHandler.removeCallbacks(navTicker)
+            navTickerArmed = false
+            return
+        }
+        if (navTickerArmed) return
+        navTickerArmed = true
+        navHandler.postDelayed(navTicker, PanelNav.SCROLL_TICK_MS)
+    }
 
     var isOpen = false
         private set
@@ -134,13 +261,20 @@ class PausePanel(
         val panel = LayoutInflater.from(themed).inflate(R.layout.pause_panel, root, false)
         card = panel.findViewById(R.id.pause_card)
         resumeButton = panel.findViewById(R.id.pause_resume)
+        quitButton = panel.findViewById(R.id.pause_quit)
+        closeButton = panel.findViewById(R.id.pause_close)
         applyButton = panel.findViewById(R.id.pause_apply)
+        saveButton = panel.findViewById(R.id.pause_save)
         footerNote = panel.findViewById(R.id.pause_footer_note)
 
         resumeButton.setOnClickListener { host.panelResume() }
-        panel.findViewById<Button>(R.id.pause_close).setOnClickListener { host.panelResume() }
-        panel.findViewById<Button>(R.id.pause_quit).setOnClickListener { host.panelConfirmQuit() }
+        closeButton.setOnClickListener { host.panelResume() }
+        quitButton.setOnClickListener { host.panelConfirmQuit() }
         applyButton.setOnClickListener { host.panelApplyRestart(values) }
+        saveButton.setOnClickListener {
+            host.panelSaveLive(values)
+            refreshFooter()
+        }
         // A tap on the dimmed match outside the card is a way out; the card
         // itself is clickable, so taps on it stop there.
         panel.setOnClickListener { host.panelResume() }
@@ -157,6 +291,7 @@ class PausePanel(
 
         bindStaged(panel)
         bindLive(panel)
+        prepareFocus(panel)
         return panel
     }
 
@@ -165,22 +300,24 @@ class PausePanel(
     private fun bindStaged(panel: View) {
         presetGroup = panel.findViewById(R.id.panel_preset)
         presetCustom = panel.findViewById(R.id.panel_preset_custom)
-        listOf(R.id.panel_preset_low, R.id.panel_preset_medium, R.id.panel_preset_high)
-            .forEach { tierButtons.add(panel.findViewById(it)) }
-        val tiers = DeviceProfile.Tier.values()
+        listOf(
+            R.id.panel_preset_potato, R.id.panel_preset_low, R.id.panel_preset_medium,
+            R.id.panel_preset_high, R.id.panel_preset_maxed,
+        ).forEach { tierButtons.add(panel.findViewById(it)) }
         tierButtons.forEachIndexed { i, button ->
             button.setOnClickListener {
                 if (quiet) return@setOnClickListener
                 val mali = DeviceProfile.isMali(
                     try { DeviceProfile.detect(activity, prefs).specs.gpu } catch (_: Throwable) { "" },
                 )
-                val p = DeviceProfile.preset(tiers[i], mali)
-                values.scene = p.sceneScalePercent; values.scale = 1
-                values.msaa = p.multisampling; values.fsr = p.fsr; values.fps = p.fpsLimit
-                values.frameGeneration = p.frameGeneration; values.lowMemory = p.lowMemory
-                values.heat = p.heatScale; values.loadScale = p.loadScale
-                values.prewarm = p.prewarmAllShaders
-                values.preset = tiers[i].name
+                val name = presetNames[i]
+                val p = when (name) {
+                    DeviceProfile.PRESET_POTATO, DeviceProfile.PRESET_MAXED ->
+                        DeviceProfile.extremePreset(name)
+                    else -> DeviceProfile.preset(DeviceProfile.Tier.valueOf(name), mali)
+                }
+                stagePreset(p)
+                values.preset = name
                 refreshStaged()
             }
         }
@@ -191,12 +328,9 @@ class PausePanel(
         saverButton = panel.findViewById(R.id.panel_saver)
         saverButton.setOnClickListener {
             if (quiet) return@setOnClickListener
-            values.scene = SAVER_SCENE
-            values.heat = true
-            values.loadScale = true
-            values.prewarm = true
-            values.fps = SAVER_FPS
-            values.frameGeneration = true
+            // The saver bundle is Low's, whole: every performance and
+            // graphics setting Low decides, staged in one tap.
+            stagePreset(DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true))
             values.preset = DeviceProfile.PRESET_CUSTOM
             refreshStaged()
         }
@@ -214,31 +348,173 @@ class PausePanel(
         ballLabel = panel.findViewById(R.id.panel_ball_label)
         ballBar = panel.findViewById(R.id.panel_ball)
 
-        bindBar(scaleBar) { values.scale = it + 1; scaleLabel.text = activity.getString(R.string.qg_scale, values.scale); sceneBar.isEnabled = values.scale == 1; touched() }
-        bindBar(sceneBar) { values.scene = 50 + it * 5; sceneLabel.text = activity.getString(R.string.qg_scene, values.scene); touched() }
+        bindBar(scaleBar) {
+            values.scale = it + 1
+            scaleLabel.text = scaleLabelText()
+            sceneLabel.text = sceneLabelText()
+            sceneBar.isEnabled = values.scale == 1
+            touched()
+        }
+        bindBar(sceneBar) { values.scene = ResolutionLabels.scenePercentForStep(it); sceneLabel.text = sceneLabelText(); touched() }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
         bindBar(fpsBar) { values.fps = 30 + it * 5; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
         bindBar(textureBar) {
             values.textureBudgetMB = if (it == 0) 0 else it * 128
             textureLabel.text = textureText(it); touched()
         }
-        bindBar(ballBar) { values.ballScale = 100 + it * 10; ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale); touched() }
+        bindBar(ballBar) { values.ballScale = 100 + it * 10; ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale); refreshFooter() }
 
         stagedSwitches = mapOf(
             panel.findViewById<SwitchCompat>(R.id.panel_msaa) to { v: QuickGraphics.Values, on: Boolean -> v.msaa = on },
             panel.findViewById<SwitchCompat>(R.id.panel_fsr) to { v: QuickGraphics.Values, on: Boolean -> v.fsr = on },
             panel.findViewById<SwitchCompat>(R.id.panel_framegen) to { v: QuickGraphics.Values, on: Boolean -> v.frameGeneration = on },
-            panel.findViewById<SwitchCompat>(R.id.panel_widescreen) to { v: QuickGraphics.Values, on: Boolean -> v.widescreen = on },
-            panel.findViewById<SwitchCompat>(R.id.panel_fill) to { v: QuickGraphics.Values, on: Boolean -> v.fillScreen = on },
             panel.findViewById<SwitchCompat>(R.id.panel_heat) to { v: QuickGraphics.Values, on: Boolean -> v.heat = on },
             panel.findViewById<SwitchCompat>(R.id.panel_load) to { v: QuickGraphics.Values, on: Boolean -> v.loadScale = on },
             panel.findViewById<SwitchCompat>(R.id.panel_hint) to { v: QuickGraphics.Values, on: Boolean -> v.perfHint = on },
             panel.findViewById<SwitchCompat>(R.id.panel_lowmem) to { v: QuickGraphics.Values, on: Boolean -> v.lowMemory = on },
-            panel.findViewById<SwitchCompat>(R.id.panel_crowd) to { v: QuickGraphics.Values, on: Boolean -> v.crowd = on },
             panel.findViewById<SwitchCompat>(R.id.panel_prewarm) to { v: QuickGraphics.Values, on: Boolean -> v.prewarm = on },
         )
         stagedSwitches.forEach { (switch, set) ->
             switch.setOnCheckedChangeListener { _, on -> if (!quiet) { set(values, on); touched() } }
+        }
+        // Display shape and force 60 are no preset's business: the first
+        // is how the picture meets the screen, the second rides on every
+        // preset. Staging either refreshes the footer only.
+        widescreenSwitch = panel.findViewById(R.id.panel_widescreen)
+        widescreenSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.widescreen = on; refreshFooter() }
+        }
+        fillSwitch = panel.findViewById(R.id.panel_fill)
+        fillSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.fillScreen = on; refreshFooter() }
+        }
+        force60Switch = panel.findViewById(R.id.panel_force60)
+        force60Switch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.force60Fps = on; refreshFooter() }
+        }
+
+        // The crowd's three levels, on the Graphics page. A preset sets it,
+        // so moving it by hand touches the preset like any picture setting.
+        crowdGroup = panel.findViewById(R.id.panel_crowd)
+        crowdGroup.setOnCheckedChangeListener { _, id ->
+            if (quiet) return@setOnCheckedChangeListener
+            val index = crowdIds.indexOf(id)
+            if (index >= 0) {
+                values.crowd = CrowdMode.values()[index]
+                touched()
+            }
+        }
+
+        // The Testing tab: one master switch per smoothness feature, staged
+        // behind Apply & restart like the picture settings. A preset sets
+        // every one of them (DeviceProfile), so flipping one by hand moves
+        // off the preset and the line reads Custom, like any other setting
+        // a preset decides. Later features add their switch beside this
+        // one the same way.
+        testingCrowdReducedSwitch = panel.findViewById(R.id.panel_testing_crowd_reduced)
+        testingCrowdReducedSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingCrowdReduced = on
+                touched()
+            }
+        }
+        testingGpuDynResSwitch = panel.findViewById(R.id.panel_testing_gpu_dynres)
+        testingGpuDynResSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingGpuDynRes = on
+                touched()
+            }
+        }
+        testingCpuAffinitySwitch = panel.findViewById(R.id.panel_testing_cpu_affinity)
+        testingCpuAffinitySwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingCpuAffinity = on
+                touched()
+            }
+        }
+        testingDisplayPacingSwitch = panel.findViewById(R.id.panel_testing_display_pacing)
+        testingDisplayPacingSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingDisplayPacing = on
+                touched()
+            }
+        }
+        testingBindlessSwitch = panel.findViewById(R.id.panel_testing_bindless)
+        testingBindlessSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingBindless = on
+                touched()
+            }
+        }
+        testingHudFitSwitch = panel.findViewById(R.id.panel_testing_hud_fit)
+        testingHudFitSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingHudFit = on
+                touched()
+            }
+        }
+        testingGuestCpuSwitch = panel.findViewById(R.id.panel_testing_guest_cpu)
+        testingGuestCpuSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingGuestCpu = on
+                touched()
+            }
+        }
+        testingLeanBarriersSwitch = panel.findViewById(R.id.panel_testing_lean_barriers)
+        testingLeanBarriersSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingLeanBarriers = on
+                touched()
+            }
+        }
+        testingDynResQualitySwitch = panel.findViewById(R.id.panel_testing_dynres_quality)
+        testingDynResQualitySwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingDynResQuality = on
+                touched()
+            }
+        }
+        testingAdaptiveSharpenSwitch = panel.findViewById(R.id.panel_testing_adaptive_sharpen)
+        testingAdaptiveSharpenSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingAdaptiveSharpen = on
+                touched()
+            }
+        }
+        testingFramegenLiteSwitch = panel.findViewById(R.id.panel_testing_framegen_lite)
+        testingFramegenLiteSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingFramegenLite = on
+                touched()
+            }
+        }
+        testingDeepQueueSwitch = panel.findViewById(R.id.panel_testing_deep_queue)
+        testingDeepQueueSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingDeepQueue = on
+                touched()
+            }
+        }
+        testingAmbientCullSwitch = panel.findViewById(R.id.panel_testing_ambient_cull)
+        testingAmbientCullSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingAmbientCull = on
+                touched()
+            }
+        }
+        testingConstTrimSwitch = panel.findViewById(R.id.panel_testing_const_trim)
+        testingConstTrimSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingConstTrim = on
+                touched()
+            }
+        }
+        testingUploadTrimSwitch = panel.findViewById(R.id.panel_testing_upload_trim)
+        testingUploadTrimSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) {
+                values.testingUploadTrim = on
+                touched()
+            }
         }
 
         // The language is staged like the picture settings, not live like
@@ -255,7 +531,35 @@ class PausePanel(
         }
     }
 
+    /** Stage a preset whole: every setting it decides, Testing tab included. */
+    private fun stagePreset(p: DeviceProfile.Preset) {
+        values.scene = p.sceneScalePercent; values.scale = p.renderScale
+        values.resolutionScale = p.resolutionScale; values.crowd = p.crowd
+        values.msaa = p.multisampling; values.fsr = p.fsr
+        values.fsrSharpness = p.fsrSharpness; values.fps = p.fpsLimit
+        values.frameGeneration = p.frameGeneration; values.force60Fps = p.force60Fps
+        values.lowMemory = p.lowMemory; values.heat = p.heatScale
+        values.loadScale = p.loadScale; values.prewarm = p.prewarmAllShaders
+        values.perfHint = p.perfHint; values.textureBudgetMB = p.textureBudgetMB
+        values.testingCrowdReduced = p.testingCrowdReduced
+        values.testingGpuDynRes = p.gpuDynRes
+        values.testingCpuAffinity = p.cpuAffinity
+        values.testingDisplayPacing = p.displayPacing
+        values.testingBindless = p.bindless
+        values.testingHudFit = p.hudFit
+        values.testingGuestCpu = p.guestCpu
+        values.testingLeanBarriers = p.leanBarriers
+        values.testingDynResQuality = p.dynResQuality
+        values.testingAdaptiveSharpen = p.adaptiveSharpen
+        values.testingFramegenLite = p.framegenLite
+        values.testingDeepQueue = p.deepQueue
+        values.testingAmbientCull = p.ambientCull
+        values.testingConstTrim = p.constTrim
+        values.testingUploadTrim = p.uploadTrim
+    }
+
     private fun bindBar(bar: SeekBar, onUser: (Int) -> Unit) {
+        barHandlers[bar] = onUser
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seek: SeekBar, value: Int, fromUser: Boolean) {
                 if (fromUser && !quiet) onUser(value)
@@ -269,6 +573,21 @@ class PausePanel(
     private fun textureText(step: Int): String =
         if (step == 0) activity.getString(R.string.texture_budget_auto)
         else activity.getString(R.string.texture_budget, step * 128)
+
+    private fun scaleLabelText(): String {
+        val size = ResolutionLabels.internal(values.scale)
+        return activity.getString(R.string.qg_scale, values.scale, size.width, size.height)
+    }
+
+    private fun sceneLabelText(): String {
+        val size = ResolutionLabels.scene(values.scale, values.scene)
+        val label = if (ResolutionLabels.sceneApplies(values.scale)) {
+            R.string.qg_scene
+        } else {
+            R.string.qg_scene_unused
+        }
+        return activity.getString(label, ResolutionLabels.sceneEffectivePercent(values.scene), size.width, size.height)
+    }
 
     /** A staged control moved by hand: the preset no longer describes the values. */
     private fun touched() {
@@ -285,15 +604,14 @@ class PausePanel(
     /** Push the staged values into every staged widget, quietly. */
     private fun refreshStaged() {
         quiet = true
-        val tiers = DeviceProfile.Tier.values()
-        tiers.forEachIndexed { i, tier -> tierButtons[i].isChecked = values.preset == tier.name }
+        presetNames.forEachIndexed { i, name -> tierButtons[i].isChecked = values.preset == name }
         presetCustom.visibility =
             if (values.preset == DeviceProfile.PRESET_CUSTOM) View.VISIBLE else View.GONE
         scaleBar.progress = values.scale - 1
-        scaleLabel.text = activity.getString(R.string.qg_scale, values.scale)
-        sceneBar.progress = (values.scene - 50) / 5
+        scaleLabel.text = scaleLabelText()
+        sceneBar.progress = ResolutionLabels.sceneStep(values.scene)
         sceneBar.isEnabled = values.scale == 1
-        sceneLabel.text = activity.getString(R.string.qg_scene, values.scene)
+        sceneLabel.text = sceneLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
         sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness)
         fpsBar.progress = (values.fps - 30) / 5
@@ -303,27 +621,80 @@ class PausePanel(
         ballBar.progress = (values.ballScale - 100) / 10
         ballLabel.text = activity.getString(R.string.ball_scale, values.ballScale)
         val byField = listOf(
-            values.msaa, values.fsr, values.frameGeneration, values.widescreen, values.fillScreen,
-            values.heat, values.loadScale, values.perfHint, values.lowMemory, values.crowd,
+            values.msaa, values.fsr, values.frameGeneration,
+            values.heat, values.loadScale, values.perfHint, values.lowMemory,
             values.prewarm,
         )
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
+        widescreenSwitch.isChecked = values.widescreen
+        fillSwitch.isChecked = values.fillScreen
+        force60Switch.isChecked = values.force60Fps
+        crowdGroup.check(crowdIds[values.crowd.ordinal])
+        testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
+        testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
+        testingCpuAffinitySwitch.isChecked = values.testingCpuAffinity
+        testingDisplayPacingSwitch.isChecked = values.testingDisplayPacing
+        testingBindlessSwitch.isChecked = values.testingBindless
+        testingHudFitSwitch.isChecked = values.testingHudFit
+        testingGuestCpuSwitch.isChecked = values.testingGuestCpu
+        testingLeanBarriersSwitch.isChecked = values.testingLeanBarriers
+        testingDynResQualitySwitch.isChecked = values.testingDynResQuality
+        testingAdaptiveSharpenSwitch.isChecked = values.testingAdaptiveSharpen
+        testingFramegenLiteSwitch.isChecked = values.testingFramegenLite
+        testingDeepQueueSwitch.isChecked = values.testingDeepQueue
+        testingAmbientCullSwitch.isChecked = values.testingAmbientCull
+        testingConstTrimSwitch.isChecked = values.testingConstTrim
+        testingUploadTrimSwitch.isChecked = values.testingUploadTrim
         languageGroup.check(languageIds[AppLanguage.fromStored(values.language).ordinal])
         quiet = false
         refreshFooter()
     }
 
     private fun refreshFooter() {
-        val dirty = !values.sameAs(prefs)
-        applyButton.visibility = if (dirty) View.VISIBLE else View.GONE
-        footerNote.text = if (dirty) activity.getString(R.string.panel_restart_pending) else ""
+        // Every value change funnels through here, so the live preview
+        // does too: the match follows the panel at once, Save only
+        // stores, and Apply & restart appears for the restart-only few.
+        host.panelLivePreview(values)
+        val liveDirty = !values.liveSameAs(prefs)
+        val restartDirty = !values.restartSameAs(prefs)
+        saveButton.visibility = if (liveDirty) View.VISIBLE else View.GONE
+        applyButton.visibility = if (restartDirty) View.VISIBLE else View.GONE
+        footerNote.text = when {
+            liveDirty && restartDirty -> activity.getString(R.string.panel_both_pending)
+            liveDirty -> activity.getString(R.string.panel_live_pending)
+            restartDirty -> activity.getString(R.string.panel_restart_pending)
+            else -> ""
+        }
         refreshSaver()
+        ensureFocusValid()
     }
 
     /** True while the staged values are exactly the saver preset's bundle. */
-    private fun saverMatches(): Boolean =
-        values.scene == SAVER_SCENE && values.fps == SAVER_FPS && values.frameGeneration &&
-            values.heat && values.loadScale && values.prewarm
+    private fun saverMatches(): Boolean {
+        val p = DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = true)
+        return values.scene == p.sceneScalePercent && values.scale == p.renderScale &&
+            values.resolutionScale == p.resolutionScale && values.crowd == p.crowd &&
+            values.msaa == p.multisampling && values.fsr == p.fsr &&
+            values.fsrSharpness == p.fsrSharpness && values.fps == p.fpsLimit &&
+            values.frameGeneration == p.frameGeneration && values.force60Fps == p.force60Fps &&
+            values.lowMemory == p.lowMemory && values.heat == p.heatScale &&
+            values.loadScale == p.loadScale && values.prewarm == p.prewarmAllShaders &&
+            values.perfHint == p.perfHint && values.textureBudgetMB == p.textureBudgetMB &&
+            values.testingCrowdReduced == p.testingCrowdReduced &&
+            values.testingGpuDynRes == p.gpuDynRes &&
+            values.testingCpuAffinity == p.cpuAffinity &&
+            values.testingDisplayPacing == p.displayPacing &&
+            values.testingBindless == p.bindless && values.testingHudFit == p.hudFit &&
+            values.testingGuestCpu == p.guestCpu &&
+            values.testingLeanBarriers == p.leanBarriers &&
+            values.testingDynResQuality == p.dynResQuality &&
+            values.testingAdaptiveSharpen == p.adaptiveSharpen &&
+            values.testingFramegenLite == p.framegenLite &&
+            values.testingDeepQueue == p.deepQueue &&
+            values.testingAmbientCull == p.ambientCull &&
+            values.testingConstTrim == p.constTrim &&
+            values.testingUploadTrim == p.uploadTrim
+    }
 
     /**
      * The saver button wears the chosen tab's treatment — the cyan bar
@@ -376,6 +747,92 @@ class PausePanel(
         macro.setOnClickListener { host.panelMacroPressed() }
 
         panel.findViewById<Button>(R.id.panel_driver_open).setOnClickListener { host.panelOpenDriver() }
+        panel.findViewById<Button>(R.id.panel_gamepad_mapping).setOnClickListener { host.panelOpenGamepadMapping() }
+
+        bindGrade(panel)
+    }
+
+    // ---- colour grade (live, Graphics page) --------------------------------
+    //
+    // Seven sliders, stored and pushed to the presenter as they move:
+    // the next presented frame carries the grade, and a repaint shows
+    // it behind the panel while the match is paused. No preset decides
+    // it and moving one is not a preset change, like the screen shape.
+    // The bars register through bindBar, so the pad steps them with
+    // left/right and the right stick like every other slider.
+
+    private fun signed(value: Int): String = if (value > 0) "+$value" else "$value"
+
+    private fun gradeLabelText(index: Int): String = when (index) {
+        0 -> activity.getString(R.string.grade_brightness, signed(prefs.gradeBrightness))
+        1 -> activity.getString(R.string.grade_contrast, prefs.gradeContrast)
+        2 -> activity.getString(R.string.grade_saturation, prefs.gradeSaturation)
+        3 -> activity.getString(R.string.grade_temperature, signed(prefs.gradeTemperature))
+        4 -> activity.getString(R.string.grade_tint, signed(prefs.gradeTint))
+        5 -> activity.getString(R.string.grade_gamma, prefs.gradeGamma)
+        else -> activity.getString(R.string.grade_sharpness, prefs.gradeSharpness)
+    }
+
+    private fun gradeProgress(index: Int): Int = when (index) {
+        0 -> prefs.gradeBrightness + 50
+        1 -> prefs.gradeContrast - 50
+        2 -> prefs.gradeSaturation
+        3 -> prefs.gradeTemperature + 50
+        4 -> prefs.gradeTint + 50
+        5 -> prefs.gradeGamma - 50
+        else -> prefs.gradeSharpness
+    }
+
+    private fun bindGrade(panel: View) {
+        gradeBars = listOf(
+            panel.findViewById(R.id.panel_grade_brightness),
+            panel.findViewById(R.id.panel_grade_contrast),
+            panel.findViewById(R.id.panel_grade_saturation),
+            panel.findViewById(R.id.panel_grade_temperature),
+            panel.findViewById(R.id.panel_grade_tint),
+            panel.findViewById(R.id.panel_grade_gamma),
+            panel.findViewById(R.id.panel_grade_sharpness),
+        )
+        gradeLabels = listOf(
+            panel.findViewById(R.id.panel_grade_brightness_label),
+            panel.findViewById(R.id.panel_grade_contrast_label),
+            panel.findViewById(R.id.panel_grade_saturation_label),
+            panel.findViewById(R.id.panel_grade_temperature_label),
+            panel.findViewById(R.id.panel_grade_tint_label),
+            panel.findViewById(R.id.panel_grade_gamma_label),
+            panel.findViewById(R.id.panel_grade_sharpness_label),
+        )
+        gradeBars.forEachIndexed { index, bar ->
+            bindBar(bar) { progress ->
+                when (index) {
+                    0 -> prefs.gradeBrightness = progress - 50
+                    1 -> prefs.gradeContrast = progress + 50
+                    2 -> prefs.gradeSaturation = progress
+                    3 -> prefs.gradeTemperature = progress - 50
+                    4 -> prefs.gradeTint = progress - 50
+                    5 -> prefs.gradeGamma = progress + 50
+                    else -> prefs.gradeSharpness = progress
+                }
+                gradeLabels[index].text = gradeLabelText(index)
+                host.panelColorGradeChanged()
+            }
+        }
+        panel.findViewById<Button>(R.id.panel_grade_reset).setOnClickListener {
+            prefs.resetColorGrade()
+            refreshGrade()
+            host.panelColorGradeChanged()
+        }
+    }
+
+    /** The grade widgets read the stored values again, quietly. */
+    private fun refreshGrade() {
+        val wasQuiet = quiet
+        quiet = true
+        gradeBars.forEachIndexed { index, bar ->
+            bar.progress = gradeProgress(index)
+            gradeLabels[index].text = gradeLabelText(index)
+        }
+        quiet = wasQuiet
     }
 
     /** Live widgets read the stored values again each time the panel opens. */
@@ -393,6 +850,7 @@ class PausePanel(
             if (prefs.developerTools || Macro.recording || Macro.playing) View.VISIBLE else View.GONE
         macro.setText(if (Macro.playing) R.string.macro_stop_play else R.string.macro_play)
         quiet = false
+        refreshGrade()
 
         // The driver in use, named the way the driver screen names it.
         val current = panel.findViewById<TextView>(R.id.panel_driver_current)
@@ -422,10 +880,13 @@ class PausePanel(
 
     // ---- open and close -----------------------------------------------------
 
-    fun open() {
+    fun open(fromPad: Boolean = false) {
         if (isOpen) return
         val panel = view
-        values = QuickGraphics.Values.from(prefs)
+        // An unsaved live preview (or a staged restart change) survives
+        // closing the panel to look at the match: only a clean panel
+        // re-reads the stored values.
+        if (values.sameAs(prefs)) values = QuickGraphics.Values.from(prefs)
         refreshStaged()
         refreshLive(panel)
         selectTab(tab)
@@ -448,17 +909,26 @@ class PausePanel(
                 params.height = (root.height * 0.92f).roundToInt()
                 card.layoutParams = params
             }
-            resumeButton.requestFocus()
+            // A pad opening lands on the page's first control; a finger
+            // opening lands on Resume, and the pad takes it from there.
+            if (fromPad) focusPageStart() else resumeButton.requestFocus()
         }
     }
 
     fun close() {
         if (!isOpen) return
+        view.clearFocus()
+        stickDirection = 0
+        sliderDirection = 0
+        scrollPush = 0f
+        lastMotionAt = 0L
+        navHandler.removeCallbacks(navTicker)
+        navTickerArmed = false
         view.visibility = View.GONE
         isOpen = false
     }
 
-    private fun selectTab(index: Int) {
+    private fun selectTab(index: Int, focusPage: Boolean = false) {
         tab = index
         tabPages.forEachIndexed { i, page -> page.visibility = if (i == index) View.VISIBLE else View.GONE }
         tabButtons.forEachIndexed { i, button ->
@@ -469,6 +939,367 @@ class PausePanel(
                 button.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 button.setTextColor(ContextCompat.getColor(activity, R.color.pes_on_dark))
             }
+        }
+        if (focusPage) focusPageStart()
+    }
+
+    // ---- pad navigation -----------------------------------------------------
+    //
+    // The host routes only the player 1 pad (and a keyboard) here while
+    // the panel is open; every other pad is consumed before it arrives,
+    // so nothing below can leak into the match. L1/R1 walk the tabs --
+    // L1 to the tab on the left, R1 to the tab on the right, wrapping at
+    // the ends -- the d-pad and left stick walk the controls, A presses
+    // the focused one, B closes. The right stick scrolls the page;
+    // sliders step with left/right or the right stick sideways,
+    // through the same handlers a finger uses, so their
+    // labels (the dynamic resolution sizes included) follow at once.
+
+    /** Every control the pad can land on, header, page, then footer. */
+    private fun focusables(): List<View> {
+        val out = mutableListOf<View>(resumeButton, quitButton)
+        collectFocusable(tabPages[tab], out)
+        out.add(closeButton)
+        if (saveButton.visibility == View.VISIBLE) out.add(saveButton)
+        if (applyButton.visibility == View.VISIBLE) out.add(applyButton)
+        return out.filter { it.isShown && it.isEnabled }
+    }
+
+    private fun collectFocusable(view: View, out: MutableList<View>) {
+        if (view.visibility != View.VISIBLE) return
+        if (view is Button || view is SwitchCompat || view is RadioButton || view is SeekBar) {
+            if (view.isEnabled) out.add(view)
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) collectFocusable(view.getChildAt(i), out)
+        }
+    }
+
+    /** Focusable faces, the cyan focus wash, and no scroll-view traps. */
+    private fun prepareFocus(panel: View) {
+        val wash = ContextCompat.getDrawable(activity, R.drawable.bg_pause_focus)
+        fun walk(view: View) {
+            when (view) {
+                is ScrollView -> view.isFocusable = false
+                is Button, is SwitchCompat, is RadioButton, is SeekBar -> {
+                    view.isFocusable = true
+                    // Focusable in touch mode too: the phone is in touch
+                    // mode whenever a finger opened the panel (or touched
+                    // the match last), and a control that cannot take
+                    // focus there leaves the d-pad and sticks stepping a
+                    // focus that never landed -- L1/R1 still switched
+                    // tabs, nothing else moved. A tap focusing the row
+                    // it pressed is the same selection, shown.
+                    view.isFocusableInTouchMode = true
+                    view.foreground = wash?.constantState?.newDrawable()?.mutate()
+                    view.setOnFocusChangeListener { focused, hasFocus ->
+                        // A radio's wash alone was easy to miss -- the
+                        // walk from Getaran through Label Tombol looked
+                        // dead for two steps. Tint the row itself too.
+                        if (focused is RadioButton) {
+                            focused.setBackgroundColor(
+                                if (hasFocus) {
+                                    ContextCompat.getColor(activity, R.color.pes_cyan)
+                                } else {
+                                    android.graphics.Color.TRANSPARENT
+                                },
+                            )
+                            focused.setTextColor(
+                                ContextCompat.getColor(
+                                    activity,
+                                    if (hasFocus) R.color.pes_panel_deep else R.color.pes_on_dark,
+                                ),
+                            )
+                        }
+                        if (hasFocus) {
+                            if (tabPages.getOrNull(tab)?.let { isDescendant(it, focused) } == true) {
+                                lastFocus[tab] = focused
+                            }
+                            focused.post {
+                                focused.requestRectangleOnScreen(
+                                    Rect(0, 0, focused.width, focused.height), false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+        }
+        panel.isFocusable = false
+        card.isFocusable = false
+        walk(panel)
+    }
+
+    private fun isDescendant(parent: View, view: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === parent) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    private fun focusView(target: View) {
+        target.requestFocus()
+        target.post {
+            target.requestRectangleOnScreen(Rect(0, 0, target.width, target.height), false)
+        }
+    }
+
+    /** The page's remembered control, else its first, else Resume. */
+    private fun focusPageStart() {
+        val page = mutableListOf<View>()
+        collectFocusable(tabPages[tab], page)
+        val usable = page.filter { it.isShown && it.isEnabled }
+        val remembered = lastFocus[tab]?.takeIf { it in usable }
+        focusView(remembered ?: usable.firstOrNull() ?: resumeButton)
+    }
+
+    /** Keep focus on something real when Apply or a slider goes away. */
+    private fun ensureFocusValid() {
+        if (!isOpen) return
+        val current = view.findFocus() ?: return
+        if (current in focusables()) return
+        focusView(if (current === applyButton || current === saveButton) closeButton else resumeButton)
+    }
+
+    /**
+     * One step of pad movement. [delta] is -1 or +1; [horizontal] says
+     * which axis asked, because a slider and a horizontal radio row
+     * answer left/right themselves while up/down leaves the row.
+     */
+    private fun moveFocus(delta: Int, horizontal: Boolean) {
+        val list = focusables()
+        if (list.isEmpty()) return
+        val current = view.findFocus()
+        val index = list.indexOf(current)
+        if (index < 0) {
+            focusPageStart()
+            return
+        }
+        val focused = list[index]
+
+        if (focused is SeekBar && horizontal) {
+            adjustBar(focused, delta)
+            return
+        }
+        if (focused is SwitchCompat && horizontal) {
+            focused.isChecked = delta > 0
+            return
+        }
+
+        val header = listOf(resumeButton, quitButton)
+        val footer = listOfNotNull(closeButton, saveButton.takeIf { it in list }, applyButton.takeIf { it in list })
+        when {
+            focused in header -> {
+                if (horizontal) {
+                    header.getOrNull(header.indexOf(focused) + delta)?.let { focusView(it) }
+                } else if (delta > 0) {
+                    focusPageStart()
+                }
+                return
+            }
+            focused in footer -> {
+                if (horizontal) {
+                    footer.getOrNull(footer.indexOf(focused) + delta)?.let { focusView(it) }
+                } else if (delta < 0) {
+                    val page = list.filter { it !in header && it !in footer }
+                    focusView(page.lastOrNull() ?: resumeButton)
+                }
+                return
+            }
+        }
+
+        val group = focused.parent as? RadioGroup
+        if (group != null) {
+            val items = list.filter { it.parent === group }
+            PanelNav.radioStep(
+                groupHorizontal = group.orientation == LinearLayout.HORIZONTAL,
+                horizontal = horizontal,
+                delta = delta,
+                itemIndex = items.indexOf(focused),
+                itemCount = items.size,
+                groupFirst = list.indexOf(items.first()),
+                groupLast = list.indexOf(items.last()),
+                listSize = list.size,
+            )?.let { list.getOrNull(it)?.let { target -> focusView(target) } }
+            return
+        }
+
+        list.getOrNull(index + delta)?.let { focusView(it) }
+    }
+
+    private fun adjustBar(bar: SeekBar, delta: Int) {
+        val handler = barHandlers[bar] ?: return
+        val next = (bar.progress + delta).coerceIn(0, bar.max)
+        if (next == bar.progress) return
+        bar.progress = next
+        handler(next)
+    }
+
+    private fun activateFocused() {
+        when (val focused = view.findFocus()) {
+            is Button, is SwitchCompat, is RadioButton -> focused.performClick()
+            else -> Unit
+        }
+    }
+
+    /** L1 the tab on the left, R1 the tab on the right, wrapping round. */
+    private fun stepTab(delta: Int) {
+        val count = tabButtons.size
+        selectTab((tab + delta + count) % count, focusPage = true)
+    }
+
+    /**
+     * A key for the open panel. True when the panel dealt with it; the
+     * host consumes pad keys either way, and lets a keyboard's other
+     * keys (volume and the like) fall through.
+     */
+    fun handleKeyEvent(event: KeyEvent): Boolean {
+        if (!isOpen) return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            return event.keyCode in NAV_KEYS
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val repeat = event.repeatCount > 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> moveFocus(-1, horizontal = false)
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveFocus(1, horizontal = false)
+            KeyEvent.KEYCODE_DPAD_LEFT -> moveFocus(-1, horizontal = true)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> moveFocus(1, horizontal = true)
+            KeyEvent.KEYCODE_BUTTON_L1 -> if (!repeat) stepTab(-1)
+            KeyEvent.KEYCODE_BUTTON_R1 -> if (!repeat) stepTab(1)
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                if (!repeat) activateFocused()
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK ->
+                if (!repeat) host.panelResume()
+            else -> return false
+        }
+        return true
+    }
+
+    /**
+     * Sticks for the open panel: the d-pad hat and the left stick walk
+     * the controls, the right stick scrolls the page and steps a
+     * focused slider or switch sideways. Steps repeat while held --
+     * the ticker, not the pad, because a steady hold sends no new
+     * motion events. These are the pad's physical axes, read straight
+     * off the event -- never the remapped guest axes -- so a bad axis
+     * remap cannot lock the player out of the panel that would undo it.
+     */
+    fun handleMotionEvent(event: MotionEvent): Boolean {
+        if (!isOpen || event.action != MotionEvent.ACTION_MOVE) return false
+        lastMotionAt = event.eventTime
+        val direction = PanelNav.direction(
+            event.getAxisValue(MotionEvent.AXIS_HAT_X),
+            event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+            event.getAxisValue(MotionEvent.AXIS_X),
+            event.getAxisValue(MotionEvent.AXIS_Y),
+        )
+        if (direction == PanelNav.NONE) {
+            stickDirection = PanelNav.NONE
+        } else if (PanelNav.stepDue(
+                direction, stickDirection, event.eventTime, stickSteppedAt,
+                PanelNav.FOCUS_REPEAT_MS,
+            )
+        ) {
+            // A fresh ask steps at once; the ticker repeats the hold.
+            stickDirection = direction
+            stickSteppedAt = event.eventTime
+            stepDirection(direction)
+        } else {
+            stickDirection = direction
+        }
+
+        // The moving pair picks the axes -- the same test the match
+        // uses. A pad reporting both pairs with the right stick on
+        // RX/RY reads Z/RZ as a steady zero, and keying on presence
+        // alone left the panel's right stick dead.
+        fun hasAxis(axis: Int): Boolean =
+            event.device?.getMotionRange(axis, event.source) != null
+        if (event.deviceId != rightPairDeviceId) {
+            rightPairDeviceId = event.deviceId
+            rightPair.reset()
+        }
+        val useRxRy = rightPair.update(
+            event.getAxisValue(MotionEvent.AXIS_Z),
+            event.getAxisValue(MotionEvent.AXIS_RZ),
+            event.getAxisValue(MotionEvent.AXIS_RX),
+            event.getAxisValue(MotionEvent.AXIS_RY),
+            hasZPair = hasAxis(MotionEvent.AXIS_Z) || hasAxis(MotionEvent.AXIS_RZ),
+            hasRxPair = hasAxis(MotionEvent.AXIS_RX) || hasAxis(MotionEvent.AXIS_RY),
+        )
+        val rx = event.getAxisValue(
+            if (useRxRy) MotionEvent.AXIS_RX else MotionEvent.AXIS_Z,
+        )
+        val slider = PanelNav.sliderStep(rx)
+        if (slider == 0) {
+            sliderDirection = 0
+        } else if (PanelNav.stepDue(
+                slider, sliderDirection, event.eventTime, sliderSteppedAt,
+                PanelNav.SLIDER_REPEAT_MS,
+            )
+        ) {
+            sliderDirection = slider
+            sliderSteppedAt = event.eventTime
+            stepSlider(slider)
+        } else {
+            sliderDirection = slider
+        }
+
+        val ryAxis = if (useRxRy) MotionEvent.AXIS_RY else MotionEvent.AXIS_RZ
+        val ry = event.getAxisValue(ryAxis)
+        // The device's own flat zone widens the scroll deadzone, so a
+        // stick resting past the plain threshold does not scroll the
+        // page by itself.
+        val flat = event.device?.getMotionRange(ryAxis, event.source)?.flat ?: 0f
+        scrollDeadzone = PanelNav.scrollDeadzone(flat)
+        scrollPush = if (PanelNav.scrollPixels(ry, scrollDeadzone) == 0) 0f else ry
+        armNavTicker()
+        return true
+    }
+
+    /** One ticker beat: repeat whatever the sticks are still holding. */
+    private fun tickSticks(nowMs: Long) {
+        if (stickDirection != PanelNav.NONE &&
+            nowMs - stickSteppedAt >= PanelNav.FOCUS_REPEAT_MS
+        ) {
+            stickSteppedAt = nowMs
+            stepDirection(stickDirection)
+        }
+        if (sliderDirection != 0 &&
+            nowMs - sliderSteppedAt >= PanelNav.SLIDER_REPEAT_MS
+        ) {
+            sliderSteppedAt = nowMs
+            stepSlider(sliderDirection)
+        }
+        if (scrollPush != 0f && nowMs - scrollTickedAt >= PanelNav.SCROLL_TICK_MS) {
+            scrollTickedAt = nowMs
+            (tabPages.getOrNull(tab) as? ScrollView)?.scrollBy(
+                0, PanelNav.scrollPixels(scrollPush, scrollDeadzone),
+            )
+        }
+    }
+
+    private fun stepDirection(direction: Int) {
+        when (direction) {
+            PanelNav.LEFT -> moveFocus(-1, horizontal = true)
+            PanelNav.RIGHT -> moveFocus(1, horizontal = true)
+            PanelNav.UP -> moveFocus(-1, horizontal = false)
+            PanelNav.DOWN -> moveFocus(1, horizontal = false)
+        }
+    }
+
+    private fun stepSlider(step: Int) {
+        when (val focused = view.findFocus()) {
+            is SeekBar -> adjustBar(focused, step)
+            is SwitchCompat -> focused.isChecked = step > 0
+            else -> Unit
         }
     }
 }

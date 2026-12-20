@@ -23,12 +23,19 @@
 
 int main(int argc, char** argv)
 {
-    bool compile = false;
+    bool compile = false, bindless = false;
     int arg = 1;
-    if (argc > 1 && std::strcmp(argv[1], "--compile") == 0) { compile = true; arg = 2; }
+    while (arg < argc && std::strncmp(argv[arg], "--", 2) == 0)
+    {
+        if (std::strcmp(argv[arg], "--compile") == 0) compile = true;
+        else if (std::strcmp(argv[arg], "--bindless") == 0) bindless = true;
+        else break;
+        arg++;
+    }
     if (argc <= arg)
     {
-        std::fprintf(stderr, "usage: translate-shader [--compile] <file.ucode> [out.spv]\n");
+        std::fprintf(stderr,
+                     "usage: translate-shader [--compile] [--bindless] <file.ucode> [out.spv]\n");
         return 2;
     }
 
@@ -56,7 +63,7 @@ int main(int argc, char** argv)
     const bool pixel = path.find("pixel") != std::string::npos ||
                        path.find("ps_") != std::string::npos;
     auto result = shader::Translate(pixel ? shader::Type::Pixel : shader::Type::Vertex,
-                                    words.data(), words.size());
+                                    words.data(), words.size(), 1, bindless);
 
     std::printf("%-40s %s\n", path.c_str(), shader::Describe(result).c_str());
     if (!result.ok) return 1;

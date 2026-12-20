@@ -148,6 +148,92 @@ namespace
     {
         Check(!kernel::SyncStream(nullptr), "syncing nothing fails rather than claiming success");
     }
+
+    void WriteWhole(const fs::path& path, const std::vector<uint8_t>& bytes)
+    {
+        std::error_code ec;
+        fs::create_directories(path.parent_path(), ec);
+        std::FILE* f = std::fopen(path.string().c_str(), "wb");
+        Check(f != nullptr, "a package file can be written");
+        if (!f) return;
+        std::fwrite(bytes.data(), 1, bytes.size(), f);
+        std::fclose(f);
+    }
+
+    // Saving over an occupied Master League slot, as the title does it:
+    // the package is emptied by rotation, then data.bin/data.inf/data.png
+    // are written fresh. Twice over, because the second overwrite is the
+    // one that also has a previous backup in its way.
+    void OverwritingASlotTwice(const fs::path& dir)
+    {
+        const fs::path package = dir / "ML00000001";
+        fs::path backup = package; backup += ".bak";
+        std::error_code ec;
+
+        const auto first = Pattern(4096, 0x31);
+        WriteWhole(package / "data.bin", first);
+        WriteWhole(package / "data.inf", Pattern(384, 0x32));
+        WriteWhole(package / "data.png", Pattern(512, 0x33));
+
+        Check(kernel::RotateDirectoryAside(package), "the first overwrite clears the slot");
+        Check(!fs::exists(package, ec), "the slot name is free after rotation");
+        Check(Read(backup / "data.bin") == first, "the replaced save is whole under .bak");
+
+        const auto second = Pattern(8192, 0x41);
+        WriteWhole(package / "data.bin", second);
+        WriteWhole(package / "data.inf", Pattern(384, 0x42));
+        WriteWhole(package / "data.png", Pattern(512, 0x43));
+
+        Check(kernel::RotateDirectoryAside(package),
+              "the second overwrite clears the slot with a backup already there");
+        Check(!fs::exists(package, ec), "the slot name is free again");
+        Check(Read(backup / "data.bin") == second,
+              "the backup now holds the save the second overwrite replaced");
+
+        const auto third = Pattern(2048, 0x51);
+        WriteWhole(package / "data.bin", third);
+        Check(Read(package / "data.bin") == third, "the third save reads back as itself");
+    }
+
+    // The slot that would not overwrite: an old delete on shared storage
+    // trashed data.png instead of unlinking it, the package was left
+    // incomplete, and the title read it back before saving and gave up.
+    void ATrashedFileIsPutBack(const fs::path& dir)
+    {
+        const fs::path package = dir / "ML00000000";
+        const auto png = Pattern(512, 0x71);
+        WriteWhole(package / "data.bin", Pattern(4096, 0x72));
+        WriteWhole(package / ".trashed-1799236285-data.png", png);
+        Check(kernel::RestoreTrashedFiles(package) == 1,
+              "the trashed data.png is put back");
+        Check(Read(package / "data.png") == png, "and reads as itself");
+        std::error_code ec;
+        Check(!fs::exists(package / ".trashed-1799236285-data.png", ec),
+              "the trashed name is gone");
+
+        // A whole package is left alone, and a trashed copy never
+        // replaces a file that is already there.
+        const auto newer = Pattern(512, 0x73);
+        WriteWhole(package / "data.png", newer);
+        WriteWhole(package / ".trashed-1799236286-data.png", png);
+        Check(kernel::RestoreTrashedFiles(package) == 0,
+              "nothing is put back over an existing file");
+        Check(Read(package / "data.png") == newer, "the existing file stands");
+        Check(kernel::RestoreTrashedFiles(dir / "ML99999999") == 0,
+              "a missing package restores nothing");
+    }
+
+    void RemovingATreeLeavesNothing(const fs::path& dir)
+    {
+        const fs::path package = dir / "ML00000002";
+        WriteWhole(package / "data.bin", Pattern(1024, 0x61));
+        WriteWhole(package / "data.png", Pattern(512, 0x62));
+        WriteWhole(package / "nested" / "more.bin", Pattern(64, 0x63));
+        Check(kernel::RemoveDirectoryTree(package), "deleting a package reports success");
+        std::error_code ec;
+        Check(!fs::exists(package, ec), "and nothing is left at its name");
+        Check(kernel::RemoveDirectoryTree(package), "deleting it again is still success");
+    }
 }
 
 int main()
@@ -167,6 +253,9 @@ int main()
     SizesRoundTripExactly(dir);
     TheDirectoryIsCreatedIfMissing(dir);
     SyncStreamReportsHonestly();
+    OverwritingASlotTwice(dir);
+    ATrashedFileIsPutBack(dir);
+    RemovingATreeLeavesNothing(dir);
 
     fs::remove_all(dir, ec);
 

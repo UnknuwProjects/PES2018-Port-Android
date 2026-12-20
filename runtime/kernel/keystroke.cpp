@@ -135,6 +135,15 @@ PPC_FUNC(__imp__XamInputGetKeystrokeEx)
                 {
                     keys.last |= mask;
                     keys.repeating = bit; keys.waiting = true; keys.since = now;
+                    // The stick clicks, logged as they reach the guest: R3
+                    // does not skip the menu music on device, and this line
+                    // separates "the press never arrived" from "the title
+                    // has no such binding" in one run. The guest's own
+                    // front-end remap (sub_825B3CA0) turns R3 into bit 11
+                    // of its button word, so the press is visible to it.
+                    if (bit == 6 || bit == 7)
+                        LOGI("input: %s press reaches the guest (user %u)",
+                             bit == 6 ? "L3" : "R3", user);
                     Fill(out, kVk[bit], kKeyDown, user);
                     ctx.r3.u64 = X_ERROR_SUCCESS;
                     return;

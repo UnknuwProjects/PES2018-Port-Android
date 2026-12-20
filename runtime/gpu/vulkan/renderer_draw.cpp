@@ -11,6 +11,9 @@
 #include "../internal.h"
 #include "../xe/memexport.h"
 #include "framegen.h"
+#include "hud_fit.h"
+#include "ambient_cull.h"
+#include "ball_draw.h"
 #include <atomic>
 
 #include <algorithm>
@@ -45,10 +48,104 @@ namespace vk::renderer::detail
     // that lights them. Only the composite's prefix was ever written down, so all four are
     // matched on their high bits.
     static bool g_crowdFlipped = false;
+    // Live (the pause panel): the mode can change mid-match, so both crowd
+    // switches are loaded where they already run per draw / per resolve.
+    // A live mode change drops the atlas readiness below -- the retained
+    // copy is from before the change, and the first reduced frame after
+    // it must draw and resolve in full rather than sample that stale copy
+    // (or suppress the resolve that would refresh it). The
+    // PES17_CROWD_ALTERNATE flip is not a mode change for this: it is the
+    // A/B measurement itself, and clearing under it would change what it
+    // measures, so only the two live switches are tracked.
+    static bool g_crowdAtlasReady[2] = {};
+    static int g_crowdModeSeen = -1;   // 0 full, 1 reduced, 2 off
+    static void NoteCrowdMode(bool off, bool reduced)
+    {
+        const int mode = off ? 2 : reduced ? 1 : 0;
+        if (mode == g_crowdModeSeen) return;
+        const bool changed = g_crowdModeSeen >= 0;
+        g_crowdModeSeen = mode;
+        if (!changed) return;
+        g_crowdAtlasReady[0] = g_crowdAtlasReady[1] = false;
+        LOGI("renderer: crowd mode changed live to %s; atlas readiness cleared",
+             off ? "off" : reduced ? "reduced" : "full");
+    }
     bool CrowdOff()
     {
-        static const bool base = env::Flag("PES17_NO_CROWD");
-        return base != g_crowdFlipped;
+        static env::LiveValue& base = env::Live("PES17_NO_CROWD");
+        static env::LiveValue& reduced = env::Live("PES17_CROWD_REDUCED");
+        const bool baseOff = env::LiveFlag(base);
+        NoteCrowdMode(baseOff, env::LiveFlag(reduced));
+        return baseOff != g_crowdFlipped;
+    }
+    // Reduced crowd (PES17_CROWD_REDUCED, Settings > Graphics > Stadium crowd,
+    // master switch on the pause panel's Testing tab): only the person-sprite
+    // atlas is drawn on even frames and dropped on odd ones. The billboards
+    // and the composite still draw every frame, sampling the retained atlas
+    // copy, so the crowd is present every frame with its poses updating at
+    // half the frame rate. Dropping every pass on odd frames left the stands
+    // black on those frames (the composite is what lights them, and the
+    // G-buffers and stencil mask are rebuilt each frame), which flickered.
+    bool CrowdReduced()
+    {
+        static env::LiveValue& base = env::Live("PES17_NO_CROWD");
+        static env::LiveValue& reduced = env::Live("PES17_CROWD_REDUCED");
+        const bool on = env::LiveFlag(reduced);
+        NoteCrowdMode(env::LiveFlag(base), on);
+        return on;
+    }
+    // The atlas resolves to these guest addresses (docs/PORTING.md "Crowd,
+    // second pass"). Each address keeps its own retained copy, so readiness
+    // is per address: one atlas landing says nothing about the other. A
+    // copy counts as ready only once its resolve has actually been
+    // recorded (NoteCrowdAtlasResolveRecorded, from the resolve path) --
+    // an attempt that finds no source surface or no destination image
+    // records nothing and must not mark anything retained. On an odd
+    // reduced frame a ready address's resolve is suppressed, so the
+    // guest's clear of the atlas target cannot overwrite the retained
+    // copy the billboards sample. The person-sprite draw is dropped only
+    // when BOTH copies are ready; while either is not, the draw runs, so
+    // a not-ready address's resolve -- which is let through to make it
+    // ready -- copies freshly drawn sprites, never the bare clear, over
+    // whatever it held. A crowd first appearing on an odd frame therefore
+    // still draws and resolves in full. (g_crowdAtlasReady is declared
+    // with the mode switches above, which clear it on a live change.)
+    int CrowdAtlasIndex(uint32_t destination)
+    {
+        return destination == 0x06C50000u ? 0 : destination == 0x06EA0000u ? 1 : -1;
+    }
+    bool SuppressCrowdAtlasResolve(uint32_t destination)
+    {
+        const int index = CrowdAtlasIndex(destination);
+        if (index < 0) return false;
+        // CrowdReduced() first, ready second: the call is what notices a
+        // live mode change and clears readiness, so it must run even
+        // when this address is not ready yet.
+        if (CrowdReduced() && (g.frames & 1) && g_crowdAtlasReady[index])
+        {
+            static bool told = false;
+            if (!told) { told = true; LOGI("renderer: crowd atlas retained on odd frames"); }
+            return true;
+        }
+        return false;
+    }
+    void NoteCrowdAtlasResolveRecorded(uint32_t destination)
+    {
+        const int index = CrowdAtlasIndex(destination);
+        if (index >= 0) g_crowdAtlasReady[index] = true;
+    }
+    bool CrowdAtlasDrawDropped(uint64_t pixelHash)
+    {
+        return CrowdReduced() && (g.frames & 1) &&
+               g_crowdAtlasReady[0] && g_crowdAtlasReady[1] &&
+               (pixelHash >> 32) == 0xAB28D67Aull;
+    }
+    void LogCrowdMode()
+    {
+        const int testing = env::LiveState("PES17_TESTING_CROWD_REDUCED");
+        LOGI("renderer: crowd %s; testing reduced-crowd switch %s",
+             CrowdOff() ? "off" : CrowdReduced() ? "reduced (sprite atlas every other frame)" : "full",
+             testing == 0 ? "unset" : testing == 2 ? "on" : "off");
     }
     void FlipCrowdEvery()
     {
@@ -60,6 +157,324 @@ namespace vk::renderer::detail
     {
         return (hash >> 40) == 0xB4BBEAull || (hash >> 40) == 0x70F64Aull ||
                (hash >> 40) == 0x4934ECull || (hash >> 32) == 0xAB28D67Aull;
+    }
+
+    // Ambient culling (ambient_cull.h): cameramen, staff, boards and
+    // flags, dropped by exact verified fingerprint. Stage A the table is
+    // empty and nothing is culled; the switch (Testing tab, off by
+    // default) runs the census instead -- candidate scene draws counted
+    // by (vertex shader, pixel shader, index count), the top tuples
+    // logged every 600 swaps beside what was culled, so a fingerprint is
+    // admitted from a real run's numbers. Off, the draw path pays one
+    // live-flag load and nothing here runs.
+    bool AmbientCullOn()
+    {
+        // Live (the pause panel's Testing tab): loaded per draw, so the
+        // census / cull starts or stops on the next draw. The counters
+        // simply pause while it is off.
+        static env::LiveValue& on = env::Live("PES17_TESTING_AMBIENT_CULL");
+        return env::LiveFlag(on);
+    }
+    void LogAmbientCullMode()
+    {
+        const int testing = env::LiveState("PES17_TESTING_AMBIENT_CULL");
+        LOGI("renderer: ambient cull (Testing) %s; testing ambient-cull switch %s; "
+             "%zu verified fingerprints%s",
+             AmbientCullOn() ? "on" : "off",
+             testing == 0 ? "unset" : testing == 2 ? "on" : "off",
+             ambientcull::kVerified.size(),
+             ambientcull::kVerified.empty() ? " (census only, nothing culled)" : "");
+    }
+    // One report window (600 swaps), reset as each line is printed, so a
+    // line describes the match it was taken in rather than the menus
+    // before it.
+    struct AmbientCensusKey
+    {
+        uint64_t vertexShader, pixelShader;
+        uint32_t indexCount;
+        // Part of the tuple, as in a fingerprint: an auto draw's count is
+        // a vertex count, so the same shaders and number indexed and not
+        // are different meshes and must not merge in the census.
+        bool indexed;
+        bool operator==(const AmbientCensusKey&) const = default;
+    };
+    struct AmbientCensusHash
+    {
+        size_t operator()(const AmbientCensusKey& key) const
+        {
+            uint64_t hash = key.vertexShader * 0x9E3779B97F4A7C15ull;
+            hash ^= key.pixelShader + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            hash ^= uint64_t(key.indexCount) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            hash ^= uint64_t(key.indexed ? 1 : 0) + 0x9E3779B97F4A7C15ull + (hash << 6) + (hash >> 2);
+            return size_t(hash);
+        }
+    };
+    struct AmbientCensusEntry
+    {
+        uint64_t draws = 0, colourDraws = 0, depthOnlyDraws = 0;
+    };
+    // The map is capped: a window that names more tuples than this is
+    // counting something that is not staff, and the overflow counter
+    // says so instead of the map growing under a match.
+    static constexpr size_t kAmbientCensusCap = 256;
+    static std::unordered_map<AmbientCensusKey, AmbientCensusEntry, AmbientCensusHash>
+        g_ambientCensus;
+    static uint64_t g_ambientSwaps = 0;
+    static uint64_t g_ambientCandidateUnculled = 0, g_ambientCensusOverflow = 0;
+    static uint64_t g_ambientCulledColour = 0, g_ambientCulledDepthOnly = 0;
+    static uint64_t g_ambientCulledIndices = 0, g_ambientCapRefused = 0;
+    static uint64_t g_ambientCulledByCategory[5] = {};
+    static uint32_t g_ambientMaxCulledPerFrame = 0, g_ambientCulledThisFrame = 0;
+    static uint64_t g_ambientFrame = UINT64_MAX;
+    static ambientcull::FrameBudget g_ambientBudget;
+
+    // True when this draw is culled. Beside the crowd drop, before the
+    // recorder or the GPU see it; the target's height is the scissor's
+    // reach, the same estimate the target sizing below starts from.
+    bool AmbientCullDraw(const gpu::RegisterFile& r, const DrawCall& call)
+    {
+        if (g_ambientFrame != g.frames)
+        {
+            g_ambientFrame = g.frames;
+            g_ambientMaxCulledPerFrame =
+                std::max(g_ambientMaxCulledPerFrame, g_ambientCulledThisFrame);
+            g_ambientCulledThisFrame = 0;
+            g_ambientBudget.Reset();
+        }
+        VkRect2D scissor{};
+        ScissorOf(r, scissor);
+        const ambientcull::Draw draw{
+            call.vertexHash, call.pixelHash, call.indexCount, call.primitive,
+            call.indexed,
+            std::min(gpu::SurfaceInfo{ r[gpu::RB_SURFACE_INFO] }.Pitch(), 2048u),
+            uint32_t(std::max(scissor.offset.y, 0)) + scissor.extent.height,
+            (r[gpu::RB_COLOR_MASK] & 0xFFFFu) != 0,
+            gpu::DepthControl{ r[gpu::RB_DEPTHCONTROL] }.ZWrite(),
+        };
+        const ambientcull::Category category = ambientcull::Classify(draw);
+        if (category != ambientcull::Category::None)
+        {
+            if (!g_ambientBudget.TryCull(draw.indexCount))
+            {
+                g_ambientCapRefused++;
+                g_ambientCandidateUnculled++;
+                return false;
+            }
+            if (draw.colourWrite) g_ambientCulledColour++;
+            else g_ambientCulledDepthOnly++;
+            g_ambientCulledIndices += draw.indexCount;
+            g_ambientCulledByCategory[size_t(category)]++;
+            g_ambientCulledThisFrame++;
+            return true;
+        }
+        if (!ambientcull::IsCandidate(draw)) return false;
+        g_ambientCandidateUnculled++;
+        const AmbientCensusKey key{ draw.vertexShader, draw.pixelShader, draw.indexCount,
+                                    draw.indexed };
+        auto found = g_ambientCensus.find(key);
+        if (found == g_ambientCensus.end())
+        {
+            if (g_ambientCensus.size() >= kAmbientCensusCap)
+            {
+                g_ambientCensusOverflow++;
+                return false;
+            }
+            found = g_ambientCensus.emplace(key, AmbientCensusEntry{}).first;
+        }
+        AmbientCensusEntry& entry = found->second;
+        entry.draws++;
+        if (draw.colourWrite) entry.colourDraws++;
+        else entry.depthOnlyDraws++;
+        return false;
+    }
+
+    // The 600-swap report. Rides NoteHudSwap below -- the one swap hook
+    // this file already has -- rather than asking the resolve side for
+    // another.
+    void AmbientCullNoteSwap()
+    {
+        if (!AmbientCullOn() || ++g_ambientSwaps % 600) return;
+        g_ambientMaxCulledPerFrame =
+            std::max(g_ambientMaxCulledPerFrame, g_ambientCulledThisFrame);
+        LOGI("renderer: ambient cull last 600 swaps: culled %llu colour, %llu depth-only "
+             "(%llu indices; cameraman %llu, staff %llu, bill %llu, flag %llu; "
+             "max %u/frame, %llu refused by the frame cap); %llu candidate draws "
+             "unculled, %zu census tuples%s",
+             (unsigned long long)g_ambientCulledColour,
+             (unsigned long long)g_ambientCulledDepthOnly,
+             (unsigned long long)g_ambientCulledIndices,
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Cameraman)],
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Staff)],
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Bill)],
+             (unsigned long long)g_ambientCulledByCategory[size_t(ambientcull::Category::Flag)],
+             g_ambientMaxCulledPerFrame,
+             (unsigned long long)g_ambientCapRefused,
+             (unsigned long long)g_ambientCandidateUnculled,
+             g_ambientCensus.size(),
+             g_ambientCensusOverflow ? " (census capped, overflow counted below)" : "");
+        if (g_ambientCensusOverflow)
+            LOGI("renderer: ambient census overflow: %llu candidate draws past the %zu-tuple cap",
+                 (unsigned long long)g_ambientCensusOverflow, kAmbientCensusCap);
+        // The candidates, most-drawn first: vs/ps/indexCount with the
+        // indexed flag as an i1/i0 suffix, draws in the window, and the
+        // colour/depth-only split that says which passes a fingerprint
+        // would have to name.
+        std::vector<std::pair<AmbientCensusKey, AmbientCensusEntry>> tuples(
+            g_ambientCensus.begin(), g_ambientCensus.end());
+        std::sort(tuples.begin(), tuples.end(),
+                  [](const auto& a, const auto& b) { return a.second.draws > b.second.draws; });
+        std::string top;
+        char item[112];
+        for (size_t i = 0; i < tuples.size() && i < 25; i++)
+        {
+            const AmbientCensusKey& key = tuples[i].first;
+            const AmbientCensusEntry& entry = tuples[i].second;
+            std::snprintf(item, sizeof item,
+                          " %016llX/%016llX/%u i%d x%llu (c%llu d%llu)",
+                          (unsigned long long)key.vertexShader,
+                          (unsigned long long)key.pixelShader, key.indexCount,
+                          key.indexed ? 1 : 0,
+                          (unsigned long long)entry.draws,
+                          (unsigned long long)entry.colourDraws,
+                          (unsigned long long)entry.depthOnlyDraws);
+            top += item;
+        }
+        if (!top.empty())
+            LOGI("renderer: ambient census top tuples (vs/ps/indices indexed):%s", top.c_str());
+        g_ambientCensus.clear();
+        g_ambientCandidateUnculled = g_ambientCensusOverflow = 0;
+        g_ambientCulledColour = g_ambientCulledDepthOnly = 0;
+        g_ambientCulledIndices = g_ambientCapRefused = 0;
+        for (uint64_t& count : g_ambientCulledByCategory) count = 0;
+        g_ambientMaxCulledPerFrame = 0;
+        // The swap is the frame boundary: the next frame starts with a
+        // fresh budget and count, not this window's last frame folded in.
+        g_ambientCulledThisFrame = 0;
+        g_ambientBudget.Reset();
+    }
+
+    // Undistorted interface (hud_fit.h): classified interface draws are
+    // pre-shrunk about the frame's centre so the presenter's relative
+    // stretch under PES17_ASPECT -- a quarter wide on a 20:9 phone, a
+    // quarter narrow on a 4:3 tablet -- lands them at their authored
+    // proportions in a centred 16:9 area. Off by default (the Testing
+    // tab's switch); off, or with no aspect pair to compensate (16:9,
+    // widescreen off, fill-screen), nothing here runs and every draw is
+    // exactly as before. Classification arms only after the title
+    // resolves the finished screen into its 1280x720 blur copy, the
+    // resolve it makes before drawing the interface, so the 3D picture
+    // and the post chain keep covering the screen whole. What
+    // classification cannot name is counted by shader hash and logged,
+    // and known candidates it refuses by reason, so coverage is measured
+    // from a run rather than claimed.
+    bool HudFitOn()
+    {
+        // Live (the pause panel's Testing tab), loaded per draw.
+        static env::LiveValue& on = env::Live("PES17_TESTING_HUD_FIT");
+        return env::LiveFlag(on);
+    }
+    const hudfit::Correction& HudFitCorrection()
+    {
+        // The aspect is a boot value (the cameras are composed for it);
+        // fill-screen is live in the presenter, so the correction is
+        // recomputed when its live value moves -- fill on stands the
+        // correction down, fill off brings it back, next draw either way.
+        static const double aspect = env::Real("PES17_ASPECT");
+        static env::LiveValue& fill = env::Live("PES17_FILL_SCREEN");
+        static hudfit::Correction correction;
+        static int fillSeen = -1;
+        const int fillNow = env::LiveFlag(fill) ? 1 : 0;
+        if (fillNow != fillSeen)
+        {
+            fillSeen = fillNow;
+            correction = hudfit::CorrectionFor(aspect, fillNow != 0);
+        }
+        return correction;
+    }
+    bool HudFitActive() { return HudFitOn() && HudFitCorrection().active; }
+    static bool g_hudArmed = false;
+    // The last two distinct front buffers the swap named: the title
+    // alternates between two, and either one's resolve must not arm the
+    // next frame -- remembering only the latest let the other's resolve
+    // through as the pre-interface copy.
+    static uint32_t g_hudFrontBuffers[2] = {};
+    static uint64_t g_hudArmedFrames = 0, g_hudSwaps = 0;
+    static uint64_t g_hudCorrected[3] = {};   // sprite, panel, line
+    static uint64_t g_hudUnarmedSprites = 0, g_hudUnclassified = 0;
+    static uint64_t g_hudRefused[9] = {};   // by hudfit::Reject, known candidates only
+    static std::unordered_map<uint64_t, uint64_t> g_hudUnclassifiedShaders;
+    void LogHudFitMode()
+    {
+        const hudfit::Correction& correction = HudFitCorrection();
+        LOGI("renderer: HUD fit (Testing) %s (PES17_TESTING_HUD_FIT=%d); aspect %.4f, fill %s; "
+             "correction x%.3f y%.3f%s; coverage: interface sprite, stencil-panel and line draws "
+             "after the pre-interface resolve only, post/fade draws untouched",
+             HudFitOn() ? "on" : "off", HudFitOn() ? 1 : 0, env::Real("PES17_ASPECT"),
+             env::LiveFlag("PES17_FILL_SCREEN") ? "on" : "off",
+             correction.scaleX, correction.scaleY,
+             HudFitOn() && !correction.active ? " (inactive: no aspect pair to compensate)" : "");
+    }
+    void NoteHudResolve(uint32_t destination, uint32_t width, uint32_t height,
+                        uint32_t destX, uint32_t destY, bool floatSource)
+    {
+        if (!HudFitActive() || g_hudArmed) return;
+        if (!hudfit::IsPreInterfaceResolve(width, height, destX, destY, floatSource,
+                                           destination == g_hudFrontBuffers[0] ||
+                                           destination == g_hudFrontBuffers[1]))
+            return;
+        g_hudArmed = true;
+        g_hudArmedFrames++;
+        static bool told = false;
+        if (!told)
+        {
+            told = true;
+            LOGI("renderer: HUD fit armed by the pre-interface resolve to %08X", destination);
+        }
+    }
+    void NoteHudSwap(uint32_t frontBuffer)
+    {
+        AmbientCullNoteSwap();
+        const uint32_t front = frontBuffer & ~0xFFFu;
+        if (front && front != g_hudFrontBuffers[0])
+        {
+            g_hudFrontBuffers[1] = g_hudFrontBuffers[0];
+            g_hudFrontBuffers[0] = front;
+        }
+        g_hudArmed = false;
+        if (!HudFitActive() || ++g_hudSwaps % 600) return;
+        // The coverage, stated: what was corrected, in how many frames the
+        // resolve armed it at all, and which shaders drew after it
+        // uncorrected -- the list a wider classification would be built
+        // from, with counts so a fade is not mistaken for the scorebug.
+        std::vector<std::pair<uint64_t, uint64_t>> shaders(
+            g_hudUnclassifiedShaders.begin(), g_hudUnclassifiedShaders.end());
+        std::sort(shaders.begin(), shaders.end(),
+                  [](const auto& a, const auto& b) { return a.second > b.second; });
+        std::string top;
+        char item[48];
+        for (size_t i = 0; i < shaders.size() && i < 6; i++)
+        {
+            std::snprintf(item, sizeof item, " %016llX:%llu",
+                          (unsigned long long)shaders[i].first,
+                          (unsigned long long)shaders[i].second);
+            top += item;
+        }
+        LOGI("renderer: HUD fit corrected %llu sprite, %llu panel, %llu line draws; armed in "
+             "%llu of %llu frames; %llu sprite draws before the resolve, %llu unclassified "
+             "draws after it; refused candidates: unarmed %llu, target %llu, depth-write %llu, "
+             "depth-test %llu, full-frame %llu, colour-mask %llu, clear %llu%s%s",
+             (unsigned long long)g_hudCorrected[0], (unsigned long long)g_hudCorrected[1],
+             (unsigned long long)g_hudCorrected[2], (unsigned long long)g_hudArmedFrames,
+             (unsigned long long)g_hudSwaps, (unsigned long long)g_hudUnarmedSprites,
+             (unsigned long long)g_hudUnclassified,
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Unarmed)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Target)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::DepthWrite)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::DepthTest)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::FullFrame)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::ColourMask)],
+             (unsigned long long)g_hudRefused[size_t(hudfit::Reject::Clear)],
+             top.empty() ? "" : "; shaders:", top.c_str());
     }
     uint32_t g_drawLo = 0, g_drawHi = 0xFFFFFFFFu, g_frameDraw = 0;
     bool g_noVertexReuse = false;
@@ -958,7 +1373,7 @@ namespace vk::renderer::detail
     }
 
     VkDescriptorSet TextureSetFor(const gpu::RegisterFile& r, uint32_t mask, const uint8_t* kinds,
-                                  uint32_t& scaled)
+                                  uint32_t& scaled, uint32_t* indices)
     {
         scaled = 0;
         Stopwatch watch(g.textureNanoseconds);
@@ -1176,7 +1591,8 @@ namespace vk::renderer::detail
                     ids[slot] = vk::textures::NoteDrawnInWorld(ids[slot]);
             if (g.drawRecord) NoteDrawTexture(slot, fetch, ids[slot], false, 0, writtenBack);
         }
-        return static_cast<VkDescriptorSet>(vk::textures::DescriptorSet(ids, kinds));
+        return static_cast<VkDescriptorSet>(
+            vk::textures::DescriptorSet(ids, kinds, mask, indices));
     }
 
     // A draw as the recorder thread makes it: the state that changed since the
@@ -1189,7 +1605,7 @@ namespace vk::renderer::detail
             kNdc = 1, kPipeline = 2, kViewport = 4, kScissor = 8, kDepthBias = 16,
             kStencil = 32, kConstants = 64, kTextures = 128, kAlphaTest = 256,
             kIndexBuffer = 512, kIndexed = 1024, kFaces = 2048, kDepthTests = 4096,
-            kScaled = 8192,
+            kScaled = 8192, kTextureIndices = 16384,
         };
         uint32_t set = 0;
         VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -1200,6 +1616,7 @@ namespace vk::renderer::detail
         float depthBias[2]{};
         uint32_t stencil[2]{};
         uint32_t push[4]{};
+        uint32_t textureIndices[bindings::kTextureSlots]{};
         uint32_t scaled = 0;
         float scaledFactors[2]{};
         VkCullModeFlags cullMode = 0;
@@ -1274,6 +1691,10 @@ namespace vk::renderer::detail
             if (set & kAlphaTest)
                 vkCmdPushConstants(command, layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                                    bindings::kPixelPushOffset, sizeof push, push);
+            if (set & kTextureIndices)
+                vkCmdPushConstants(command, layout, kBoth,
+                                   bindings::kTextureIndexPushOffset,
+                                   sizeof textureIndices, textureIndices);
             if (set & kIndexBuffer) vkCmdBindIndexBuffer(command, indexBuffer, 0, indexType);
             if (set & kIndexed) vkCmdDrawIndexed(command, count, 1, firstIndex, vertexOffset, 0);
             else vkCmdDraw(command, count, 1, uint32_t(vertexOffset), 0);
@@ -1424,9 +1845,17 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
         xe_memexport::TraceVertices(job, [](const char* text) { LOGW("DUMP   cpu-vs %s", text); });
     }
-    // No crowd (PES17_NO_CROWD, Settings > Performance): its draws are dropped before they cost
-    // the recorder or the GPU anything. The title still animates it.
+    // No crowd (PES17_NO_CROWD): all its draws are dropped. Reduced crowd
+    // (PES17_CROWD_REDUCED) on an odd frame: only the sprite atlas draws are
+    // dropped, before they cost the recorder or the GPU anything; the
+    // billboards and composite still draw, from the retained atlas copy.
     if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
+    if (CrowdAtlasDrawDropped(call.pixelHash)) { Skip("crowd atlas reduced"); return; }
+    // Ambient culling (ambient_cull.h): a verified cameraman/staff/board/
+    // flag tuple is dropped here, before it costs the recorder or the
+    // GPU anything. Stage A's table is empty, so with the switch on this
+    // only censuses candidates; off, it is one live-flag load.
+    if (AmbientCullOn() && AmbientCullDraw(r, call)) { Skip("ambient cull"); return; }
     // Bisecting a frame (files/skip_ps: pixel shader hashes, one a line).
     for (uint64_t hash : g_skipPixelShaders)
         if (hash == call.pixelHash) { Skip("skip_ps"); return; }
@@ -1747,13 +2176,51 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     highestVertex += vertexBias;
     if (call.primitive == 8 && !rectangles) { Skip("rectangle list this pass cannot expand"); return; }
 
-    // The match ball: 4020 indices, in the colour pass (vs 5867DE0B52B6EFCE) and in
-    // the depth/shadow passes (vs EA544757ADDA275A); found with files/dump_frame.
-    // Drawn larger so it reads on a phone's screen.
-    const bool isBall = g.ballScale != 1.0f && call.indexCount == 4020 &&
-                        (call.vertexHash == 0x5867DE0B52B6EFCEull || call.vertexHash == 0xEA544757ADDA275Aull);
-    if (call.indexCount == 4020 && call.vertexHash == 0x5867DE0B52B6EFCEull && !g.frameBall.seen &&
-        vk::framegen::WantsBall())
+    // The match ball (ball_draw.h): PES 2017's vertex shaders at this
+    // title's ball-model index counts -- a tuple no device run has
+    // matched yet, so the cheat and frame generation's ball placement
+    // stay inert and candidate draws are logged for identification.
+    const bool ballDraw = balldraw::IsBallDraw(call.vertexHash, call.indexCount);
+    if (ballDraw)
+    {
+        static std::atomic<bool> announced{ false };
+        if (!announced.exchange(true, std::memory_order_relaxed))
+            LOGI("renderer: ball draw matched (vs %016llX, %u indices)",
+                 (unsigned long long)call.vertexHash, call.indexCount);
+    }
+    else if (call.indexed && call.indexCount >= 48 && call.indexCount <= 6000 &&
+             (balldraw::IsBallVertexShader(call.vertexHash) ||
+              balldraw::IsBallIndexCount(call.indexCount)))
+    {
+        // Candidate census (ball_draw.h): the PES 2017 tuple matches
+        // nothing here, so name every draw that could be the ball --
+        // either shader at any count, any shader at a ball-model count --
+        // once per (shader, count), capped. One match run then shows
+        // which tuple repeats every frame in the colour pass.
+        struct Candidate { std::atomic<uint64_t> vs; std::atomic<uint32_t> count; };
+        static Candidate candidates[24]{};
+        static std::atomic<unsigned> candidateNext{ 0 };
+        bool known = false;
+        for (auto& seen : candidates)
+            if (seen.vs.load(std::memory_order_relaxed) == call.vertexHash &&
+                seen.count.load(std::memory_order_relaxed) == call.indexCount)
+                known = true;
+        if (!known && candidateNext.load(std::memory_order_relaxed) < 24)
+        {
+            Candidate& slot = candidates[candidateNext.fetch_add(
+                1, std::memory_order_relaxed)];
+            slot.vs.store(call.vertexHash, std::memory_order_relaxed);
+            slot.count.store(call.indexCount, std::memory_order_relaxed);
+            LOGI("renderer: ball candidate draw vs %016llX ps %016llX at %u "
+                 "indices (primitive %u)",
+                 (unsigned long long)call.vertexHash,
+                 (unsigned long long)call.pixelHash, call.indexCount,
+                 call.primitive);
+        }
+    }
+    const bool isBall = g.ballScale != 1.0f && ballDraw;
+    if (ballDraw && call.vertexHash == balldraw::kColourVertexShader &&
+        !g.frameBall.seen && vk::framegen::WantsBall())
         NoteBall(r, call);
     const ConstantOffsets constants =
         [&] { Stopwatch watch(g.constantsNanoseconds);
@@ -2091,9 +2558,11 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                        ? pixel->translation.textureKinds[s]
                        : vertex->translation.textureKinds[s];
     uint32_t scaledSlots = 0;
+    uint32_t textureIndices[bindings::kTextureSlots]{};
     gpu::detail::SetCurrentDrawStage("Draw_TextureSetFor");
     VkDescriptorSet textureSet = TextureSetFor(
-        r, vertex->translation.textureMask | pixel->translation.textureMask, kinds, scaledSlots);
+        r, vertex->translation.textureMask | pixel->translation.textureMask, kinds, scaledSlots,
+        textureIndices);
     if (!textureSet) { Skip("no texture descriptor set"); return; }
 
     VkViewport viewport{};
@@ -2127,6 +2596,74 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     scissor.extent.height = std::min(scissor.extent.height,
                                      clipHeight - uint32_t(scissor.offset.y));
     if (!scissor.extent.width || !scissor.extent.height) { Skip("empty scissor"); return; }
+
+    // Undistorted interface (hud_fit.h): a classified draw's viewport and
+    // scissor are pre-shrunk about the frame's centre, in the title's
+    // pixels before the host scale below, so the presenter's stretch
+    // restores its authored proportions. The bound-state comparisons
+    // further down see the changed rectangles and re-emit them, and the
+    // next ordinary draw re-emits its own. Anything unclassified after
+    // the resolve is counted by shader for the coverage line.
+    bool hudWindowCorrection = false;
+    if (HudFitActive())
+    {
+        hudfit::Draw hud;
+        hud.armed = g_hudArmed;
+        hud.targetWidth = colourTarget->width;
+        hud.targetHeight = colourTarget->height;
+        hud.depthWrite = depthState.ZWrite();
+        hud.depthTest = depthState.ZEnable();
+        hud.depthFunc = depthState.ZFunc();
+        hud.stencilEnable = depthState.StencilEnable();
+        hud.stencilZPass = depthState.StencilZPass();
+        hud.stencilWriteMask = gpu::StencilRefMask{ r[gpu::RB_STENCILREFMASK] }.WriteMask();
+        hud.primitive = call.primitive;
+        hud.pixelShader = call.pixelHash;
+        hud.scissorWidth = scissor.extent.width;
+        hud.scissorHeight = scissor.extent.height;
+        hud.colourMask = (r[gpu::RB_COLOR_MASK] & 0xFFFF) != 0;
+        hud.viewportTransform = viewportControl.XScale() && viewportControl.YScale();
+        hud.clearRectangle = clearRectangles || stencilClearRectangle;
+        const hudfit::Kind kind = hudfit::Classify(hud);
+        if (kind != hudfit::Kind::None)
+        {
+            const hudfit::Correction& correction = HudFitCorrection();
+            const hudfit::RectF scaled = hudfit::ScaleViewport(
+                { viewport.x, viewport.y, viewport.width, viewport.height }, correction);
+            const hudfit::RectI clipped = hudfit::ScaleScissor(
+                { scissor.offset.x, scissor.offset.y, scissor.extent.width, scissor.extent.height },
+                correction, colourTarget->width, colourTarget->height);
+            if (clipped.width && clipped.height)
+            {
+                viewport.x = scaled.x;
+                viewport.y = scaled.y;
+                viewport.width = scaled.width;
+                viewport.height = scaled.height;
+                scissor.offset = { clipped.x, clipped.y };
+                scissor.extent = { clipped.width, clipped.height };
+                g_hudCorrected[kind == hudfit::Kind::Sprite ? 0 :
+                               kind == hudfit::Kind::Panel ? 1 : 2]++;
+                // Window coordinates: the viewport reset below would undo
+                // the correction, so it is applied to the window-to-clip
+                // transform there instead (hud_fit.h).
+                hudWindowCorrection = !viewportControl.XScale() && !viewportControl.YScale();
+            }
+        }
+        if (kind == hudfit::Kind::None &&
+            hudfit::RejectReason(hud) != hudfit::Reject::Unknown &&
+            hudfit::RejectReason(hud) != hudfit::Reject::None)
+            g_hudRefused[size_t(hudfit::RejectReason(hud))]++;
+        else if (kind == hudfit::Kind::None && g_hudArmed && hud.colourMask && !hud.depthWrite &&
+                 colourTarget->width >= 1152 && colourTarget->height >= 600)
+        {
+            g_hudUnclassified++;
+            if (g_hudUnclassifiedShaders.size() < 64 ||
+                g_hudUnclassifiedShaders.count(call.pixelHash))
+                g_hudUnclassifiedShaders[call.pixelHash]++;
+        }
+        if (!g_hudArmed && call.pixelHash == hudfit::kUiSpritePixelShader)
+            g_hudUnarmedSprites++;
+    }
 
     State::Bound& bound = g.bound;
     DrawOp op;
@@ -2167,6 +2704,16 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
             {
                 ndc[2] += 0.5f * ndc[0];
                 ndc[3] += 0.5f * ndc[1];
+            }
+            if (hudWindowCorrection)
+            {
+                const hudfit::Correction& correction = HudFitCorrection();
+                const hudfit::WindowTransform x = hudfit::ScaleWindowTransform(
+                    { ndc[0], ndc[2] }, hudfit::kCentreX, correction.scaleX);
+                const hudfit::WindowTransform y = hudfit::ScaleWindowTransform(
+                    { ndc[1], ndc[3] }, hudfit::kCentreY, correction.scaleY);
+                ndc[0] = x.scale; ndc[2] = x.offset;
+                ndc[1] = y.scale; ndc[3] = y.offset;
             }
             viewport.x = 0.0f;
             viewport.y = 0.0f;
@@ -2306,35 +2853,68 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
 
     // Culling and winding, and the depth and stencil tests: dynamic state, so
     // one pipeline serves every combination the title draws a pair of shaders
-    // with, and a shader compiled on its own fits them all.
-    if (!vk::pipeline::StaticStates() && (!bound.facesValid || bound.modeCntl != modeCntl))
+    // with, and a shader compiled on its own fits them all. Compared as the
+    // derived state, not the raw registers: PA_SU_SC_MODE_CNTL and
+    // RB_DEPTHCONTROL carry bits (polygon offset, the alpha test's neighbours)
+    // that change neither, and re-emitting the same state is driver work for
+    // nothing (pass_trim.h).
+    if (!vk::pipeline::StaticStates())
     {
-        op.set |= DrawOp::kFaces;
-        FacesFor(modeCntl, op.cullMode, op.frontFace);
-        bound.modeCntl = modeCntl;
-        bound.facesValid = true;
-    }
-    if (!vk::pipeline::StaticStates() && (!bound.depthTestsValid || bound.depthControl != depthControl))
-    {
-        op.set |= DrawOp::kDepthTests;
-        op.depthTests = DepthTestsFor(depthControl);
-        bound.depthControl = depthControl;
-        bound.depthTestsValid = true;
+        VkCullModeFlags cullMode = 0;
+        VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        FacesFor(modeCntl, cullMode, frontFace);
+        if (!bound.facesValid || bound.cullMode != cullMode || bound.frontFace != frontFace)
+        {
+            op.set |= DrawOp::kFaces;
+            op.cullMode = cullMode;
+            op.frontFace = frontFace;
+            bound.cullMode = cullMode;
+            bound.frontFace = frontFace;
+            bound.facesValid = true;
+        }
+        else if (bound.prevModeCntl != modeCntl) g.stateEmitsSkipped++;
+        bound.prevModeCntl = modeCntl;
+        const DepthTests tests = DepthTestsFor(depthControl);
+        const auto sameFace = [](const VkStencilOpState& a, const VkStencilOpState& b) {
+            return a.failOp == b.failOp && a.passOp == b.passOp &&
+                   a.depthFailOp == b.depthFailOp && a.compareOp == b.compareOp;
+        };
+        if (!bound.depthTestsValid || bound.depthTests.depthTest != tests.depthTest ||
+            bound.depthTests.depthWrite != tests.depthWrite ||
+            bound.depthTests.stencilTest != tests.stencilTest ||
+            bound.depthTests.depthCompare != tests.depthCompare ||
+            !sameFace(bound.depthTests.front, tests.front) ||
+            !sameFace(bound.depthTests.back, tests.back))
+        {
+            op.set |= DrawOp::kDepthTests;
+            op.depthTests = tests;
+            bound.depthTests = tests;
+            bound.depthTestsValid = true;
+        }
+        else if (bound.prevDepthControl != depthControl) g.stateEmitsSkipped++;
+        bound.prevDepthControl = depthControl;
     }
 
-    // The stencil reference and masks. Every pipeline declares them dynamic, so
-    // they are set whether this draw tests stencil or not.
+    // The stencil reference and masks, emitted only for a draw that tests
+    // stencil: a draw that does not cannot read them, and the last emitted
+    // values stay the comparison for the next draw that does, so nothing is
+    // left stale when the test comes back (pass_trim.h). In static-states
+    // mode the test itself is the pipeline's, read from the same register.
     {
         const uint32_t front = r[gpu::RB_STENCILREFMASK];
         const uint32_t stencil[2] = { front, depthState.BackfaceEnable()
                                                  ? r[gpu::RB_STENCILREFMASK_BF] : front };
-        if (!bound.stencilValid || std::memcmp(bound.stencil, stencil, sizeof stencil))
+        if (vk::passtrim::StencilEmitNeeded(depthState.StencilEnable(), bound.stencilValid,
+                                            bound.stencil, stencil))
         {
             op.set |= DrawOp::kStencil;
             std::memcpy(op.stencil, stencil, sizeof stencil);
             std::memcpy(bound.stencil, stencil, sizeof stencil);
             bound.stencilValid = true;
         }
+        else if (!depthState.StencilEnable() &&
+                 (!bound.stencilValid || std::memcmp(bound.stencil, stencil, sizeof stencil)))
+            g.stencilEmitsSkipped++;
     }
 
     // In binding order, which is the order the dynamic offsets are read in.
@@ -2355,6 +2935,17 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         op.set |= DrawOp::kTextures;
         op.textureSet = textureSet;
         bound.textureSet = textureSet;
+    }
+    // The table is the same set every draw; what changes is which entries
+    // the slots read, pushed like the other register state.
+    if (vk::pipeline::FullBindless() &&
+        (!bound.textureIndicesValid ||
+         std::memcmp(bound.textureIndices, textureIndices, sizeof textureIndices)))
+    {
+        op.set |= DrawOp::kTextureIndices;
+        std::memcpy(op.textureIndices, textureIndices, sizeof textureIndices);
+        std::memcpy(bound.textureIndices, textureIndices, sizeof textureIndices);
+        bound.textureIndicesValid = true;
     }
     // Set 2 is bound once in BeginFrame; it is the same for every draw.
 

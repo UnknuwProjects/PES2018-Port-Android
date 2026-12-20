@@ -3,6 +3,9 @@ package com.pes2017.recomp
 import android.content.Context
 import android.content.SharedPreferences
 
+/** How much of the stadium crowd is drawn (Settings > Graphics). */
+enum class CrowdMode { FULL, REDUCED, OFF }
+
 /**
  * Everything the player can change, in one place, with the defaults a weak
  * phone wants. Most of these end up as one of the runtime's PES17_* switches
@@ -34,11 +37,12 @@ class Prefs(context: Context) {
 
     /**
      * Internal Vulkan render scale multiplier (PES17_SCALE):
-     * 1 = 1x native base dimensions, 2 = 2x multiplier, 3 = 3x multiplier.
+     * 1 = 1x native base dimensions, up to 4 = 4x. The renderer lowers
+     * the scale itself when the device's image limit cannot hold it.
      */
     var renderScale: Int
-        get() = store.getInt(KEY_RENDER_SCALE, 1).coerceIn(1, 3)
-        set(value) = store.edit().putInt(KEY_RENDER_SCALE, value.coerceIn(1, 3)).apply()
+        get() = store.getInt(KEY_RENDER_SCALE, 1).coerceIn(1, DeviceProfile.MAX_RENDER_SCALE)
+        set(value) = store.edit().putInt(KEY_RENDER_SCALE, value.coerceIn(1, DeviceProfile.MAX_RENDER_SCALE)).apply()
 
     /**
      * How large the 3D scene is drawn, in percent of 1280x720 (PES17_SCENE_SCALE,
@@ -53,7 +57,7 @@ class Prefs(context: Context) {
      * is a few pixels on a phone's screen, so it defaults to 150.
      */
     var ballScalePercent: Int
-        get() = store.getInt(KEY_BALL_SCALE, 150).coerceIn(100, 300)
+        get() = 100 // removed for release: the cheat never took effect on this title
         set(value) = store.edit().putInt(KEY_BALL_SCALE, value.coerceIn(100, 300)).apply()
 
     /**
@@ -87,12 +91,187 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_PERF_HINT, value).apply()
 
     /**
-     * The stadium crowd (off: PES17_NO_CROWD=1). Off drops its draws, which saves the
-     * renderer and the GPU their work and leaves the stands empty. On by default.
+     * The stadium crowd, in three levels: full, reduced (sprite atlas every other
+     * frame, PES17_CROWD_REDUCED=1) or off (its draws dropped,
+     * PES17_NO_CROWD=1, the stands empty). Full by default. Before the three
+     * levels this was a switch stored as the "crowd" boolean; a phone that
+     * had it on reads full, one that had it off reads off, and writing keeps
+     * the boolean in step so an older build still reads a sane value.
      */
-    var crowd: Boolean
-        get() = store.getBoolean(KEY_CROWD, true)
-        set(value) = store.edit().putBoolean(KEY_CROWD, value).apply()
+    var crowd: CrowdMode
+        get() = store.getString(KEY_CROWD_MODE, null)
+            ?.let { name -> CrowdMode.values().firstOrNull { it.name == name } }
+            ?: if (store.getBoolean(KEY_CROWD, true)) CrowdMode.FULL else CrowdMode.OFF
+        set(value) = store.edit()
+            .putString(KEY_CROWD_MODE, value.name)
+            .putBoolean(KEY_CROWD, value != CrowdMode.OFF)
+            .apply()
+
+    /**
+     * The pause panel's Testing tab: the master switch for the reduced crowd
+     * above. On by default; off, a reduced crowd is drawn in full
+     * (PES17_CROWD_REDUCED is simply not sent). Stored like every other
+     * setting and staged behind Apply & restart in the panel.
+     */
+    var testingCrowdReduced: Boolean
+        get() = store.getBoolean(KEY_TESTING_CROWD_REDUCED, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_CROWD_REDUCED, value).apply()
+
+    /**
+     * The pause panel's Testing tab: GPU dynamic resolution
+     * (PES17_TESTING_GPU_DYNRES). On by default: the scene scale steps down
+     * toward 50% while the render passes' GPU time runs over the frame and
+     * back up to the player's own scale when there is room, never above it,
+     * and a timing failure leaves the scale fixed -- bounded either way, so
+     * it does not wait for an opt-in. While on it replaces the load-adaptive
+     * rule above; the heat rule still applies. Stored and staged like the
+     * reduced-crowd switch.
+     */
+    var testingGpuDynRes: Boolean
+        get() = store.getBoolean(KEY_TESTING_GPU_DYNRES, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_GPU_DYNRES, value).apply()
+
+    /**
+     * The pause panel's Testing tab: CPU thread affinity
+     * (PES17_TESTING_CPU_AFFINITY). On by default because on is the
+     * placement the port already ran with -- the main thread on the
+     * fastest cores, the guest threads and the recorder on the
+     * performance cluster, background compiling on the worker cores, all
+     * read from each core's top clock at boot. Off pins nothing and
+     * leaves placement to the scheduler; a phone whose cores all clock
+     * alike, or whose clocks cannot be read, pins nothing either way.
+     * Stored and staged like the other Testing switches.
+     */
+    var testingCpuAffinity: Boolean
+        get() = store.getBoolean(KEY_TESTING_CPU_AFFINITY, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_CPU_AFFINITY, value).apply()
+
+    /**
+     * The pause panel's Testing tab: display pacing
+     * (PES17_TESTING_DISPLAY_PACING). On by default: presents are released
+     * against the display's refresh grid, measured from when presents
+     * actually reach the screen, so a 30 fps limit lands on every second
+     * blank instead of drifting across them. Every way it can stand down
+     * -- the phone cannot say when a present reached the screen, the
+     * picture was static, the FPS limit does not divide the refresh --
+     * presents exactly as before, so on is safe without an opt-in. With
+     * frame generation the pair is planned once and the made frame takes
+     * the other blank. Stored and staged like the other Testing switches.
+     */
+    var testingDisplayPacing: Boolean
+        get() = store.getBoolean(KEY_TESTING_DISPLAY_PACING, true)
+        set(value) = store.edit().putBoolean(KEY_TESTING_DISPLAY_PACING, value).apply()
+
+    /**
+     * The pause panel's Testing tab: bindless descriptors
+     * (PES17_TESTING_BINDLESS). Off by default while it is tested: on,
+     * textures live in one descriptor table the shader indexes by a pushed
+     * index, where the driver offers descriptor indexing whole; otherwise
+     * texture descriptor sets are pooled and reused instead of allocated
+     * per combination. Stored and staged like the other Testing switches.
+     */
+    var testingBindless: Boolean
+        get() = store.getBoolean(KEY_TESTING_BINDLESS, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_BINDLESS, value).apply()
+
+    /**
+     * The pause panel's Testing tab: undistorted HUD
+     * (PES17_TESTING_HUD_FIT). Off by default while it is tested: on, and
+     * only with the screen-shape camera giving a wider or narrower
+     * screen, the match interface is drawn at its authored 16:9
+     * proportions in a centred area instead of taking the presenter's
+     * stretch; full-screen draws are untouched. Stored and
+     * staged like the other Testing switches.
+     */
+    var testingHudFit: Boolean
+        get() = false // removed for release: the correction warped the world
+        set(value) = store.edit().putBoolean(KEY_TESTING_HUD_FIT, value).apply()
+
+    /**
+     * The pause panel's Testing tab: guest CPU sampler
+     * (PES17_TESTING_GUEST_CPU). Off by default: it is a diagnostic, not a
+     * smoothness feature. On, the guest threads are sampled 250 times a
+     * second and the hot guest functions are written to the log every ten
+     * seconds, so a slow match can be read afterwards; off, nothing
+     * samples and nothing is spent. Stored and staged like the other
+     * Testing switches.
+     */
+    var testingGuestCpu: Boolean
+        get() = store.getBoolean(KEY_TESTING_GUEST_CPU, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_GUEST_CPU, value).apply()
+
+    /**
+     * The pause panel's Testing tab: lean pass barriers
+     * (PES17_TESTING_LEAN_BARRIERS). Off by default while it is tested: on,
+     * a render pass begun with nothing recorded since the last one ended
+     * leaves its begin barrier out, the ended pass's barrier already
+     * ordering it, which is one global barrier fewer at most pass switches
+     * of a match frame's twenty-odd passes. Stored and staged like the
+     * other Testing switches.
+     */
+    var testingLeanBarriers: Boolean
+        get() = store.getBoolean(KEY_TESTING_LEAN_BARRIERS, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_LEAN_BARRIERS, value).apply()
+
+    /**
+     * The pause panel's Testing tab: quality-first dynamic resolution
+     * (PES17_TESTING_DYNRES_QUALITY). Off by default while it is tested,
+     * except the weakest presets turn it on (DeviceProfile):
+     * on, the adaptive scene scale's floor is raised to within three
+     * sixteenths of the player's scale, a step down needs a longer
+     * sustained overrun, and the way back up needs a shorter calm, so a
+     * brief dip is ridden out at full picture instead of answered with a
+     * blurrier one. Stored and staged like the other Testing switches.
+     */
+    var testingDynResQuality: Boolean
+        get() = store.getBoolean(KEY_TESTING_DYNRES_QUALITY, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_DYNRES_QUALITY, value).apply()
+
+    /**
+     * The pause panel's Testing tab: adaptive FSR sharpening
+     * (PES17_TESTING_ADAPTIVE_SHARPEN). Off by default while it is tested,
+     * except the weakest presets turn it on (DeviceProfile):
+     * on, RCAS's stop count follows the scene scale behind the frame and
+     * the stretch to the window, and a near-1x picture is left to the
+     * plain blit. Stored and staged like the other Testing switches.
+     */
+    var testingAdaptiveSharpen: Boolean
+        get() = store.getBoolean(KEY_TESTING_ADAPTIVE_SHARPEN, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_ADAPTIVE_SHARPEN, value).apply()
+
+    /**
+     * The pause panel's Testing tab: frame generation lite
+     * (PES17_TESTING_FRAMEGEN_LITE). Off by default while it is tested,
+     * and every preset sets it off: on, frame generation makes no frame in a menu,
+     * none for a pair that missed its blank or lost a frame between its
+     * two, keeps a still interface steadier in the made frame, and
+     * skips a fetch where two motion candidates are near enough the
+     * same. Only acts while frame generation itself is on. Stored and
+     * staged like the other Testing switches.
+     */
+    var testingFramegenLite: Boolean
+        get() = store.getBoolean(KEY_TESTING_FRAMEGEN_LITE, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_FRAMEGEN_LITE, value).apply()
+
+    /** Testing tab: deepQueue (PES17_TESTING_DEEP_QUEUE), off by default, every preset sets it off. */
+    var testingDeepQueue: Boolean
+        get() = store.getBoolean(KEY_TESTING_DEEP_QUEUE, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_DEEP_QUEUE, value).apply()
+
+    /** Testing tab: ambientCull (PES17_TESTING_AMBIENT_CULL), off by default, every preset sets it off. */
+    var testingAmbientCull: Boolean
+        get() = store.getBoolean(KEY_TESTING_AMBIENT_CULL, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_AMBIENT_CULL, value).apply()
+
+    /** Testing tab: constTrim (PES17_TESTING_CONST_TRIM), off by default, every preset sets it off. */
+    var testingConstTrim: Boolean
+        get() = store.getBoolean(KEY_TESTING_CONST_TRIM, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_CONST_TRIM, value).apply()
+
+    /** Testing tab: uploadTrim (PES17_TESTING_UPLOAD_TRIM), off by default, every preset sets it off. */
+    var testingUploadTrim: Boolean
+        get() = store.getBoolean(KEY_TESTING_UPLOAD_TRIM, false)
+        set(value) = store.edit().putBoolean(KEY_TESTING_UPLOAD_TRIM, value).apply()
 
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
@@ -139,17 +318,69 @@ class Prefs(context: Context) {
         set(value) = store.edit().putFloat(KEY_FSR_SHARP, value.coerceIn(0f, 2f)).apply()
 
     /**
-     * Fill a screen wider than 16:9 (PES17_ASPECT): the game's cameras are widened to the
-     * screen's shape and the frame is stretched to it, instead of black bars at the sides.
+     * The colour grade (color_grade.h): seven sliders on the panel's
+     * Graphics page, live -- the next presented frame carries them,
+     * no restart. A picture preference like the screen shape, so no
+     * preset decides or resets it and moving one is not a preset
+     * change. Neutral is every default below, and the neutral grade
+     * runs no pass at all.
+     */
+    var gradeBrightness: Int
+        get() = store.getInt(KEY_GRADE_BRIGHTNESS, 0).coerceIn(-50, 50)
+        set(value) = store.edit().putInt(KEY_GRADE_BRIGHTNESS, value.coerceIn(-50, 50)).apply()
+
+    var gradeContrast: Int
+        get() = store.getInt(KEY_GRADE_CONTRAST, 100).coerceIn(50, 150)
+        set(value) = store.edit().putInt(KEY_GRADE_CONTRAST, value.coerceIn(50, 150)).apply()
+
+    var gradeSaturation: Int
+        get() = store.getInt(KEY_GRADE_SATURATION, 100).coerceIn(0, 200)
+        set(value) = store.edit().putInt(KEY_GRADE_SATURATION, value.coerceIn(0, 200)).apply()
+
+    /** Colour temperature: warm positive, cool negative. */
+    var gradeTemperature: Int
+        get() = store.getInt(KEY_GRADE_TEMPERATURE, 0).coerceIn(-50, 50)
+        set(value) = store.edit().putInt(KEY_GRADE_TEMPERATURE, value.coerceIn(-50, 50)).apply()
+
+    /** Tint: magenta positive, green negative. */
+    var gradeTint: Int
+        get() = store.getInt(KEY_GRADE_TINT, 0).coerceIn(-50, 50)
+        set(value) = store.edit().putInt(KEY_GRADE_TINT, value.coerceIn(-50, 50)).apply()
+
+    var gradeGamma: Int
+        get() = store.getInt(KEY_GRADE_GAMMA, 100).coerceIn(50, 150)
+        set(value) = store.edit().putInt(KEY_GRADE_GAMMA, value.coerceIn(50, 150)).apply()
+
+    var gradeSharpness: Int
+        get() = store.getInt(KEY_GRADE_SHARPNESS, 0).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_GRADE_SHARPNESS, value.coerceIn(0, 100)).apply()
+
+    /** The grade's BAWAAN button: every slider back to neutral. */
+    fun resetColorGrade() {
+        store.edit()
+            .putInt(KEY_GRADE_BRIGHTNESS, 0)
+            .putInt(KEY_GRADE_CONTRAST, 100)
+            .putInt(KEY_GRADE_SATURATION, 100)
+            .putInt(KEY_GRADE_TEMPERATURE, 0)
+            .putInt(KEY_GRADE_TINT, 0)
+            .putInt(KEY_GRADE_GAMMA, 100)
+            .putInt(KEY_GRADE_SHARPNESS, 0)
+            .apply()
+    }
+
+    /**
+     * Fill a screen of another shape than 16:9 (PES17_ASPECT): the game's cameras are
+     * composed for the screen's shape and the frame is fitted at it, instead of black
+     * bars -- a wider view on a wide phone, a narrower one on a tablet.
      */
     var widescreen: Boolean
         get() = store.getBoolean(KEY_WIDESCREEN, true)
         set(value) = store.edit().putBoolean(KEY_WIDESCREEN, value).apply()
 
     /**
-     * Stretch the frame over the whole screen (PES17_FILL_SCREEN) on a screen narrower
-     * than 16:9, where widescreen cannot help: no black bars above and below, but the
-     * picture is stretched to the screen's shape.
+     * Stretch the frame over the whole screen (PES17_FILL_SCREEN): no black bars, but
+     * the picture is stretched to the screen's shape. The screen-shape camera above
+     * fills a tablet without deforming the picture; this is the blunt alternative.
      */
     var fillScreen: Boolean
         get() = store.getBoolean(KEY_FILL_SCREEN, false)
@@ -164,6 +395,19 @@ class Prefs(context: Context) {
         get() = if (store.contains(KEY_FPS_LIMIT)) store.getInt(KEY_FPS_LIMIT, 60).coerceIn(30, 60)
                 else if (store.getBoolean(KEY_CAP30, false)) 30 else 60
         set(value) = store.edit().putInt(KEY_FPS_LIMIT, value.coerceIn(30, 60)).apply()
+
+    /**
+     * Force 60 FPS, on every preset: while on, the run's limit is 60
+     * and frame generation is off, so the 60 is the game's own frames
+     * (DeviceProfile.effectiveFrameRate). The stored limit and frame
+     * generation choice are untouched underneath, so off hands the
+     * preset's own pairing back. Every preset sets it off; turning it
+     * on is not a preset change, so the preset line stands. Read at
+     * the next start, like the limit itself.
+     */
+    var force60Fps: Boolean
+        get() = store.getBoolean(KEY_FORCE_60, false)
+        set(value) = store.edit().putBoolean(KEY_FORCE_60, value).apply()
 
     /** Skip the large vertex shadow buffer (PES17_NO_SHADOW), for phones with little memory. */
     var lowMemory: Boolean
@@ -180,7 +424,17 @@ class Prefs(context: Context) {
 
     /** Whether the player set any of the settings a preset sets, before presets existed. */
     fun hasTunedPerformance(): Boolean =
-        listOf(KEY_SCENE_SCALE, KEY_MSAA, KEY_FSR, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_LOW_MEMORY, KEY_PREWARM_ALL).any { store.contains(it) }
+        listOf(
+            KEY_SCENE_SCALE, KEY_RENDER_SCALE, KEY_RESOLUTION, KEY_CROWD_MODE, KEY_MSAA,
+            KEY_FSR, KEY_FSR_SHARP, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_FORCE_60,
+            KEY_LOW_MEMORY, KEY_HEAT_SCALE, KEY_LOAD_SCALE, KEY_PREWARM_ALL, KEY_PERF_HINT,
+            KEY_60HZ, KEY_TEXTURE_MB, KEY_TESTING_CROWD_REDUCED, KEY_TESTING_GPU_DYNRES,
+            KEY_TESTING_CPU_AFFINITY, KEY_TESTING_DISPLAY_PACING, KEY_TESTING_BINDLESS,
+            KEY_TESTING_HUD_FIT, KEY_TESTING_GUEST_CPU, KEY_TESTING_LEAN_BARRIERS,
+            KEY_TESTING_DYNRES_QUALITY, KEY_TESTING_ADAPTIVE_SHARPEN, KEY_TESTING_FRAMEGEN_LITE,
+            KEY_TESTING_DEEP_QUEUE, KEY_TESTING_AMBIENT_CULL, KEY_TESTING_CONST_TRIM,
+            KEY_TESTING_UPLOAD_TRIM,
+        ).any { store.contains(it) }
 
     /** The GPU's GL renderer name, as read on the build `key` (DeviceProfile). */
     fun cachedGpu(key: String): String? =
@@ -284,6 +538,18 @@ class Prefs(context: Context) {
     var padAsPlayer2: Boolean
         get() = store.getBoolean(KEY_PAD_P2, false)
         set(value) = store.edit().putBoolean(KEY_PAD_P2, value).apply()
+
+    /**
+     * Widen the guest's press-edge test by one history slot
+     * (PES17_REPLAY_EDGE_WIDE), so a tap the flow script samples a frame
+     * late still counts -- the replay-skip assist. Off by default: it is
+     * prepared for the case the 30 fps + frame generation pacing is what
+     * starves the edge, and only earns its place if that test says so.
+     * Read at the next start.
+     */
+    var replayEdgeWide: Boolean
+        get() = false // removed for release: skip never proved out
+        set(value) = store.edit().putBoolean(KEY_REPLAY_EDGE_WIDE, value).apply()
 
     var vibration: Boolean
         get() = store.getBoolean(KEY_VIBRATION, true)
@@ -397,7 +663,7 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_WELCOME, value).apply()
 
     var autoLaunch: Boolean
-        get() = store.getBoolean(KEY_AUTO_LAUNCH, true)
+        get() = false // the launcher waits; Play is always pressed by hand
         set(value) = store.edit().putBoolean(KEY_AUTO_LAUNCH, value).apply()
 
     /**
@@ -426,10 +692,34 @@ class Prefs(context: Context) {
         private const val KEY_HEAT_SCALE = "heatScale"
         private const val KEY_LOAD_SCALE = "loadScale"
         private const val KEY_PERF_HINT = "perfHint"
-        private const val KEY_CROWD = "crowd"
+        private const val KEY_CROWD = "crowd"   // the old on/off switch; see crowd above
+        private const val KEY_CROWD_MODE = "crowdMode"
+        private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
+        private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
+        private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
+        private const val KEY_TESTING_DISPLAY_PACING = "testingDisplayPacing"
+        private const val KEY_TESTING_BINDLESS = "testingBindless"
+        private const val KEY_TESTING_HUD_FIT = "testingHudFit"
+        private const val KEY_TESTING_GUEST_CPU = "testingGuestCpu"
+        private const val KEY_TESTING_LEAN_BARRIERS = "testingLeanBarriers"
+        private const val KEY_TESTING_DYNRES_QUALITY = "testingDynResQuality"
+        private const val KEY_TESTING_ADAPTIVE_SHARPEN = "testingAdaptiveSharpen"
+        private const val KEY_TESTING_FRAMEGEN_LITE = "testingFramegenLite"
+        private const val KEY_TESTING_DEEP_QUEUE = "testingDeepQueue"
+        private const val KEY_TESTING_AMBIENT_CULL = "testingAmbientCull"
+        private const val KEY_TESTING_CONST_TRIM = "testingConstTrim"
+        private const val KEY_TESTING_UPLOAD_TRIM = "testingUploadTrim"
         private const val KEY_FSR_SHARP = "fsrSharpness"
+        private const val KEY_GRADE_BRIGHTNESS = "gradeBrightness"
+        private const val KEY_GRADE_CONTRAST = "gradeContrast"
+        private const val KEY_GRADE_SATURATION = "gradeSaturation"
+        private const val KEY_GRADE_TEMPERATURE = "gradeTemperature"
+        private const val KEY_GRADE_TINT = "gradeTint"
+        private const val KEY_GRADE_GAMMA = "gradeGamma"
+        private const val KEY_GRADE_SHARPNESS = "gradeSharpness"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
+        private const val KEY_FORCE_60 = "force60Fps"
         private const val KEY_WIDESCREEN = "widescreen"
         private const val KEY_FILL_SCREEN = "fillScreen"
         private const val KEY_LOW_MEMORY = "lowMemory"
@@ -450,6 +740,7 @@ class Prefs(context: Context) {
         private const val KEY_TOUCH = "touchControls"
         private const val KEY_GAMEPAD = "gamepad"
         private const val KEY_PAD_P2 = "padAsPlayer2"
+        private const val KEY_REPLAY_EDGE_WIDE = "replayEdgeWide"
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_BUTTON_STYLE = "buttonStyle"
         private const val STYLE_PLAYSTATION = "playstation"

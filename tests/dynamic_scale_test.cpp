@@ -4,7 +4,12 @@
 // over budget lowers the scale and one with room to spare raises it, but only
 // slowly; heat caps it before the GPU is throttled; a change is followed by a
 // pause so the new images' first frames are not read as a verdict; and the scale
-// never leaves the player's ceiling or the floor.
+// never leaves the player's ceiling or the floor. The GPU-ms rule (the Testing
+// tab's) is checked the same way: an exponential average instead of windows, a
+// learned floor it only probes above after a long calm, and a timing failure
+// that hands the picture back instead of steering by nonsense. Quality-first
+// (the Testing tab's) is checked against the ordinary rule on the same
+// frame times: a higher floor, a brief dip ridden out, a sooner return.
 #include "gpu/vulkan/dynamic_scale.h"
 
 #include <cstdio>
@@ -187,6 +192,190 @@ namespace
         Check(!n.Frame() && n.Current() == 12, "with both off the scale stays");
     }
 
+    Controller Gpu(int ceiling = 12, int floor = 8, double budget = 13.0)
+    {
+        Controller c;
+        c.Configure(ceiling, floor, budget);
+        c.SetRules(true, false);
+        c.SetGpuMs(true);
+        return c;
+    }
+
+    int Feed(Controller& c, double ms, int frames)
+    {
+        int changes = 0;
+        for (int i = 0; i < frames; i++)
+            if (c.Note(ms)) changes++;
+        return changes;
+    }
+
+    void GpuMs()
+    {
+        // A spike is not a verdict: the average rises, but not for long enough.
+        Controller spike = Gpu();
+        Feed(spike, 8.0, 20);
+        Feed(spike, 40.0, 5);
+        Feed(spike, 8.0, 200);
+        Check(spike.Current() == 12, "gpu-ms: a brief spike moves nothing");
+
+        // Sustained overrun steps down one sixteenth, then pauses. The
+        // first cut took three sixteenths every 60 frames and crashed
+        // 100% to the floor in seconds on device; one sixteenth after a
+        // sustained run, with a long cooldown, is the gentle version.
+        Controller c = Gpu();
+        int frames = 0;
+        while (c.Current() == 12 && frames < 500) { c.Note(20.0); frames++; }
+        Check(c.Current() == 11, "gpu-ms: a sustained overrun steps down one sixteenth");
+        Check(frames >= Controller::kOverFrames, "gpu-ms: the overrun must be sustained first");
+
+        // From full scale the walk to the floor is a walk, not a crash:
+        // eight one-sixteenth steps, each behind its cooldown.
+        Controller walk = Gpu(16, 8);
+        frames = 0;
+        while (walk.Current() > 8 && frames < 20000) { walk.Note(22.0); frames++; }
+        Check(walk.Current() == 8, "gpu-ms: sustained overrun still reaches the floor");
+        Check(frames > 8 * Controller::kDownCooldown,
+              "gpu-ms: and takes its time getting there");
+        const int after = c.Current();
+        Feed(c, 30.0, Controller::kDownCooldown);
+        Check(c.Current() == after, "gpu-ms: a step is followed by a cooldown");
+        Feed(c, 40.0, 3000);
+        Check(c.Current() == 8, "gpu-ms: a frame far over the budget walks to the floor");
+        Feed(c, 40.0, 500);
+        Check(c.Current() == 8, "gpu-ms: and no lower");
+
+        // Near the budget is the hysteresis band: nothing moves either way.
+        Controller near = Gpu();
+        Check(Feed(near, 11.5, 2000) == 0 && near.Current() == 12,
+              "gpu-ms: a frame near the budget changes nothing");
+
+        // The learned floor: settle where it fits, remember it, and only probe
+        // above it after a long calm -- not after the ordinary one.
+        Controller learned = Gpu();
+        frames = 0;
+        while (learned.Current() == 12 && frames < 500) { learned.Note(20.0); frames++; }
+        const int settled = learned.Current();
+        Feed(learned, 10.0, 200);   // fits, but with no room to spare
+        Check(learned.LearnedFloor() == settled, "gpu-ms: the scale that fits is learned");
+        Feed(learned, 4.0, Controller::kUpFrames + 60);
+        Check(learned.Current() == settled, "gpu-ms: an ordinary calm does not probe above it");
+        Feed(learned, 4.0, Controller::kProbeFrames);
+        Check(learned.Current() == settled + 1, "gpu-ms: a long calm probes one step up");
+        Feed(learned, 4.0, 20000);
+        Check(learned.Current() == 12, "gpu-ms: and recovery stops at the player's scale");
+
+        // The two load rules never run together: with the GPU-ms rule on, the
+        // window rule's slower, shallower answer is not what happens.
+        Controller both;
+        both.Configure(12, 8, 13.0);
+        both.SetRules(true, true);
+        both.SetGpuMs(true);
+        frames = 0;
+        while (both.Current() == 12 && frames < 500) { both.Note(18.0); frames++; }
+        Check(frames <= Controller::kOverFrames + 1 && both.Current() == 11,
+              "gpu-ms: on, it replaces the load rule instead of adding to it");
+
+        // Heat still caps it, and cooling lets it back to the player's scale.
+        Controller hot = Gpu();
+        hot.SetThermal(3);
+        Check(hot.Note(5.0) && hot.Current() == 10, "gpu-ms: heat still lowers it at once");
+        Feed(hot, 4.0, 5000);
+        Check(hot.Current() == 10, "gpu-ms: and caps the way back while the phone is hot");
+        hot.SetThermal(0);
+        Feed(hot, 4.0, 5000);
+        Check(hot.Current() == 12, "gpu-ms: cooling lets it return");
+
+        // Timing that stops making sense: a few bad samples are forgiven, a run
+        // of them turns the rule off and gives the picture back.
+        Controller bad = Gpu();
+        frames = 0;
+        while (bad.Current() == 12 && frames < 500) { bad.Note(20.0); frames++; }
+        Check(bad.Current() < 12, "gpu-ms: setup for the failure case");
+        Feed(bad, -1.0, Controller::kBadLimit - 1);
+        bad.Note(10.0);
+        Feed(bad, -1.0, Controller::kBadLimit - 1);
+        Check(!bad.Failed(), "gpu-ms: scattered bad samples are forgiven");
+        bad.Note(-1.0);
+        Check(bad.Failed() && bad.Current() == 12,
+              "gpu-ms: a run of them fails safe to the player's scale");
+        Feed(bad, 40.0, 1000);
+        Check(bad.Current() == 12, "gpu-ms: and it stays off for the session");
+
+        // A scale pinned at the floor has nowhere to go.
+        Controller pinned = Gpu(8, 8);
+        Feed(pinned, 40.0, 1000);
+        Check(pinned.Current() == 8, "gpu-ms: a pinned scale does not move");
+    }
+
+    void QualityFirst()
+    {
+        // The floor: within three sixteenths of the ceiling, never under
+        // the ordinary 8/16 -- the weakest ceilings keep their floor.
+        Check(Controller::QualityFloor(8) == 6, "quality: an 8/16 ceiling still leaves room to give");
+        Check(Controller::QualityFloor(10) == 7, "quality: a 10/16 ceiling floors at 7/16");
+        Check(Controller::QualityFloor(11) == 8, "quality: an 11/16 ceiling floors at 8/16");
+        Check(Controller::QualityFloor(12) == 9, "quality: a 12/16 ceiling floors at 9/16");
+        Check(Controller::QualityFloor(14) == 11, "quality: a 14/16 ceiling floors at 11/16");
+        Check(Controller::QualityFloor(16) == 13, "quality: a full ceiling floors at 13/16");
+
+        auto quality = [](int ceiling) {
+            Controller c;
+            c.Configure(ceiling, Controller::QualityFloor(ceiling), 13.0);
+            c.SetRules(true, false);
+            c.SetGpuMs(true);
+            c.SetQualityFirst(true);
+            return c;
+        };
+
+        // Sustained overrun stops at the raised floor, where the ordinary
+        // rule walks to 8/16 on the same frames (GpuMs above).
+        Controller floored = quality(16);
+        Feed(floored, 22.0, 20000);
+        Check(floored.Current() == 13, "quality: sustained overrun stops at the raised floor");
+        // Heat shares the bounds: critical heat takes it to that floor, no lower.
+        Controller hot = quality(16);
+        hot.SetThermal(4);
+        Check(hot.ThermalCeiling() == 13, "quality: critical heat stops at the raised floor");
+
+        // A brief dip is ridden out: 60 over-budget frames step the
+        // ordinary rule down and leave quality-first where it was.
+        Controller dip = quality(12);
+        Feed(dip, 20.0, 60);
+        Feed(dip, 4.0, 300);
+        Check(dip.Current() == 12, "quality: a brief dip moves nothing");
+        Controller ordinaryDip = Gpu();
+        Feed(ordinaryDip, 20.0, 60);
+        Check(ordinaryDip.Current() == 11, "quality: the same dip steps the ordinary rule down");
+
+        // A sustained overrun still steps down, one sixteenth, later.
+        Controller down = quality(12);
+        int frames = 0;
+        while (down.Current() == 12 && frames < 500) { down.Note(20.0); frames++; }
+        Check(down.Current() == 11, "quality: a sustained overrun steps down one sixteenth");
+        Check(frames > Controller::kOverFrames && frames <= Controller::kQualityOverFrames + 1,
+              "quality: and waits longer than the ordinary rule to do it");
+
+        // The way back is sooner: same step down, same calm, fewer frames
+        // to the ceiling -- the probe above the learned floor included.
+        auto recoveryFrames = [](bool qualityFirst) {
+            Controller c;
+            c.Configure(12, qualityFirst ? Controller::QualityFloor(12) : 8, 13.0);
+            c.SetRules(true, false);
+            c.SetGpuMs(true);
+            c.SetQualityFirst(qualityFirst);
+            int guard = 0;
+            while (c.Current() == 12 && guard++ < 500) c.Note(20.0);
+            int frames = 0;
+            while (c.Current() < 12 && frames < 5000) { c.Note(4.0); frames++; }
+            return frames;
+        };
+        const int qualityBack = recoveryFrames(true);
+        const int ordinaryBack = recoveryFrames(false);
+        Check(qualityBack < ordinaryBack, "quality: recovery to the ceiling is sooner");
+        Check(qualityBack <= Controller::kDownCooldown + Controller::kQualityProbeFrames + 30,
+              "quality: recovery is bounded by the cooldown and the shorter probe");
+    }
+
     void Bounds()
     {
         Controller c;
@@ -210,6 +399,8 @@ int main()
     NoFlapping();
     Heat();
     Rules();
+    GpuMs();
+    QualityFirst();
     Bounds();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

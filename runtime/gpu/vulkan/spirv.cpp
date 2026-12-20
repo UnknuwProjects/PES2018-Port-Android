@@ -7,9 +7,7 @@ using namespace spirv;
 
 namespace
 {
-    // 1.0 is what Vulkan 1.0 requires and every driver accepts.
     constexpr uint32_t kMagic = 0x07230203u;
-    constexpr uint32_t kVersion = 0x00010000u;
     // Registered generator ids are handed out by Khronos; 0 is "unknown".
     constexpr uint32_t kGenerator = 0u;
 
@@ -76,6 +74,14 @@ void Module::RequireCapability(uint32_t capability)
     for (size_t i = 0; i + 1 < m_capabilities.size(); i += 2)
         if (m_capabilities[i + 1] == capability) return;
     Emit(m_capabilities, Op::Capability, { capability });
+}
+
+void Module::RequireExtension(const char* name)
+{
+    for (const std::string& held : m_extensionNames)
+        if (held == name) return;
+    m_extensionNames.emplace_back(name);
+    EmitString(m_extensions, Op::Extension, {}, name);
 }
 
 Id Module::Image(Id sampledType, uint32_t dim, bool arrayed)
@@ -175,12 +181,12 @@ std::vector<uint32_t> Module::Finish() const
     std::vector<uint32_t> out;
     out.reserve(64 + m_declarations.size() + m_code.size());
     out.push_back(kMagic);
-    out.push_back(kVersion);
+    out.push_back(m_version);
     out.push_back(kGenerator);
     out.push_back(m_nextId);          // id bound: ids are 1..bound-1
     out.push_back(0);                 // reserved
 
-    for (const auto* section : { &m_capabilities, &m_preamble, &m_entryPoints,
+    for (const auto* section : { &m_capabilities, &m_extensions, &m_preamble, &m_entryPoints,
                                  &m_executionModes, &m_debug, &m_decorations,
                                  &m_declarations, &m_code })
         out.insert(out.end(), section->begin(), section->end());

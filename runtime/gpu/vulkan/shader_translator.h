@@ -45,6 +45,7 @@ namespace shader
         // whole window has to go across.
         uint32_t constantsRead = 0;
         bool addressedConstants = false;
+        bool bindless = false;              // sampled through the descriptor table
         uint32_t colourMask = 0;            // colour targets a pixel shader writes
         bool writesDepth = false;
         bool writesMemory = false;          // uses the memory export path
@@ -58,7 +59,12 @@ namespace shader
     // `words` is the program in host byte order, `count` its length in dwords.
     // `scale` is how many times wider and taller than the title's the render
     // targets are; past 1 the shader takes bindings::kScaledPushOffset.
-    Translation Translate(Type type, const uint32_t* words, size_t count, uint32_t scale = 1);
+    // `bindless` samples through set 1's descriptor arrays instead of one
+    // variable per slot: the slot's table index arrives in the push constants
+    // (bindings::kTextureIndexPushOffset) and indexes the array of the kind
+    // the slot is declared as, non-uniformly.
+    Translation Translate(Type type, const uint32_t* words, size_t count, uint32_t scale = 1,
+                          bool bindless = false);
 
     std::string Describe(const Translation& result);
 }

@@ -8,11 +8,17 @@
 #include "kernel/kernel.h"
 #include "match_state.h"
 #include "env.h"
+#include "replay_skip.h"
+#ifdef PES17_ANDROID
+#include "android/android.h"
+#endif
 #include <cstring>
 #include <string>
 #include "gpu/gpu.h"
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 
 // D3D's fence poll (sub_82417C38; r3 -> { device, ?, last-seen retired, time }).
@@ -104,6 +110,660 @@ GUEST_HOOK(82F9CCE8)
     GUEST_ORIG(82F9CCE8)(ctx, base);
 }
 
+
+// The press-edge test over the per-player input-history ring
+// (sub_82A92210: holder in r3, button bit in r4, depth in r5; the edge is
+// the bit set in slot depth and clear in slot depth+1, vetoed when the
+// older slot still carries the fresh-push marker 0x80000000). A flow
+// script sampling a frame late -- the replay skip check under the port's
+// 30 fps + frame generation pacing is the case this exists for -- sees
+// the edge already rotated to depth+1 and misses the tap entirely, while
+// level reads (menus, gameplay) never notice.
+//
+// PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls, off by default) also
+// accepts the edge one slot deeper. An edge that already fired at its own
+// depth is remembered by record, bit and slot, so the widened test cannot
+// fire it a second time on the next sample; an edge first seen a slot
+// late fires once and is remembered the same way. Unset, the hook is the
+// original and nothing else.
+namespace
+{
+    bool EdgeReadable(uint32_t address)
+    {
+        return address >= 0x10000u && address < 0xC0000000u && (address & 3) == 0;
+    }
+
+    struct FiredEdge
+    {
+        uint32_t record = 0;
+        uint32_t bit = 0;
+        int32_t slot = -1;
+        int32_t head = 0;
+    };
+    std::mutex gEdgeMutex;
+    std::array<FiredEdge, 64> gFiredEdges{};
+    unsigned gFiredNext = 0;
+
+    int32_t EdgeSlot(int32_t head, uint32_t depth)
+    {
+        int32_t slot = (head - int32_t(depth)) % 100;
+        return slot < 0 ? slot + 100 : slot;
+    }
+
+    // True when this exact edge (record, bit, newer slot) already fired
+    // within the last half-turn of the ring.
+    bool EdgeAlreadyFired(uint32_t record, uint32_t bit, int32_t slot, int32_t head)
+    {
+        std::lock_guard<std::mutex> lock(gEdgeMutex);
+        for (const FiredEdge& fired : gFiredEdges)
+        {
+            if (fired.record != record || fired.bit != bit || fired.slot != slot) continue;
+            int32_t advanced = (head - fired.head) % 100;
+            if (advanced < 0) advanced += 100;
+            if (advanced < 50) return true;
+        }
+        return false;
+    }
+
+    void EdgeNoteFired(uint32_t record, uint32_t bit, int32_t slot, int32_t head)
+    {
+        std::lock_guard<std::mutex> lock(gEdgeMutex);
+        gFiredEdges[gFiredNext++ % gFiredEdges.size()] = FiredEdge{ record, bit, slot, head };
+    }
+}
+
+// Replay-skip assist and diagnostics, on only with the same switch as
+// the widened edge below (PES17_REPLAY_EDGE_WIDE=1): the widened edge
+// alone did not make replays skippable on device, and the log said
+// nothing about why. The switch is NOT log-only: beside the widened
+// edge (sub_82A92210) it forces the title's own DEMO_SKIP remap
+// (sub_82A971B8 below) in the demo match modes, where the stock remap
+// gate never opens in a Master League replay. The probes around those
+// answer, from one run, whether the flow script asks CheckPadInput at
+// all during a replay, what kinds the command layer generates, whether
+// live button bits ever enter the ring, and how often the widened edge
+// fires; the probes themselves change no answer the title gets.
+//
+// Throttling: CheckPadInput lines are sampled to at most four a second,
+// plus every hit (result 1) up to a hundred; ring pushes are sampled
+// every 2400 calls (the push runs for all 24 records each frame), plus
+// every push whose previous slot carried button bits, up to two hundred.
+// A counter summary rides the push hook every 7200 calls.
+namespace replayprobe
+{
+    bool On()
+    {
+        // Live (Settings > Controls, via the pause panel): loaded on
+        // every hook call, so flipping it mid-match arms or disarms the
+        // widened edge, the input-lock unlock and the probes together
+        // from the next call. The fired-edge memory is left as it is
+        // across a flip -- remembering an edge while off cannot happen
+        // (the hooks pass through), and stale entries age out of the
+        // half-turn window on their own.
+        static env::LiveValue& live = env::Live("PES17_REPLAY_EDGE_WIDE");
+        const bool on = env::LiveFlag(live);
+        if (on)
+        {
+            static std::atomic<int> announced{ 0 };
+            if (announced++ == 0)
+                LOGI("replayprobe: active (widened edge, DEMO_SKIP forced for "
+                     "unremapped dive actions in match mode 2, live START/A "
+                     "press in mode 2 answered with DEMO_SKIP, state "
+                     "transitions and press edges logged, remap/fill/push "
+                     "counters; sampled, see pes_hooks.cpp)");
+        }
+        return on;
+    }
+
+    std::atomic<uint64_t> gPadCalls{ 0 }, gPadHits{ 0 }, gPushCalls{ 0 },
+        gPushFilled{ 0 }, gPushButtons{ 0 }, gWideFired{ 0 }, gEdgeHits{ 0 },
+        gFillCalls{ 0 }, gRemapCalls{ 0 }, gRemapForced{ 0 },
+        gInjected{ 0 }, gPadEdges{ 0 }, gDiveMode2{ 0 };
+
+    // At most `perSecond` sampled lines from this bucket.
+    bool Sample(std::atomic<int64_t>& lastMs, int perSecond)
+    {
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        int64_t last = lastMs.load(std::memory_order_relaxed);
+        if (now - last < 1000 / perSecond) return false;
+        return lastMs.compare_exchange_strong(last, now, std::memory_order_relaxed);
+    }
+
+    uint32_t Word(uint32_t address)
+    {
+        return EdgeReadable(address) ? uint32_t(*GuestPtr<be32>(address)) : 0xDEADDEADu;
+    }
+
+    int32_t Head(uint32_t record)
+    {
+        const int32_t head = int32_t(Word(record + 2000));
+        return head >= 0 && head < 100 ? head : -1;
+    }
+
+    uint32_t SlotWord0(uint32_t record, int32_t head, uint32_t depth)
+    {
+        if (head < 0 || depth > 99) return 0xDEADDEADu;
+        return Word(record + uint32_t(EdgeSlot(head, depth)) * 20);
+    }
+
+    int32_t ArgInt(uint32_t args, uint32_t offset)
+    {
+        const uint32_t bits = Word(args + offset);
+        float value = 0.0f;
+        std::memcpy(&value, &bits, sizeof value);
+        return int32_t(value < 0 ? value - 0.5f : value + 0.5f);
+    }
+
+    // Match state for the DEMO_SKIP remap (sub_82A971B8): match object
+    // *(*(0x83DDF890)+292) -- the singleton cell that function itself
+    // loads, lis -31778 / lwz -1904 -- mode +4460, phase +5364, and the
+    // mode-2 owner id +4524 (255 until a demo owner is registered).
+    // Mode 1 is gameplay (sub_82A97400 maps commands itself there and
+    // never calls the remap). Mode 3 phase 1 is live match play too:
+    // the 2026-12-08 beta-2ce7ab8 log shows it sustained through a
+    // match with per-player actions (callers 10/13/22, kind 2 action
+    // 1 constantly, kind 9 from caller 10 forced to DEMO_SKIP 16
+    // times) and the player could not move -- forcing there was the
+    // bug. Caller ids are pitch-player ids, not pad slots: the human
+    // controls whichever id the cursor is on, so no caller range is
+    // "the human". Only mode 2 is the demo state the remap exists
+    // for. The stock remap only produces its demo kinds (8->42,
+    // 9->41, 10->43) in mode 2 phase 5 with the owner id matching
+    // the caller.
+    //
+    // The beta-6d352fd logs (2026-12-09, three runs) are exhibition
+    // matches -- no Master League, no Match/MatchReplay procedure --
+    // and in them the mode 2 stretches sample phase 1 with owner
+    // 255, forced stays 0, and no dive kind is generated in mode 2
+    // at all (every dive kind logs up to a cap the runs never
+    // reached; the only ones seen are mode 1 and mode 3 phase 1).
+    // Mode 3 phase 4, forced by the previous build on the strength
+    // of one sampled line, never occurs in these runs, and its
+    // remap table is MOVE_SLOW/MOVE_NORMAL -- a movement context.
+    // That forcing is gone. What remains, in replay_skip.h: the
+    // stock mapping for a dive kind left unchanged in mode 2, and
+    // -- the path that can actually fire -- a live START/A press in
+    // mode 2 answered with DEMO_SKIP in the command mapper below,
+    // since the human's press never becomes a command there.
+    struct LockGate
+    {
+        uint32_t mode = 0xDEADDEADu;
+        uint32_t phase = 0xDEADDEADu;
+        uint32_t owner = 0xDEADDEADu;
+        bool demo = false;
+    };
+
+    LockGate Gate()
+    {
+        LockGate gate;
+        const uint32_t match = Word(0x83DDF890u);
+        const uint32_t object = EdgeReadable(match) ? Word(match + 292) : 0;
+        if (!EdgeReadable(object)) return gate;
+        gate.mode = Word(object + 4460);
+        gate.phase = Word(object + 5364);
+        gate.owner = Word(object + 4524);
+        gate.demo = gate.mode == 2;
+        return gate;
+    }
+
+    // Every mode/phase/owner change, logged as it happens. The
+    // sampled lines cannot say when a replay started or ended, or
+    // what state a press landed in; transitions plus the press-edge
+    // lines below can, in one run.
+    void NoteState(const LockGate& gate)
+    {
+        static std::mutex mutex;
+        static uint32_t lastMode = 0xDEADDEADu, lastPhase = 0xDEADDEADu,
+                        lastOwner = 0xDEADDEADu;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (gate.mode == lastMode && gate.phase == lastPhase &&
+            gate.owner == lastOwner)
+            return;
+        LOGI("replayprobe: state mode %u phase %u owner %u (was %u/%u/%u, "
+             "remap calls %llu dive-in-mode2 %llu forced %llu injected %llu "
+             "pad edges %llu)",
+             gate.mode, gate.phase, gate.owner, lastMode, lastPhase,
+             lastOwner,
+             (unsigned long long)gRemapCalls.load(std::memory_order_relaxed),
+             (unsigned long long)gDiveMode2.load(std::memory_order_relaxed),
+             (unsigned long long)gRemapForced.load(std::memory_order_relaxed),
+             (unsigned long long)gInjected.load(std::memory_order_relaxed),
+             (unsigned long long)gPadEdges.load(std::memory_order_relaxed));
+        lastMode = gate.mode;
+        lastPhase = gate.phase;
+        lastOwner = gate.owner;
+    }
+
+    // A fresh START/A press on the live pad, edge-detected. The
+    // mapper runs thousands of times a second in a match, so the pad
+    // is read at most every 8 ms; Buttons() does not consume the
+    // look accumulator the way Poll() does. Every edge is logged
+    // with the match state it landed in, injected or not.
+    bool SkipPressEdge(const LockGate& gate)
+    {
+        static std::mutex mutex;
+        static replay_skip::PressEdge edge;
+        static int64_t lastPollMs = 0;
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        std::lock_guard<std::mutex> lock(mutex);
+        if (now - lastPollMs < 8) return false;
+        lastPollMs = now;
+#ifdef PES17_ANDROID
+        const uint16_t buttons = android::input::Buttons(0);
+        const bool down = (buttons & (android::input::kStart | android::input::kA)) != 0;
+#else
+        const bool down = false;
+#endif
+        if (!edge.Update(down)) return false;
+        const uint64_t edges =
+            gPadEdges.fetch_add(1, std::memory_order_relaxed) + 1;
+        LOGI("replayprobe: START/A press #%llu in match mode %u phase %u "
+             "owner %u%s",
+             (unsigned long long)edges, gate.mode, gate.phase, gate.owner,
+             gate.demo ? " (demo: DEMO_SKIP injected)" : " (not demo)");
+        return true;
+    }
+}
+
+GUEST_HOOK(82A92210)
+{
+    // No static of its own: On() is the live load, like every other
+    // replay hook, so this edge widens and narrows with the switch.
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A92210)(ctx, base);
+        return;
+    }
+    const uint32_t holder = ctx.r3.u32;
+    const uint32_t bit = ctx.r4.u32;
+    const uint32_t depth = ctx.r5.u32;
+    // The record and its head, read before the test so the fired-edge
+    // bookkeeping names the slots the test itself saw. Anything that does
+    // not look like a record leaves the original answer alone.
+    uint32_t record = 0;
+    int32_t head = -1;
+    if (depth <= 97 && bit <= 31 && EdgeReadable(holder))
+    {
+        record = uint32_t(*GuestPtr<be32>(holder));
+        if (EdgeReadable(record) && EdgeReadable(record + 2000))
+            head = int32_t(uint32_t(*GuestPtr<be32>(record + 2000)));
+        if (head < 0 || head >= 100) record = 0;
+    }
+    GUEST_ORIG(82A92210)(ctx, base);
+    if (!record) return;
+    if (ctx.r3.u32 != 0)
+    {
+        replayprobe::gEdgeHits.fetch_add(1, std::memory_order_relaxed);
+        EdgeNoteFired(record, bit, EdgeSlot(head, depth), head);
+        return;
+    }
+    // One slot deeper: the same test, asked about the previous frame.
+    ctx.r3.u64 = holder;
+    ctx.r4.u64 = bit;
+    ctx.r5.u64 = depth + 1;
+    GUEST_ORIG(82A92210)(ctx, base);
+    if (ctx.r3.u32 == 0) return;
+    const int32_t slot = EdgeSlot(head, depth + 1);
+    if (EdgeAlreadyFired(record, bit, slot, head))
+    {
+        ctx.r3.u64 = 0;
+        return;
+    }
+    EdgeNoteFired(record, bit, slot, head);
+    const uint64_t fired = replayprobe::gWideFired.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (fired <= 20 || fired % 100 == 0)
+        LOGI("replayprobe: widened edge fired #%llu (bit %u depth %u head %d)",
+             (unsigned long long)fired, bit, depth, head);
+    ctx.r3.u64 = 1;
+}
+
+// CheckPadInput, the flow scripts' input bind (sub_8317C1E8): r3 is the
+// script argument block, floats at +4 player, +8 mode (0 press edge,
+// 1 level, 2 release edge), +12 button bit, +16 depth; the records hang
+// off *( *(r3) + 72 ), 2004 bytes each. Logged with the ring slots the
+// query spans, so a replay run shows whether the script asks, for which
+// bit, and what the ring held when it asked.
+GUEST_HOOK(8317C1E8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(8317C1E8)(ctx, base);
+        return;
+    }
+    const uint32_t args = ctx.r3.u32;
+    const int32_t player = replayprobe::ArgInt(args, 4);
+    const int32_t mode = replayprobe::ArgInt(args, 8);
+    const int32_t bit = replayprobe::ArgInt(args, 12);
+    const int32_t depth = replayprobe::ArgInt(args, 16);
+    uint32_t record = 0;
+    int32_t head = -1;
+    uint32_t slot = 0xDEADDEADu, older = 0xDEADDEADu;
+    if (player >= 0 && player < 24 && depth >= 0 && depth <= 98)
+    {
+        const uint32_t scriptCtx = replayprobe::Word(args);
+        const uint32_t records = replayprobe::Word(scriptCtx + 72);
+        if (EdgeReadable(records))
+        {
+            record = records + uint32_t(player) * 2004;
+            head = replayprobe::Head(record);
+            slot = replayprobe::SlotWord0(record, head, uint32_t(depth));
+            older = replayprobe::SlotWord0(record, head, uint32_t(depth) + 1);
+        }
+    }
+    GUEST_ORIG(8317C1E8)(ctx, base);
+    const uint32_t result = ctx.r3.u32;
+    const uint64_t calls = replayprobe::gPadCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t hits = result ? replayprobe::gPadHits.fetch_add(1, std::memory_order_relaxed) + 1
+                                 : replayprobe::gPadHits.load(std::memory_order_relaxed);
+    static std::atomic<int64_t> lastLog{ 0 };
+    if ((result && hits <= 100) || replayprobe::Sample(lastLog, 4))
+        LOGI("replayprobe: CheckPadInput mode %d player %d bit %d depth %d -> %u "
+             "(head %d slot %08X older %08X%s, calls %llu hits %llu)",
+             mode, player, bit, depth, result, head, slot, older,
+             (older & 0x80000000u) ? " veto" : "", (unsigned long long)calls,
+             (unsigned long long)hits);
+}
+
+// The ring push for one record (sub_82A8E6D8: records base in r3, player
+// in r4): advances the head and leaves the new slot as 0x80000000 for the
+// fill step. The slot being left says whether the fill ever ran: marker
+// still set means nobody filled it, button bits mean live input entered
+// the ring. That distinction is the whole question during a replay.
+GUEST_HOOK(82A8E6D8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A8E6D8)(ctx, base);
+        return;
+    }
+    const uint32_t records = ctx.r3.u32;
+    const int32_t player = int32_t(ctx.r4.u32);
+    uint32_t previous = 0xDEADDEADu;
+    int32_t head = -1;
+    if (player >= 0 && player < 24 && EdgeReadable(records))
+    {
+        const uint32_t record = records + uint32_t(player) * 2004;
+        head = replayprobe::Head(record);
+        previous = replayprobe::SlotWord0(record, head, 0);
+    }
+    GUEST_ORIG(82A8E6D8)(ctx, base);
+    const uint64_t calls = replayprobe::gPushCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool filled = previous != 0xDEADDEADu && !(previous & 0x80000000u);
+    const bool buttons = (previous & 0x7FFFFFFFu) != 0;
+    if (filled) replayprobe::gPushFilled.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t withButtons =
+        buttons ? replayprobe::gPushButtons.fetch_add(1, std::memory_order_relaxed) + 1
+                : replayprobe::gPushButtons.load(std::memory_order_relaxed);
+    if ((buttons && withButtons <= 200) || calls % 2400 == 0)
+        LOGI("replayprobe: ring push player %d head %d previous slot %08X%s "
+             "(pushes %llu filled %llu with-buttons %llu)",
+             player, head, previous,
+             previous == 0x80000000u ? " unfilled-marker" : filled ? " filled" : "",
+             (unsigned long long)calls,
+             (unsigned long long)replayprobe::gPushFilled.load(std::memory_order_relaxed),
+             (unsigned long long)withButtons);
+    if (calls % 7200 == 0)
+        LOGI("replayprobe: summary pad calls %llu hits %llu, pushes %llu filled %llu "
+             "with-buttons %llu, edge hits %llu widened fired %llu",
+             (unsigned long long)replayprobe::gPadCalls.load(std::memory_order_relaxed),
+             (unsigned long long)replayprobe::gPadHits.load(std::memory_order_relaxed),
+             (unsigned long long)calls,
+             (unsigned long long)replayprobe::gPushFilled.load(std::memory_order_relaxed),
+             (unsigned long long)withButtons,
+             (unsigned long long)replayprobe::gEdgeHits.load(std::memory_order_relaxed),
+             (unsigned long long)replayprobe::gWideFired.load(std::memory_order_relaxed));
+}
+
+// The DEMO_SKIP remap itself (sub_82A971B8: caller id in r3, pointer
+// to the action kind in r4; kinds 8/9/10 are the dive-class actions).
+// Stock converts 8->42, 9->41, 10->43 only in mode 2 phase 5 with
+// match+4524 == r3, and table kinds in mode 3; every other state
+// returns the kind unchanged. With the assist on, a dive kind the
+// stock remap left unchanged in demo mode 2 takes its stock mapping
+// here (never all 42: kind 9 forced to 42 in live mode 3 play froze
+// movement on device). Gameplay (modes 1 and 3) is never forced, and
+// a kind the stock remap converted is never overridden. In the
+// beta-6d352fd logs this never fires -- no dive kind is generated in
+// mode 2 -- which is why the mapper below also watches the live pad.
+// Every dive kind and a 2/s sample of the rest are logged with
+// mode/phase/owner.
+GUEST_HOOK(82A971B8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A971B8)(ctx, base);
+        return;
+    }
+    const uint32_t caller = ctx.r3.u32;
+    const uint32_t kindPtr = ctx.r4.u32;
+    const uint32_t kindIn = replayprobe::Word(kindPtr);
+    const replayprobe::LockGate gate = replayprobe::Gate();
+    GUEST_ORIG(82A971B8)(ctx, base);
+    uint32_t kindOut = replayprobe::Word(kindPtr);
+    const bool dive = replay_skip::IsDiveClass(kindIn);
+    if (dive && gate.demo)
+        replayprobe::gDiveMode2.fetch_add(1, std::memory_order_relaxed);
+    bool forced = false;
+    if (replay_skip::ForceRemap(true, gate.mode, kindIn, kindOut) &&
+        EdgeReadable(kindPtr))
+    {
+        kindOut = replay_skip::StockDemoKind(kindIn);
+        *GuestPtr<be32>(kindPtr) = kindOut;
+        forced = true;
+        replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
+    }
+    const uint64_t calls =
+        replayprobe::gRemapCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    static std::atomic<int64_t> lastLog{ 0 };
+    static std::atomic<uint64_t> diveLogs{ 0 };
+    if ((dive && diveLogs.fetch_add(1, std::memory_order_relaxed) < 200) ||
+        replayprobe::Sample(lastLog, 2))
+        LOGI("replayprobe: remap caller %u kind %u -> %u (match mode %u phase %u "
+             "owner %u%s, remap calls %llu forced %llu)",
+             caller, kindIn, kindOut, gate.mode, gate.phase, gate.owner,
+             forced ? ", DEMO_SKIP forced" : "", (unsigned long long)calls,
+             (unsigned long long)replayprobe::gRemapForced.load(
+                 std::memory_order_relaxed));
+}
+
+// The command mapper above the remap (sub_82A97400: player in r4,
+// action index in r5, kind back in r3). Mode 1 maps gameplay commands
+// itself; other modes fall through to the remap. This hook is where
+// the live pad is watched: the mapper runs constantly through a
+// match, including the mode 2 demo stretches, so a fresh START/A
+// press there can be answered with DEMO_SKIP even though the title
+// generates no dive kind for the human in that state. One press
+// injects once; a button held into the replay injects nothing, and
+// modes 1 and 3 (live play) are never answered differently. State
+// transitions and every press edge are logged, so one run shows
+// what state the replay was in, whether the press was seen, whether
+// DEMO_SKIP was injected, and whether the state then changed.
+GUEST_HOOK(82A97400)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A97400)(ctx, base);
+        return;
+    }
+    const uint32_t player = ctx.r4.u32;
+    const uint32_t action = ctx.r5.u32;
+    const replayprobe::LockGate gate = replayprobe::Gate();
+    replayprobe::NoteState(gate);
+    const bool pressEdge = replayprobe::SkipPressEdge(gate);
+    GUEST_ORIG(82A97400)(ctx, base);
+    uint32_t kind = ctx.r3.u32;
+    bool injected = false;
+    if (replay_skip::InjectDemoSkip(true, gate.mode, pressEdge))
+    {
+        kind = replay_skip::kDemoSkip;
+        ctx.r3.u64 = kind;
+        injected = true;
+        replayprobe::gInjected.fetch_add(1, std::memory_order_relaxed);
+    }
+    static std::atomic<int64_t> lastLog{ 0 };
+    static std::atomic<uint64_t> diveLogs{ 0 };
+    const bool dive = replay_skip::IsDiveClass(kind);
+    if (injected || (dive && diveLogs.fetch_add(1, std::memory_order_relaxed) < 100) ||
+        replayprobe::Sample(lastLog, 2))
+        LOGI("replayprobe: command player %u action %u -> kind %u (match mode %u "
+             "phase %u owner %u%s)",
+             player, action, kind, gate.mode, gate.phase, gate.owner,
+             injected ? ", DEMO_SKIP injected from live pad" : "");
+}
+
+// The demo input lock that turned out not to exist on device. The
+// ring fill (below) asks the main singleton *(0x83D29A18) (lis -31789
+// / lwz -26088) through vtbl+388 whether input is locked. The real
+// object (ctor sub_83AA3000, vtbl 0x82319980, slot 388 =
+// sub_83AA0B90, which reads byte32 of *(0x83E16C70)) is only installed
+// by sub_83AA3080; until then the cell holds the static stub object
+// at 0x83D29A44 (lis -31789 / addi -26044, stored back by the
+// teardown paths), whose vtbl 0x8204F848 slot 388 is sub_83630298 --
+// li r3,0; blr. The 2026-12-08 device log shows exactly that stub
+// and an unreadable (null) lock object, so the fill's lock check
+// always answers "unlocked" and clearing byte32 could never change
+// anything. This hook stays only for a state where the real object
+// is installed: in demo modes it answers unlocked, as before.
+GUEST_HOOK(83AA0B90)
+{
+    GUEST_ORIG(83AA0B90)(ctx, base);
+    if (!replayprobe::On() || ctx.r3.u32 == 0) return;
+    const replayprobe::LockGate gate = replayprobe::Gate();
+    static std::atomic<int64_t> lastLog{ 0 };
+    if (replayprobe::Sample(lastLog, 1))
+        LOGI("replayprobe: input lock set (match mode %u phase %u, %s)", gate.mode,
+             gate.phase, gate.demo ? "answering unlocked" : "lock stands");
+    if (gate.demo) ctx.r3.u64 = 0;
+}
+
+// The ring fill itself (sub_82A8E7A8: record in r3, player in r4).
+// It advances the head, zeroes the new slot, then -- player < 8, a
+// live device, and the lock check above answering unlocked -- ORs the
+// device's action bits into the slot. Log-only now: the slot word
+// after the fill, the fill count and the raw lock-object cell, once a
+// second, plus the live singleton vtbl+388 target once. That separates
+// "fill runs but records no buttons" from "fill never runs in the
+// replay" in the same run that tests the forced remap.
+GUEST_HOOK(82A8E7A8)
+{
+    if (!replayprobe::On())
+    {
+        GUEST_ORIG(82A8E7A8)(ctx, base);
+        return;
+    }
+    const uint32_t record = ctx.r3.u32;
+    const uint32_t player = ctx.r4.u32;
+    const uint32_t singleton = replayprobe::Word(0x83D29A18u);
+    const uint32_t vtbl = EdgeReadable(singleton) ? replayprobe::Word(singleton) : 0;
+    const uint32_t target = EdgeReadable(vtbl) ? replayprobe::Word(vtbl + 388) : 0;
+    if (EdgeReadable(target))
+    {
+        static std::atomic<bool> announced{ false };
+        if (!announced.exchange(true, std::memory_order_relaxed))
+            LOGI("replayprobe: main singleton %08X vtbl %08X vtbl+388 -> %08X "
+                 "lock object cell %08X",
+                 singleton, vtbl, target, replayprobe::Word(0x83E16C70u));
+    }
+    const replayprobe::LockGate gate = replayprobe::Gate();
+    GUEST_ORIG(82A8E7A8)(ctx, base);
+    const uint64_t fills =
+        replayprobe::gFillCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    static std::atomic<int64_t> lastLog{ 0 };
+    if (replayprobe::Sample(lastLog, 1))
+    {
+        const int32_t head = EdgeReadable(record) ? replayprobe::Head(record) : -1;
+        const uint32_t slot =
+            head >= 0 ? replayprobe::SlotWord0(record, head, 0) : 0xDEADDEADu;
+        LOGI("replayprobe: ring fill player %u head %d slot %08X (match mode %u "
+             "phase %u owner %u, fills %llu)",
+             player, head, slot, gate.mode, gate.phase, gate.owner,
+             (unsigned long long)fills);
+    }
+}
+
+// Widescreen VFOV diagnostics (PES17_WSDIAG=1, off by default): whether
+// the title keeps its authored vertical FOV when PES17_ASPECT widens or
+// narrows the cameras (Hor+/Vert+) or derives it from the aspect
+// (Vert-) is still open (main.cpp's Widen). Two sampled, log-only hooks
+// answer it from one run: the atan-based FOV conversion (sub_82AB52C0,
+// angle in f1, divisor in f2, converted angle back in f1 -- the
+// character viewer's script classes pass the aspect copy at 0x8236E784
+// as that divisor) and the display singleton's GetAspect
+// (sub_831B4F60, self in r3, aspect back in f1: the camera module's
+// source, 0x8203F618, or the width/height fields when byte +12 is
+// set). Args, return and caller are logged, nothing is changed: no
+// camera field is overwritten and 0x8203765C -- a squared-distance
+// threshold, not an aspect -- is never patched (title.h). Sampled to
+// the first sixteen calls of each and every 600th after, so a match
+// does not flood the log; unset, each hook is the original alone.
+namespace wsdiag
+{
+    bool On()
+    {
+        static const bool on = env::Flag("PES17_WSDIAG");
+        if (on)
+        {
+            static std::atomic<int> announced{ 0 };
+            if (announced++ == 0)
+                LOGI("wsdiag: active (FOV conversion sub_82AB52C0 and GetAspect "
+                     "sub_831B4F60, sampled log-only; see pes_hooks.cpp)");
+        }
+        return on;
+    }
+
+    bool Sample(std::atomic<uint64_t>& counter, uint64_t& call)
+    {
+        call = counter.fetch_add(1, std::memory_order_relaxed) + 1;
+        return call <= 16 || call % 600 == 0;
+    }
+}
+
+GUEST_HOOK(82AB52C0)
+{
+    if (!wsdiag::On())
+    {
+        GUEST_ORIG(82AB52C0)(ctx, base);
+        return;
+    }
+    const double angle = ctx.f1.f64, divisor = ctx.f2.f64;
+    const uint32_t caller = uint32_t(ctx.lr);
+    GUEST_ORIG(82AB52C0)(ctx, base);
+    static std::atomic<uint64_t> calls{ 0 };
+    uint64_t call = 0;
+    if (wsdiag::Sample(calls, call))
+        LOGI("wsdiag: FOV conversion #%llu f1 %.6f f2 %.6f -> f1 %.6f (caller %08X)",
+             (unsigned long long)call, angle, divisor, ctx.f1.f64, caller);
+}
+
+GUEST_HOOK(831B4F60)
+{
+    if (!wsdiag::On())
+    {
+        GUEST_ORIG(831B4F60)(ctx, base);
+        return;
+    }
+    const uint32_t self = ctx.r3.u32;
+    const uint32_t caller = uint32_t(ctx.lr);
+    GUEST_ORIG(831B4F60)(ctx, base);
+    static std::atomic<uint64_t> calls{ 0 };
+    uint64_t call = 0;
+    if (wsdiag::Sample(calls, call))
+    {
+        // The fields GetAspect itself reads, guarded the way the replay
+        // probes guard theirs: byte +12 picks width/height (+32/+36)
+        // over the aspect constant.
+        const bool readable = EdgeReadable(self) && EdgeReadable(self + 36);
+        const uint32_t mode = readable ? replayprobe::Word(self + 12) >> 24 : 0xDEADDEADu;
+        const uint32_t width = readable ? replayprobe::Word(self + 32) : 0;
+        const uint32_t height = readable ? replayprobe::Word(self + 36) : 0;
+        LOGI("wsdiag: GetAspect #%llu self %08X mode %u %ux%u -> f1 %.6f (caller %08X)",
+             (unsigned long long)call, self, mode, width, height, ctx.f1.f64, caller);
+    }
+}
 
 // D3D's ring kicks (they store CP_RB_WPTR). See gpu::WaitAfterKick: while kits
 // are being composed, the CPU waits for the command processor after each kick,

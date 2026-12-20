@@ -60,7 +60,7 @@ namespace vk::renderer::detail
         if (ring.frame != g.frames)
         {
             ring.frame = g.frames;
-            ring.newest = (ring.newest + 1) % kFrameSlots;
+            ring.newest = (ring.newest + 1) % g.frameSlots;
         }
         return ring.copies[ring.newest];
     }
@@ -764,6 +764,9 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     VkRect2D rect{};
     ScissorOf(r, rect);
     const uint32_t destination = r[gpu::RB_COPY_DEST_BASE] & ~0xFFFu;
+    // Reduced crowd, odd frame: keep last frame's sprite atlas copy (see
+    // SuppressCrowdAtlasResolve in renderer_draw.cpp).
+    if (detail::SuppressCrowdAtlasResolve(destination)) return;
     const gpu::SurfaceInfo surface{ r[gpu::RB_SURFACE_INFO] };
     const gpu::ColorInfo colour{ r[gpu::RB_COLOR_INFO] };
     // The title reads the scene's depth back as an ordinary texture: a soft
@@ -1009,6 +1012,10 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         return;
     }
     into.writtenFrame = g.frames;
+    // The finished screen copied out whole, before the interface is drawn
+    // over it: what arms HUD-fit classification (hud_fit.h). The scene's
+    // float resolve and the front buffer's are excluded there.
+    detail::NoteHudResolve(destination, width, height, destX, destY, floatSource);
     into.from = sourceKey;
     into.guestFormat = destInfo.Format();
     into.writtenBack = false;
@@ -1082,11 +1089,43 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     copy.dstOffsets[1].x = std::min(copy.dstOffsets[1].x, int32_t(HostOf(into.width, s)));
     copy.dstOffsets[1].y = std::min(copy.dstOffsets[1].y, int32_t(HostOf(into.height, s)));
     const VkImage intoImage = into.image;
+    // The same format at the same offset and size needs no filtering: a
+    // same-size linear blit returns each texel whole, so a copy lands the
+    // same bytes without the blit's filter path (pass_trim.h). A format
+    // conversion -- the float scene resolved for the post chain -- still
+    // blits, as does any scaled or clamped rectangle.
+    const bool canCopy = vk::passtrim::ResolveCanCopy(
+        copyFormat == source->format, gridScaleX, gridScaleY,
+        { copy.srcOffsets[0].x, copy.srcOffsets[0].y,
+          copy.dstOffsets[0].x, copy.dstOffsets[0].y,
+          copy.srcOffsets[1].x - copy.srcOffsets[0].x,
+          copy.srcOffsets[1].y - copy.srcOffsets[0].y,
+          copy.dstOffsets[1].x - copy.dstOffsets[0].x,
+          copy.dstOffsets[1].y - copy.dstOffsets[0].y });
+    if (canCopy) g.resolveCopies++;
+    else g.resolveBlits++;
     Record([=](VkCommandBuffer command) {
-        vkCmdBlitImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy,
-                       VK_FILTER_LINEAR);
+        if (canCopy)
+        {
+            VkImageCopy region{};
+            region.srcSubresource = copy.srcSubresource;
+            region.srcOffset = copy.srcOffsets[0];
+            region.dstSubresource = copy.dstSubresource;
+            region.dstOffset = copy.dstOffsets[0];
+            region.extent = { uint32_t(copy.dstOffsets[1].x - copy.dstOffsets[0].x),
+                              uint32_t(copy.dstOffsets[1].y - copy.dstOffsets[0].y), 1 };
+            vkCmdCopyImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        }
+        else
+            vkCmdBlitImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy,
+                           VK_FILTER_LINEAR);
     });
+
+    // The copy above is recorded: if this was a crowd atlas address, its
+    // retained copy now holds this frame's sprites (renderer_draw.cpp).
+    detail::NoteCrowdAtlasResolveRecorded(destination);
 
     // The corner a smaller fetch of this surface reads (ResolveRing::exact),
     // copied while the image is still a transfer destination's.
@@ -1349,6 +1388,9 @@ void vk::renderer::RequestCacheFlush() { g_cacheFlushRequested.store(true, std::
 void vk::renderer::Swap(uint32_t frontBuffer)
 {
     if (!g.device) return;
+    // HUD-fit classification is per frame: disarm, and name the front
+    // buffer so its resolve cannot arm the next frame (hud_fit.h).
+    detail::NoteHudSwap(frontBuffer);
     // A frame's write-backs are in guest memory before the next frame starts.
     detail::PublishWriteBacksNow();
     if (g_cacheFlushRequested.exchange(false, std::memory_order_acq_rel)) vk::renderer::detail::FlushShaderCache();
@@ -1528,7 +1570,7 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 const double cpu = double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) +
                                    double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
                 LOGI("perf: cpu %.2f ms a frame (%.0f%% of a core), crowd %s", (cpu - lastCpu) * 1000.0 / 600.0,
-                     (cpu - lastCpu) / took * 100.0, CrowdOff() ? "off" : "on");
+                     (cpu - lastCpu) / took * 100.0, CrowdOff() ? "off" : CrowdReduced() ? "reduced" : "on");
                 lastCpu = cpu;
             }
             {

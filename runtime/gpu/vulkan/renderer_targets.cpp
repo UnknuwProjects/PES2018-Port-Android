@@ -1,7 +1,9 @@
 // EDRAM surfaces as Vulkan images: making them, reading them back, the
 // rendering instances they are drawn in, and clearing them.
 #include "renderer_state.h"
+#include "upscaler.h"
 #include "../../log.h"
+#include "../../env.h"
 
 #include <algorithm>
 #include <atomic>
@@ -534,11 +536,37 @@ namespace vk::renderer::detail
         return &stored;
     }
 
-    void ApplySceneScale()
+    // `force` is the player's own move (renderer_frame.cpp's live settings):
+    // a scene scale they just chose, or the ceiling restored when every rule
+    // went off, applies even with no rule steering. Above internal scale 1
+    // the scene scale is inert either way (SceneScaleFor), so nothing moves.
+    void ApplySceneScale(bool force)
     {
-        if (!g.dynamicScale) return;
+        if (g.scale != 1) return;
+        if (!g.dynamicScale && !force) return;
         const float wanted = float(g.dynScale.Current()) / 16.0f;
-        if (wanted == g.sceneScale) return;
+        // The GPU-ms rule's steps are logged with the numbers that caused them,
+        // at most one line every few seconds: a step inside that window is
+        // applied at once and reported by the next line, so the log's last word
+        // is always where the scale stands.
+        static std::chrono::steady_clock::time_point loggedAt{};
+        static bool logPending = false;
+        const auto now = std::chrono::steady_clock::now();
+        const bool logDue = now - loggedAt >= std::chrono::seconds(3);
+        if (wanted == g.sceneScale)
+        {
+            if (logPending && logDue)
+            {
+                logPending = false;
+                loggedAt = now;
+                LOGI("renderer: GPU dynamic resolution: scene scale %.4g of 1280x720 (%ux%u); "
+                     "GPU EMA %.1f ms of a %.1f ms budget, learned floor %u/16, heat status %d",
+                     wanted, HostOf(1280, wanted), HostOf(720, wanted), g.dynScale.EmaMs(),
+                     g.dynScale.Budget(), unsigned(g.dynScale.LearnedFloor()),
+                     g.thermalStatus.load(std::memory_order_relaxed));
+            }
+            return;
+        }
         const float was = g.sceneScale;
 
         // The full-frame surfaces carry their scale (Target::scale) and the resolves out of
@@ -555,9 +583,28 @@ namespace vk::renderer::detail
             else ++found;
         }
         g.sceneScale = wanted;
+        vk::upscale::SetSceneScale(wanted);
+        if (g.gpuDynRes && !logDue)
+        {
+            logPending = true;
+            return;
+        }
+        if (g.gpuDynRes)
+        {
+            logPending = false;
+            loggedAt = now;
+            LOGI("renderer: GPU dynamic resolution: scene scale now %.4g of 1280x720 (%ux%u), was %.4g; "
+                 "GPU EMA %.1f ms of a %.1f ms budget, learned floor %u/16, heat status %d",
+                 wanted, HostOf(1280, wanted), HostOf(720, wanted), was, g.dynScale.EmaMs(),
+                 g.dynScale.Budget(), unsigned(g.dynScale.LearnedFloor()),
+                 g.thermalStatus.load(std::memory_order_relaxed));
+            return;
+        }
         LOGI("renderer: the scene scale is now %.4g of 1280x720 (%ux%u), was %.4g (heat status %d)", wanted,
              HostOf(1280, wanted), HostOf(720, wanted), was, g.thermalStatus.load(std::memory_order_relaxed));
     }
+
+    void ApplySceneScale() { ApplySceneScale(false); }
 
     VkRenderPass GetRenderPass(VkFormat colourFormat, VkFormat depthFormat, VkSampleCountFlagBits samples)
     {
@@ -776,21 +823,37 @@ namespace vk::renderer::detail
                 colourView ? uint32_t(colour.samples) : uint32_t(depth.samples), depthView != VK_NULL_HANDLE);
         }
         g.timedPass = timed;
+        // Lean barriers (Testing tab, off by default): with nothing recorded
+        // since the last pass ended, its barrier already ordered everything
+        // this one would (pass_trim.h), so it is left out. Live (the pause
+        // panel): loaded per pass, so a flip lands on the next pass begun;
+        // g.leanBarriers keeps the boot value for the boot log. Turning it
+        // on mid-frame is sound -- the covered-generation test still has
+        // to hold before any barrier is skipped -- and turning it off
+        // simply resumes keeping every barrier.
+        static env::LiveValue& leanBarriers = env::Live("PES17_TESTING_LEAN_BARRIERS");
+        const bool skipBarrier = vk::passtrim::SkipBeginBarrier(
+            env::LiveFlag(leanBarriers), g.barrierCovered, g.recordGeneration);
+        if (skipBarrier) g.beginBarriersSkipped++;
+        else g.beginBarriersKept++;
         Record([=](VkCommandBuffer command) {
             if (timed != ~0u)
                 vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestamps, 2 * timed);
             // What a render pass's dependency in from the outside was: a frame
             // is many passes over the same attachments, with copies and clears
             // between them, and this one waits for their writes.
-            VkMemoryBarrier before{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
-            before.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                                   VK_ACCESS_TRANSFER_WRITE_BIT;
-            before.dstAccessMask = kColourAccess | kDepthAccess;
-            vkCmdPipelineBarrier(command,
-                                 kColourStages | kDepthStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                 kColourStages | kDepthStages, 0, 1, &before, 0, nullptr, 0,
-                                 nullptr);
+            if (!skipBarrier)
+            {
+                VkMemoryBarrier before{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+                before.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                                       VK_ACCESS_TRANSFER_WRITE_BIT;
+                before.dstAccessMask = kColourAccess | kDepthAccess;
+                vkCmdPipelineBarrier(command,
+                                     kColourStages | kDepthStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                     kColourStages | kDepthStages, 0, 1, &before, 0, nullptr, 0,
+                                     nullptr);
+            }
             if (legacy)
             {
                 VkRenderPassBeginInfo beginInfo{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };

@@ -41,8 +41,8 @@ object EventLog {
         if (name.endsWith(":game")) "game" else "launcher"
     }
 
-    /** `filesDir/events-launcher.txt` or `filesDir/events-game.txt`. */
-    fun file(context: Context): File = File(context.filesDir, "events-$suffix.txt")
+    /** `logs/events-launcher.txt` or `logs/events-game.txt`, beside the game. */
+    fun file(context: Context): File = File(SharedStorage.logsDir(context), "events-$suffix.txt")
 
     /**
      * Appends one event: `2026-11-12T07:03:22.123+07:00 I kind key="value"`.

@@ -1,0 +1,13 @@
+PES 2018 Android Port
+Copyright (C) 2026 UnknuwProjects and contributors
+
+This project builds on pes2018-recomp by sharifhidayatulloh, which is based
+on pes2017-recomp by Dzaky Rafi, itself derived from the original PES 2017
+Android recompilation:
+
+Copyright (C) 2026 PaulCombal and contributors
+Copyright (C) 2026 GuruMachanica and contributors
+
+This program is free software under the terms of the GNU General Public
+License, version 3 only (SPDX-License-Identifier: GPL-3.0-only). See the
+LICENSE file for the full license text.
