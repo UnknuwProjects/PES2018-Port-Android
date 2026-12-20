@@ -39,13 +39,29 @@
 // last fence issued. Found from the main thread stalled in it (d3d_hooks.cpp).
 #define T_D3D_BlockOnFence     824170F8
 
-// The title's 16:9 aspect, as floats it loads (lfs) when a camera is made: the
-// first sits next to 4/3 and the 34.1/52.6 degree FOVs and is copied into the
-// camera objects (sub_828F1BC8, sub_834C5168, sub_83568020, ...); the second
-// follows the far (1000) and near (5) planes of sub_83B51BE0's projection.
-// PES17_ASPECT writes the screen's own aspect over both (main.cpp).
+// The title's 16:9 aspect, as floats it loads (lfs) from its own data. There
+// are three copies, and they do different jobs:
+// - 0x821B15A4: read only by a rectangle-fit helper (sub_82FA4D40), which
+//   compares the current aspect against it and against its reciprocal, the
+//   0.5625 (9/16) stored right after it at 0x821B15B8.
+// - 0x8236E784: one float in the character viewer's script-class data;
+//   sub_83C72A68 and sub_83C72D60 pass it as the divisor of an atan-based
+//   FOV conversion (sub_82AB52C0). It is not the match camera's source.
+// - 0x8203F618: the camera module's own source. The display singleton's
+//   GetAspect (sub_831B4F60) returns it, the camera presets (the
+//   sub_8293AF88 family) store it in their objects, and the script-bound
+//   camera classes for the MATCH/FIELD/BALL/RECORD/INFO/OUTPUT channels
+//   multiply their view angle by it. It sits in a constants table right
+//   after the 4:3 constant at 0x8203F614.
+// PES17_ASPECT writes the screen's own aspect over all three, and 1/aspect
+// over the reciprocal (main.cpp's Widen), so the title composes its picture
+// for the screen's shape itself. The 0.5625 at 0x8203765C is not one of
+// these: it is a squared-distance threshold and a field scaler in unrelated
+// code, and it is never patched.
 #define T_DATA_Aspect16x9      0x821B15A4u
 #define T_DATA_Aspect16x9b     0x8236E784u
+#define T_DATA_Aspect16x9c     0x8203F618u
+#define T_DATA_Aspect9x16      0x821B15B8u
 
 // Hooking a recompiled function by address: GUEST_HOOK(T_x) { ... GUEST_ORIG(T_x)(ctx, base); }
 #define PES17_CAT_(a, b) a##b

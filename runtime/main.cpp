@@ -137,10 +137,10 @@ namespace
     }
 
     // PES17_ASPECT=<width/height> of a screen wider than 16:9: the title's
-    // cameras are given that aspect, so they see further to the sides, and the
-    // presenter shows the 1280x720 frame stretched to it -- the two cancel, and
-    // the pitch keeps its shape. The interface is drawn in the frame's pixels
-    // and is stretched with it.
+    // own aspect constants are given that value, so the title composes its
+    // cameras -- and everything else that reads the aspect -- for the
+    // screen's shape inside its 1280x720 frame. The presenter shows the
+    // frame at its own proportions; nothing is stretched on the way out.
     void Widen()
     {
         const double aspect = env::Real("PES17_ASPECT");
@@ -148,7 +148,7 @@ namespace
         const float value = float(aspect);
         uint32_t bits;
         std::memcpy(&bits, &value, 4);
-        for (uint32_t address : { T_DATA_Aspect16x9, T_DATA_Aspect16x9b })
+        for (uint32_t address : { T_DATA_Aspect16x9, T_DATA_Aspect16x9b, T_DATA_Aspect16x9c })
         {
             be32* word = GuestPtr<be32>(address);
             if (uint32_t(*word) != 0x3FE38E39u)
@@ -158,6 +158,16 @@ namespace
             }
             *word = bits;
         }
+        // The reciprocal paired with the first constant: the rectangle-fit
+        // helper reads the two as a pair, so they move together.
+        const float reciprocal = float(1.0 / aspect);
+        uint32_t reciprocalBits;
+        std::memcpy(&reciprocalBits, &reciprocal, 4);
+        be32* word = GuestPtr<be32>(T_DATA_Aspect9x16);
+        if (uint32_t(*word) != 0x3F100000u)
+            LOGW("widescreen: %08X holds %08X, not 9:16; left alone", T_DATA_Aspect9x16, uint32_t(*word));
+        else
+            *word = reciprocalBits;
         LOGI("widescreen: cameras at aspect %.4f", aspect);
     }
 
