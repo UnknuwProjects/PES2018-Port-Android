@@ -44,6 +44,16 @@ object QuickGraphics {
     private const val X_TESTING_AMBIENT_CULL = "gfx_testing_ambient_cull"
     private const val X_TESTING_CONST_TRIM = "gfx_testing_const_trim"
     private const val X_TESTING_UPLOAD_TRIM = "gfx_testing_upload_trim"
+    private const val X_CHEAT_NO_FOUL = "gfx_cheat_no_foul"
+    private const val X_CHEAT_NO_OFFSIDE = "gfx_cheat_no_offside"
+    private const val X_CHEAT_SUPER_SHOT = "gfx_cheat_super_shot"
+    private const val X_CHEAT_HIDE_REFEREE = "gfx_cheat_hide_referee"
+    private const val X_CHEAT_HIDE_LINESMEN = "gfx_cheat_hide_linesmen"
+    private const val X_CHEAT_TURBO = "gfx_cheat_turbo"
+    private const val X_CHEAT_FOUL_CHANCE = "gfx_cheat_foul_chance"
+    private const val X_CHEAT_OFFSIDE_CHANCE = "gfx_cheat_offside_chance"
+    private const val X_CHEAT_SHOT_POWER = "gfx_cheat_shot_power"
+    private const val X_CHEAT_TURBO_RATE = "gfx_cheat_turbo_rate"
     private const val X_LOWMEM = "gfx_lowmem"
     private const val X_PRESET = "gfx_preset"
     private const val X_SHARP = "gfx_sharp"
@@ -57,6 +67,9 @@ object QuickGraphics {
     private const val X_LOCK_FPS = "gfx_lock_fps"
     private const val X_RESOLUTION = "gfx_resolution"
     private const val X_LANGUAGE = "gfx_language"
+    private const val X_PREFER_60HZ = "gfx_prefer_60hz"
+    private const val X_SHADOWS = "gfx_shadows"
+    private const val X_PLAYER_DETAIL_LOW = "gfx_player_detail_low"
 
     /** Every restart-only setting the pause panel can stage, in one place. */
     class Values(
@@ -111,6 +124,21 @@ object QuickGraphics {
         var testingAmbientCull: Boolean,
         var testingConstTrim: Boolean,
         var testingUploadTrim: Boolean,
+        /** Match cheats (pause panel > Cheats), staged and live like the rest. */
+        var cheatNoFoul: Boolean = false,
+        var cheatNoOffside: Boolean = false,
+        var cheatSuperShot: Boolean = false,
+        var cheatHideReferee: Boolean = false,
+        var cheatHideLinesmen: Boolean = false,
+        var cheatTurbo: Boolean = false,
+        var cheatFoulChance: Int = 100,
+        var cheatOffsideChance: Int = 100,
+        var cheatShotPower: Int = 250,
+        var cheatTurboRate: Int = 5,
+        var shadows: Boolean = true,
+        var playerDetailLow: Boolean = false,
+        /** Ask the display for 60 Hz at limits up to 60 (Prefs.prefer60Hz), live like the rest. */
+        var prefer60Hz: Boolean = true,
     ) {
         /** True while the staged values are exactly what is already stored. */
         fun sameAs(prefs: Prefs): Boolean =
@@ -139,7 +167,16 @@ object QuickGraphics {
                 testingDeepQueue == prefs.testingDeepQueue &&
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
-                testingUploadTrim == prefs.testingUploadTrim
+                testingUploadTrim == prefs.testingUploadTrim &&
+                cheatNoFoul == prefs.cheatNoFoul && cheatNoOffside == prefs.cheatNoOffside &&
+                cheatSuperShot == prefs.cheatSuperShot &&
+                cheatHideReferee == prefs.cheatHideReferee &&
+                cheatHideLinesmen == prefs.cheatHideLinesmen &&
+                cheatTurbo == prefs.cheatTurbo && cheatFoulChance == prefs.cheatFoulChance &&
+                cheatOffsideChance == prefs.cheatOffsideChance && cheatShotPower == prefs.cheatShotPower &&
+                cheatTurboRate == prefs.cheatTurboRate && shadows == prefs.shadows &&
+                playerDetailLow == prefs.playerDetailLow &&
+                prefer60Hz == prefs.prefer60Hz
 
         /** True while every live setting is exactly what is already stored. */
         fun liveSameAs(prefs: Prefs): Boolean =
@@ -159,7 +196,16 @@ object QuickGraphics {
                 testingFramegenLite == prefs.testingFramegenLite &&
                 testingAmbientCull == prefs.testingAmbientCull &&
                 testingConstTrim == prefs.testingConstTrim &&
-                testingUploadTrim == prefs.testingUploadTrim
+                testingUploadTrim == prefs.testingUploadTrim &&
+                cheatNoFoul == prefs.cheatNoFoul && cheatNoOffside == prefs.cheatNoOffside &&
+                cheatSuperShot == prefs.cheatSuperShot &&
+                cheatHideReferee == prefs.cheatHideReferee &&
+                cheatHideLinesmen == prefs.cheatHideLinesmen &&
+                cheatTurbo == prefs.cheatTurbo && cheatFoulChance == prefs.cheatFoulChance &&
+                cheatOffsideChance == prefs.cheatOffsideChance && cheatShotPower == prefs.cheatShotPower &&
+                cheatTurboRate == prefs.cheatTurboRate && shadows == prefs.shadows &&
+                playerDetailLow == prefs.playerDetailLow &&
+                prefer60Hz == prefs.prefer60Hz
 
         /** True while every restart-only setting is exactly what is stored. */
         fun restartSameAs(prefs: Prefs): Boolean =
@@ -203,6 +249,19 @@ object QuickGraphics {
             prefs.testingAmbientCull = testingAmbientCull
             prefs.testingConstTrim = testingConstTrim
             prefs.testingUploadTrim = testingUploadTrim
+            prefs.cheatNoFoul = cheatNoFoul
+            prefs.cheatNoOffside = cheatNoOffside
+            prefs.cheatSuperShot = cheatSuperShot
+            prefs.cheatHideReferee = cheatHideReferee
+            prefs.cheatHideLinesmen = cheatHideLinesmen
+            prefs.cheatTurbo = cheatTurbo
+            prefs.cheatFoulChance = cheatFoulChance
+            prefs.cheatOffsideChance = cheatOffsideChance
+            prefs.cheatShotPower = cheatShotPower
+            prefs.cheatTurboRate = cheatTurboRate
+            prefs.shadows = shadows
+            prefs.playerDetailLow = playerDetailLow
+            prefs.prefer60Hz = prefer60Hz
             if (restartSameAs(prefs)) prefs.preset = preset
         }
 
@@ -222,6 +281,10 @@ object QuickGraphics {
                 prefs.testingAmbientCull,
                 prefs.testingConstTrim,
                 prefs.testingUploadTrim,
+                prefs.cheatNoFoul, prefs.cheatNoOffside, prefs.cheatSuperShot,
+                prefs.cheatHideReferee, prefs.cheatHideLinesmen, prefs.cheatTurbo,
+                prefs.cheatFoulChance, prefs.cheatOffsideChance, prefs.cheatShotPower,
+                prefs.cheatTurboRate, prefs.shadows, prefs.playerDetailLow, prefs.prefer60Hz,
             )
         }
     }
@@ -256,6 +319,19 @@ object QuickGraphics {
             .putExtra(X_TESTING_AMBIENT_CULL, v.testingAmbientCull)
             .putExtra(X_TESTING_CONST_TRIM, v.testingConstTrim)
             .putExtra(X_TESTING_UPLOAD_TRIM, v.testingUploadTrim)
+            .putExtra(X_CHEAT_NO_FOUL, v.cheatNoFoul)
+            .putExtra(X_CHEAT_NO_OFFSIDE, v.cheatNoOffside)
+            .putExtra(X_CHEAT_SUPER_SHOT, v.cheatSuperShot)
+            .putExtra(X_CHEAT_HIDE_REFEREE, v.cheatHideReferee)
+            .putExtra(X_CHEAT_HIDE_LINESMEN, v.cheatHideLinesmen)
+            .putExtra(X_CHEAT_TURBO, v.cheatTurbo)
+            .putExtra(X_CHEAT_FOUL_CHANCE, v.cheatFoulChance)
+            .putExtra(X_CHEAT_OFFSIDE_CHANCE, v.cheatOffsideChance)
+            .putExtra(X_CHEAT_SHOT_POWER, v.cheatShotPower)
+            .putExtra(X_CHEAT_TURBO_RATE, v.cheatTurboRate)
+            .putExtra(X_PREFER_60HZ, v.prefer60Hz)
+            .putExtra(X_SHADOWS, v.shadows)
+            .putExtra(X_PLAYER_DETAIL_LOW, v.playerDetailLow)
 
     /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
     fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
@@ -356,6 +432,35 @@ object QuickGraphics {
         if (intent.hasExtra(X_TESTING_UPLOAD_TRIM)) {
             prefs.testingUploadTrim =
                 intent.getBooleanExtra(X_TESTING_UPLOAD_TRIM, prefs.testingUploadTrim)
+        }
+        if (intent.hasExtra(X_CHEAT_NO_FOUL)) {
+            prefs.cheatNoFoul = intent.getBooleanExtra(X_CHEAT_NO_FOUL, prefs.cheatNoFoul)
+            prefs.cheatNoOffside =
+                intent.getBooleanExtra(X_CHEAT_NO_OFFSIDE, prefs.cheatNoOffside)
+            prefs.cheatSuperShot =
+                intent.getBooleanExtra(X_CHEAT_SUPER_SHOT, prefs.cheatSuperShot)
+            prefs.cheatHideReferee =
+                intent.getBooleanExtra(X_CHEAT_HIDE_REFEREE, prefs.cheatHideReferee)
+            prefs.cheatHideLinesmen =
+                intent.getBooleanExtra(X_CHEAT_HIDE_LINESMEN, prefs.cheatHideLinesmen)
+            prefs.cheatTurbo = intent.getBooleanExtra(X_CHEAT_TURBO, prefs.cheatTurbo)
+            prefs.cheatFoulChance = intent.getIntExtra(X_CHEAT_FOUL_CHANCE, prefs.cheatFoulChance)
+            prefs.cheatOffsideChance = intent.getIntExtra(X_CHEAT_OFFSIDE_CHANCE, prefs.cheatOffsideChance)
+            prefs.cheatShotPower = intent.getIntExtra(X_CHEAT_SHOT_POWER, prefs.cheatShotPower)
+            prefs.cheatTurboRate = intent.getIntExtra(X_CHEAT_TURBO_RATE, prefs.cheatTurboRate)
+        }
+        // The live picture switches stand on their own too: a preset
+        // stages them, and the restart road must not drop them while
+        // keeping the preset's name.
+        if (intent.hasExtra(X_PREFER_60HZ)) {
+            prefs.prefer60Hz = intent.getBooleanExtra(X_PREFER_60HZ, prefs.prefer60Hz)
+        }
+        if (intent.hasExtra(X_SHADOWS)) {
+            prefs.shadows = intent.getBooleanExtra(X_SHADOWS, prefs.shadows)
+        }
+        if (intent.hasExtra(X_PLAYER_DETAIL_LOW)) {
+            prefs.playerDetailLow =
+                intent.getBooleanExtra(X_PLAYER_DETAIL_LOW, prefs.playerDetailLow)
         }
         // The language stands on its own: storing it is what makes the
         // launcher come back in the new language and the next run settle

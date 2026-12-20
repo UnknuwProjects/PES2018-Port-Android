@@ -753,6 +753,41 @@ static void DescribeGuestContext(const PPCContext& ctx, const uint8_t* base)
 
 extern "C" void PES17ReportBadIndirectCall(unsigned int guestAddress, const void* guestContext, const uint8_t* base)
 {
+    // A caller that loops on the missing target reports it every
+    // iteration -- 103 full register dumps and backtraces in three
+    // seconds on device (beta-f82ece8) -- which buries the log and
+    // slows the very thread that is stuck. The first three reports
+    // per target and caller are full; after that one line per
+    // hundred, with the count.
+    {
+        struct Seen { unsigned int target = 0; unsigned int lr = 0; uint64_t count = 0; };
+        static Seen seen[16];
+        static std::mutex seenLock;
+        const unsigned int lr = guestContext
+            ? unsigned(static_cast<const PPCContext*>(guestContext)->lr) : 0;
+        std::lock_guard guard(seenLock);
+        Seen* slot = nullptr;
+        for (Seen& candidate : seen)
+        {
+            if (candidate.count && candidate.target == guestAddress && candidate.lr == lr)
+                slot = &candidate;
+            else if (!candidate.count && !slot)
+                slot = &candidate;
+        }
+        if (slot)
+        {
+            if (!slot->count) { slot->target = guestAddress; slot->lr = lr; }
+            const uint64_t count = ++slot->count;
+            if (count > 3)
+            {
+                if (count % 100 == 0)
+                    std::fprintf(stderr, "[W] indirect call to %08X from %08X has no "
+                                         "recompiled function (x%llu, counted)\n",
+                                 guestAddress, lr, (unsigned long long)count);
+                return;
+            }
+        }
+    }
     std::fprintf(stderr, "\n[W] ---- indirect call to %08X has no recompiled function ----\n", guestAddress);
     if (guestContext && base) DescribeGuestContext(*static_cast<const PPCContext*>(guestContext), base);
     if (guestAddress == 0)

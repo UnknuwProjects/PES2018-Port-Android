@@ -25,10 +25,19 @@ namespace vk::pipeline
     // window). Both the presenter's device and the headless one come from here.
     // Opaque handles: a VkPhysicalDevice in, a VkDevice and its VkQueue out.
     // `features` is a pNext chain of feature structures the caller's
-    // extensions need, or null.
+    // extensions need, or null. The queue out is the renderer's, queue 0 of
+    // the family. A caller that also presents passes `presentQueue`: where
+    // the family offers a second queue, device creation asks for both and
+    // the presenter gets queue 1 to submit and present on under a mutex of
+    // its own; where it offers one, `presentQueue` comes back as the
+    // renderer's queue and `presenterOwnQueue` false, and the presenter
+    // shares that queue and QueueMutex() as before (queue_choice.h). Which
+    // of the two a run got is logged.
     bool CreateDevice(void* physical, uint32_t queueFamily,
                       const char* const* extraExtensions, uint32_t extraCount,
-                      void** device, void** queue, void* features = nullptr);
+                      void** device, void** queue, void* features = nullptr,
+                      void** presentQueue = nullptr,
+                      bool* presenterOwnQueue = nullptr);
     // Whether the physical device (a VkPhysicalDevice) offers a device extension.
     bool DeviceHasExtension(void* physical, const char* name);
 
@@ -56,6 +65,11 @@ namespace vk::pipeline
     bool     HasExtendedDynamicState();
     // Whether the device runs under the legacy Vulkan 1.1 fallback path (traditional VkRenderPass/VkFramebuffer).
     bool     LegacyMode();
+    // Whether VK_EXT_load_store_op_none was offered and enabled at device
+    // creation, so a pass that draws nothing may leave its attachment
+    // unstored with its contents kept (pass_trim.h). False on a borrowed
+    // device, whose extensions this file did not choose.
+    bool     LoadStoreOpNone();
     // Culling and the depth/stencil tests are part of each pipeline (legacy mode, or
     // PES17_STATIC_DEPTH_STATE), not dynamic state set per draw.
     bool     StaticStates();
@@ -83,8 +97,11 @@ namespace vk::pipeline
     // fallback at zero included; zero when not FullBindless.
     uint32_t BindlessCapacity(uint32_t kind);
 
-    // The device has one queue, and the window thread and the GPU thread both
-    // submit to it; Vulkan requires a queue to be externally synchronised.
+    // The renderer's queue (queue 0) is submitted to from more than one
+    // thread, and Vulkan requires a queue to be externally synchronised.
+    // The presenter joins this mutex only when it shares that queue; on a
+    // queue of its own it holds its own mutex instead, so a present
+    // blocking in the swapchain never holds the renderer's submit up.
     std::mutex& QueueMutex();
     // Timed: a save that may wait takes it for a bounded time only.
     std::timed_mutex& CacheMutex();

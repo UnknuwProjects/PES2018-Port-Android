@@ -200,6 +200,17 @@
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
+                            <RadioButton
+                                android:id="@+id/panel_preset_540p"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:text="@string/preset_540p"
+                                android:textColor="@color/pes_on_dark"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
                         </RadioGroup>
 
                         <TextView
@@ -705,7 +716,7 @@
                             android:id="@+id/panel_fps"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:max="136" />
+                            android:max="271" />
                     </LinearLayout>
 
                     <androidx.appcompat.widget.SwitchCompat
@@ -781,6 +792,20 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/qg_lowmem" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_shadows"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/shadows" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_player_detail"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/player_detail_low" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1159,6 +1184,97 @@
                         android:visibility="gone"
                         android:text="@string/ball_scale_hint" />
 
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_no_foul"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_no_foul" />
+
+                    <TextView
+                        android:id="@+id/panel_cheat_foul_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_foul_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="100" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_no_offside"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_no_offside" />
+
+                    <TextView
+                        android:id="@+id/panel_cheat_offside_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_offside_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="100" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_super_shot"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_super_shot" />
+
+                    <TextView
+                        android:id="@+id/panel_cheat_shot_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_shot_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="40" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_hide_referee"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_hide_referee" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_hide_linesmen"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_hide_linesmen" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/panel_cheat_turbo"
+                        style="@style/PanelSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/panel_cheat_turbo" />
+
+                    <TextView
+                        android:id="@+id/panel_cheat_turbo_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_turbo_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="18" />
+
                     <TextView
                         style="@style/PanelSection"
                         android:layout_width="match_parent"
@@ -1166,10 +1282,12 @@
                         android:text="@string/panel_save_cheats" />
 
                     <LinearLayout
+                        android:id="@+id/panel_cheat_ml_funds_row"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:alpha="0.55"
                         android:background="@drawable/bg_pause_row"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingStart="10dp"
@@ -1190,7 +1308,40 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:paddingEnd="10dp"
-                            android:text="@string/panel_cheat_soon"
+                            android:text="@string/panel_cheat_ml_where"
+                            android:textColor="@color/pes_panel_muted"
+                            android:textSize="12sp"
+                            android:textStyle="italic" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/panel_cheat_ml_squad_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pause_row"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-condensed"
+                            android:text="@string/panel_cheat_ml_squad"
+                            android:textColor="@color/pes_on_dark"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingEnd="10dp"
+                            android:text="@string/panel_cheat_ml_squad_where"
                             android:textColor="@color/pes_panel_muted"
                             android:textSize="12sp"
                             android:textStyle="italic" />
@@ -1614,4 +1765,216 @@
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- Master League funds, over the panel: pick a save, type the
+         budgets. The write lands in the save file, so the note about
+         loading it again stays on screen the whole time. -->
+    <FrameLayout
+        android:id="@+id/panel_ml_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#8A020610"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="520dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_pause_panel"
+            android:clickable="true"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/panel_ml_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:letterSpacing="0.06"
+                android:text="@string/panel_cheat_ml_funds"
+                android:textAllCaps="true"
+                android:textColor="@color/pes_on_dark"
+                android:textSize="16sp"
+                android:textStyle="bold|italic" />
+
+            <TextView
+                android:id="@+id/panel_ml_note"
+                style="@style/PanelHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/panel_ml_note" />
+
+            <TextView
+                android:id="@+id/panel_ml_status"
+                style="@style/PanelHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/pes_gold"
+                android:visibility="gone" />
+
+            <ScrollView
+                android:id="@+id/panel_ml_slots_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="190dp">
+
+                <LinearLayout
+                    android:id="@+id/panel_ml_slots"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <LinearLayout
+                android:id="@+id/panel_ml_edit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/panel_ml_edit_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-condensed"
+                    android:textColor="@color/pes_on_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/PanelHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ml_funds_transfer" />
+
+                <EditText
+                    android:id="@+id/panel_ml_transfer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="number"
+                    android:textColor="@color/pes_on_dark" />
+
+                <TextView
+                    style="@style/PanelHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ml_funds_salary" />
+
+                <EditText
+                    android:id="@+id/panel_ml_salary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="number"
+                    android:textColor="@color/pes_on_dark" />
+
+                <TextView
+                    style="@style/PanelHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ml_funds_hint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/panel_ml_squad_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/panel_ml_squad_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-condensed"
+                    android:textColor="@color/pes_on_dark"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_max"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_max" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_young"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_young" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_form"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_form" />
+
+                <Button
+                    android:id="@+id/panel_ml_squad_players"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/ml_squad_players" />
+            </LinearLayout>
+
+            <ScrollView
+                android:id="@+id/panel_ml_player_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="270dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/panel_ml_player_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-condensed"
+                        android:textColor="@color/pes_on_dark"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/panel_ml_player_fields"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </ScrollView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="end"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/panel_ml_back"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cancel" />
+
+                <Button
+                    android:id="@+id/panel_ml_apply"
+                    style="@style/PanelHeaderButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/ml_funds_apply"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

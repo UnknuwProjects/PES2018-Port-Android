@@ -114,6 +114,12 @@ class Prefs(context: Context) {
      * (PES17_CROWD_REDUCED is simply not sent). Stored like every other
      * setting and staged behind Apply & restart in the panel.
      */
+    var shadows: Boolean
+        get() = store.getBoolean(KEY_SHADOWS, true)
+        set(value) = store.edit().putBoolean(KEY_SHADOWS, value).apply()
+    var playerDetailLow: Boolean
+        get() = store.getBoolean(KEY_PLAYER_DETAIL_LOW, false)
+        set(value) = store.edit().putBoolean(KEY_PLAYER_DETAIL_LOW, value).apply()
     var testingCrowdReduced: Boolean
         get() = store.getBoolean(KEY_TESTING_CROWD_REDUCED, true)
         set(value) = store.edit().putBoolean(KEY_TESTING_CROWD_REDUCED, value).apply()
@@ -264,7 +270,7 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_TESTING_AMBIENT_CULL, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_AMBIENT_CULL, value).apply()
 
-    /** Testing tab: constTrim (PES17_TESTING_CONST_TRIM), off by default, every preset sets it off. */
+    /** Testing tab: constTrim (PES17_TESTING_CONST_TRIM), off by default; Potato, Low and 540p turn it on. */
     var testingConstTrim: Boolean
         get() = store.getBoolean(KEY_TESTING_CONST_TRIM, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_CONST_TRIM, value).apply()
@@ -273,6 +279,38 @@ class Prefs(context: Context) {
     var testingUploadTrim: Boolean
         get() = store.getBoolean(KEY_TESTING_UPLOAD_TRIM, false)
         set(value) = store.edit().putBoolean(KEY_TESTING_UPLOAD_TRIM, value).apply()
+
+    /** Match cheats (pause panel > Cheats), all off by default, all live. */
+    var cheatNoFoul: Boolean
+        get() = store.getBoolean(KEY_CHEAT_NO_FOUL, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_NO_FOUL, value).apply()
+    var cheatNoOffside: Boolean
+        get() = store.getBoolean(KEY_CHEAT_NO_OFFSIDE, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_NO_OFFSIDE, value).apply()
+    var cheatSuperShot: Boolean
+        get() = store.getBoolean(KEY_CHEAT_SUPER_SHOT, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_SUPER_SHOT, value).apply()
+    var cheatHideReferee: Boolean
+        get() = store.getBoolean(KEY_CHEAT_HIDE_REFEREE, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_HIDE_REFEREE, value).apply()
+    var cheatHideLinesmen: Boolean
+        get() = store.getBoolean(KEY_CHEAT_HIDE_LINESMEN, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_HIDE_LINESMEN, value).apply()
+    var cheatFoulChance: Int
+        get() = store.getInt(KEY_CHEAT_FOUL_CHANCE, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_CHEAT_FOUL_CHANCE, value.coerceIn(0, 100)).apply()
+    var cheatOffsideChance: Int
+        get() = store.getInt(KEY_CHEAT_OFFSIDE_CHANCE, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_CHEAT_OFFSIDE_CHANCE, value.coerceIn(0, 100)).apply()
+    var cheatShotPower: Int
+        get() = store.getInt(KEY_CHEAT_SHOT_POWER, 250).coerceIn(100, 500)
+        set(value) = store.edit().putInt(KEY_CHEAT_SHOT_POWER, value.coerceIn(100, 500)).apply()
+    var cheatTurboRate: Int
+        get() = store.getInt(KEY_CHEAT_TURBO_RATE, 5).coerceIn(2, 20)
+        set(value) = store.edit().putInt(KEY_CHEAT_TURBO_RATE, value.coerceIn(2, 20)).apply()
+    var cheatTurbo: Boolean
+        get() = store.getBoolean(KEY_CHEAT_TURBO, false)
+        set(value) = store.edit().putBoolean(KEY_CHEAT_TURBO, value).apply()
 
     /** Bug-hunting experiments (Settings > Experiments); each is sent to the runtime at the next start. */
     var arenaMB: Int   // 0 = automatic
@@ -416,7 +454,7 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_FILL_SCREEN, value).apply()
 
     /**
-     * Frames a second the match is limited to (PES17_FPS_LIMIT): 30 to 165
+     * Frames a second the match is limited to (PES17_FPS_LIMIT): 30 to 300
      * in steps of 1, then 0 for unlimited. 60 is the console's own pacing.
      * Above 60 the guest blank follows the chosen rate, capped by the
      * display's own refresh. Before this was a setting of its own, the old
@@ -430,7 +468,7 @@ class Prefs(context: Context) {
     /**
      * Lock FPS (PES17_LOCK_FPS), on every preset: dynamic
      * resolution aims its budget at the FPS limit the player picked
-     * (30 to 165, or unlimited) and may use its full scale range to hold it, so
+     * (30 to 300, or unlimited) and may use its full scale range to hold it, so
      * the picture can soften instead of the rate slipping. Off,
      * dynamic resolution keeps its gentler floors. Every preset
      * sets it off; turning it on is not a preset change, so the
@@ -569,18 +607,6 @@ class Prefs(context: Context) {
     var padAsPlayer2: Boolean
         get() = store.getBoolean(KEY_PAD_P2, false)
         set(value) = store.edit().putBoolean(KEY_PAD_P2, value).apply()
-
-    /**
-     * Widen the guest's press-edge test by one history slot
-     * (PES17_REPLAY_EDGE_WIDE), so a tap the flow script samples a frame
-     * late still counts -- the replay-skip assist. Off by default: it is
-     * prepared for the case the 30 fps + frame generation pacing is what
-     * starves the edge, and only earns its place if that test says so.
-     * Read at the next start.
-     */
-    var replayEdgeWide: Boolean
-        get() = false // removed for release: skip never proved out
-        set(value) = store.edit().putBoolean(KEY_REPLAY_EDGE_WIDE, value).apply()
 
     var vibration: Boolean
         get() = store.getBoolean(KEY_VIBRATION, true)
@@ -725,6 +751,8 @@ class Prefs(context: Context) {
         private const val KEY_PERF_HINT = "perfHint"
         private const val KEY_CROWD = "crowd"   // the old on/off switch; see crowd above
         private const val KEY_CROWD_MODE = "crowdMode"
+        private const val KEY_SHADOWS = "shadows"
+        private const val KEY_PLAYER_DETAIL_LOW = "playerDetailLow"
         private const val KEY_TESTING_CROWD_REDUCED = "testingCrowdReduced"
         private const val KEY_TESTING_GPU_DYNRES = "testingGpuDynRes"
         private const val KEY_TESTING_CPU_AFFINITY = "testingCpuAffinity"
@@ -740,6 +768,16 @@ class Prefs(context: Context) {
         private const val KEY_TESTING_AMBIENT_CULL = "testingAmbientCull"
         private const val KEY_TESTING_CONST_TRIM = "testingConstTrim"
         private const val KEY_TESTING_UPLOAD_TRIM = "testingUploadTrim"
+        private const val KEY_CHEAT_NO_FOUL = "cheatNoFoul"
+        private const val KEY_CHEAT_NO_OFFSIDE = "cheatNoOffside"
+        private const val KEY_CHEAT_SUPER_SHOT = "cheatSuperShot"
+        private const val KEY_CHEAT_HIDE_REFEREE = "cheatHideReferee"
+        private const val KEY_CHEAT_HIDE_LINESMEN = "cheatHideLinesmen"
+        private const val KEY_CHEAT_TURBO = "cheatTurbo"
+        private const val KEY_CHEAT_FOUL_CHANCE = "cheatFoulChance"
+        private const val KEY_CHEAT_OFFSIDE_CHANCE = "cheatOffsideChance"
+        private const val KEY_CHEAT_SHOT_POWER = "cheatShotPower"
+        private const val KEY_CHEAT_TURBO_RATE = "cheatTurboRate"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_GRADE_BRIGHTNESS = "gradeBrightness"
         private const val KEY_GRADE_CONTRAST = "gradeContrast"
@@ -774,7 +812,6 @@ class Prefs(context: Context) {
         private const val KEY_TOUCH = "touchControls"
         private const val KEY_GAMEPAD = "gamepad"
         private const val KEY_PAD_P2 = "padAsPlayer2"
-        private const val KEY_REPLAY_EDGE_WIDE = "replayEdgeWide"
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_BUTTON_STYLE = "buttonStyle"
         private const val STYLE_PLAYSTATION = "playstation"

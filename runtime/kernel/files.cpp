@@ -267,6 +267,19 @@ namespace
             std::error_code ec;
             if (fs::is_directory(modDir, ec))
                 existed = ResolveInsensitive(modDir, relative, resolved);
+            // The bundled Indonesian text pack, decrypted by the app into
+            // its private storage: served only when the player's own mods
+            // folder does not carry the file, so a foreign copy still wins
+            // and the plaintext never sits in shared storage.
+            if (!existed)
+            {
+                std::string leaf = relative;
+                for (char& c : leaf) c = char(std::tolower((unsigned char)c));
+                if (leaf == "dt17_x36.cpk" || leaf == "dt20_eng_x36.cpk")
+                    if (const char* packDir = env::Text("PES17_TEXT_PACK_DIR"))
+                        existed = ResolveInsensitive(fs::path(packDir),
+                                                     relative, resolved);
+            }
         }
         if (!existed)
         {

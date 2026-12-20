@@ -8,6 +8,9 @@
 #include "yield_backoff.h"
 #include "../crash.h"
 #include "../install/install.h"
+#include "../cheats.h"
+#include "../env.h"
+#include <mutex>
 
 #include <algorithm>
 #include <cctype>
@@ -51,8 +54,17 @@ namespace
 uint64_t PPC_QueryTimebase()
 {
     const auto elapsed = std::chrono::steady_clock::now() - g_timebaseStart;
-    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()) /
-           (1000000000ull / kTimebaseHz);
+    const int64_t hostNs =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+    // Turbo (panel > Cheats): guest time runs faster, anchored so the
+    // switch never jumps the clock (cheats.h). PES17_TURBO is the rate;
+    // the panel sends 20 or nothing.
+    static env::LiveValue& turbo = env::Live("PES17_TURBO");
+    static cheats::TurboClock clock;
+    static std::mutex lock;
+    std::lock_guard guard(lock);
+    const int64_t rate = int64_t(env::LiveReal(turbo, 1.0));
+    return uint64_t(clock.GuestNs(hostNs, rate)) / (1000000000ull / kTimebaseHz);
 }
 
 PPC_FUNC(__imp__KeQueryPerformanceFrequency) { ctx.r3.u64 = kTimebaseHz; }

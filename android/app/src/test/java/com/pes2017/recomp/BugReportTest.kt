@@ -68,6 +68,24 @@ class BugReportTest {
     }
 
     @Test
+    fun unstoredSwitchesShowTheirEffectiveValue() {
+        // Never stored, so absent from the preferences dump: the
+        // effective values fill them in, and a stored value wins.
+        val text = BugReport.settingsText(
+            mapOf("shadows" to false),
+            mapOf(
+                "shadows" to true,
+                "playerDetailLow" to true,
+                "prefer60Hz" to false,
+            ),
+        )
+        assertTrue(text.contains("shadows=false\n"))
+        assertFalse(text.contains("shadows=true"))
+        assertTrue(text.contains("playerDetailLow=true\n"))
+        assertTrue(text.contains("prefer60Hz=false\n"))
+    }
+
+    @Test
     fun noSettingsSaysSo() {
         assertEquals("(no settings stored)\n", BugReport.settingsText(emptyMap<String, Any>()))
     }

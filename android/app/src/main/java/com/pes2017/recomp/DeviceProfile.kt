@@ -82,7 +82,9 @@ object DeviceProfile {
      * upload trim are the exceptions, on in every preset but Maxed:
      * both only remove per-draw allocation work, bindless falls back
      * to pooled descriptor sets where the driver offers no indexing,
-     * and neither changes a pixel.
+     * and neither changes a pixel. Const trim joins them in Potato,
+     * Low and the 540p bundle, where the constant copies it cuts are
+     * the largest share of the frame.
      */
     data class Preset(
         val sceneScalePercent: Int,
@@ -117,6 +119,8 @@ object DeviceProfile {
         val ambientCull: Boolean,
         val constTrim: Boolean,
         val uploadTrim: Boolean,
+        val shadows: Boolean,
+        val playerDetailLow: Boolean,
     )
 
     /** The setting names [Preset] decides, for the completeness test. */
@@ -132,12 +136,12 @@ object DeviceProfile {
         "deepQueue",
         "ambientCull",
         "constTrim",
-        "uploadTrim",
+        "uploadTrim", "shadows", "playerDetailLow",
     )
 
-    /** The FPS slider: 30..165 in steps of 1, then unlimited (0). */
+    /** The FPS slider: 30..300 in steps of 1, then unlimited (0). */
     const val FPS_MIN = 30
-    const val FPS_MAX = 165
+    const val FPS_MAX = 300
     const val FPS_UNLIMITED = 0
     const val FPS_SLIDER_MAX = FPS_MAX - FPS_MIN + 1
 
@@ -154,7 +158,7 @@ object DeviceProfile {
     /**
      * What the frame-rate settings mean at a run's start. Lock FPS
      * does not move the limit: it tells dynamic resolution to aim
-     * its budget at the limit the player picked (30 to 165, or unlimited) and to
+     * its budget at the limit the player picked (30 to 300, or unlimited) and to
      * give the picture's scale whatever range holding it takes.
      * Frame generation makes one frame between two real ones at 30,
      * so it only pairs with a 30 limit: a player who picks anything else
@@ -198,7 +202,7 @@ object DeviceProfile {
             Tier.LOW -> bundle(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
                 fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
                 heatScale = true, loadScale = true, prewarmAllShaders = true,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512, bindless = true, uploadTrim = true, lockFps = true)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512, bindless = true, uploadTrim = true, lockFps = true, shadows = false, playerDetailLow = true, constTrim = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -244,6 +248,10 @@ object DeviceProfile {
         bindless: Boolean = false,
         uploadTrim: Boolean = false,
         lockFps: Boolean = false,
+        shadows: Boolean = true,
+        playerDetailLow: Boolean = false,
+        prefer60Hz: Boolean = true,
+        constTrim: Boolean = false,
     ) = Preset(
         sceneScalePercent = sceneScalePercent,
         renderScale = renderScale,
@@ -260,7 +268,7 @@ object DeviceProfile {
         loadScale = loadScale,
         prewarmAllShaders = prewarmAllShaders,
         perfHint = true,
-        prefer60Hz = true,
+        prefer60Hz = prefer60Hz,
         textureBudgetMB = textureBudgetMB,
         testingCrowdReduced = true,
         gpuDynRes = gpuDynRes,
@@ -275,8 +283,10 @@ object DeviceProfile {
         framegenLite = false,
         deepQueue = false,
         ambientCull = false,
-        constTrim = false,
+        constTrim = constTrim,
         uploadTrim = uploadTrim,
+        shadows = shadows,
+        playerDetailLow = playerDetailLow,
     )
 
     fun apply(prefs: Prefs, tier: Tier, mali: Boolean = false) {
@@ -295,10 +305,14 @@ object DeviceProfile {
      * renderer allows, every effect on, no adaptive lowering.
      */
     fun extremePreset(name: String): Preset = when (name) {
+        PRESET_540P -> bundle(75, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
+            fsrSharpness = 0.2f, fpsLimit = 120, frameGeneration = false, lowMemory = false,
+            heatScale = false, loadScale = false, prewarmAllShaders = true,
+            gpuDynRes = false, dynResQuality = false, adaptiveSharpen = true, textureBudgetMB = 768, bindless = true, uploadTrim = true, lockFps = false, shadows = false, playerDetailLow = true, prefer60Hz = false, constTrim = true)
         PRESET_POTATO -> bundle(50, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
             fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
             heatScale = true, loadScale = true, prewarmAllShaders = true,
-            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384, bindless = true, uploadTrim = true, lockFps = true)
+            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384, bindless = true, uploadTrim = true, lockFps = true, shadows = false, playerDetailLow = true, constTrim = true)
         else -> bundle(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL,
             multisampling = true, fsr = false, fsrSharpness = 0.2f, fpsLimit = 60,
             frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false,
@@ -341,6 +355,8 @@ object DeviceProfile {
         prefs.testingAmbientCull = p.ambientCull
         prefs.testingConstTrim = p.constTrim
         prefs.testingUploadTrim = p.uploadTrim
+        prefs.shadows = p.shadows
+        prefs.playerDetailLow = p.playerDetailLow
         prefs.preset = name
     }
 
@@ -516,6 +532,7 @@ object DeviceProfile {
     const val PRESET_CUSTOM = "CUSTOM"
     const val PRESET_POTATO = "POTATO"
     const val PRESET_MAXED = "MAXED"
+    const val PRESET_540P = "P540"
 
     /** The renderer's own cap (PES17_SCALE); it lowers itself to the device's image limit. */
     const val MAX_RENDER_SCALE = 4

@@ -3,20 +3,25 @@ package com.pes2017.recomp
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * The Indonesian game text, bundled with the app and laid where the game
  * reads it.
  *
  * The game's own text (menus, Master League, messages) ships translated as
- * two whole CPK files that ride the runtime's mods overlay: the runtime
- * looks in a "mods" folder before it answers from the disc -- inside the
- * game folder for an extracted copy, beside the image for an ISO (see
- * OpenFileCommon in runtime/kernel/files.cpp). So there is nothing to patch
- * and nothing to configure in the game: the app keeps its two files in that
- * folder, and the player's own files there are never touched -- a file with
- * either name that is not byte-for-byte the bundled pack is left exactly as
- * found, and the overlay serves theirs instead.
+ * two whole CPK files, encrypted in the APK (AES-256-GCM, .cpk.enc assets)
+ * and decrypted into the app's private storage, where the runtime's
+ * overlay serves them (PES17_TEXT_PACK_DIR, see OpenFileCommon in
+ * runtime/kernel/files.cpp). The plaintext never sits in shared storage.
+ * The player's own mods folder is still answered first, and their files
+ * there are never touched -- a file with either name that is not
+ * byte-for-byte the bundled pack is left exactly as found, and the
+ * overlay serves theirs instead. Copies an older build placed in shared
+ * storage are taken away.
  *
  * Ownership is the content itself: a placed file counts as ours while its
  * SHA-256 is one this app shipped (the current pack, or an older one after
@@ -36,7 +41,7 @@ object GameTextPack {
     private const val TAG = "GameTextPack"
 
     /** Bumped whenever the bundled translation changes. */
-    const val PACK_VERSION = 1
+    const val PACK_VERSION = 2
 
     private const val ASSET_DIR = "game_text_id"
     private const val STAMP_NAME = "game_text_id.version"
@@ -98,13 +103,58 @@ object GameTextPack {
      * matches the choice.
      */
     fun sync(context: Context, prefs: Prefs): Boolean {
-        val mods = modsDirectory(prefs.gameDirectory) ?: return false
+        val mods = modsDirectory(prefs.gameDirectory)
+        val privateDir = File(context.filesDir, ASSET_DIR)
         return try {
-            if (prefs.appLanguage.gameTextPackOn(systemLanguage())) place(context, mods) else remove(mods)
+            // Plaintext an older build left in shared storage comes away;
+            // a foreign file there stays, and still wins over the pack.
+            if (mods != null) remove(mods)
+            if (prefs.appLanguage.gameTextPackOn(systemLanguage())) {
+                val placed = place(context, privateDir)
+                NativeBridge.nativeSetOption(
+                    "PES17_TEXT_PACK_DIR", if (placed) privateDir.absolutePath else "",
+                )
+                placed
+            } else {
+                NativeBridge.nativeSetOption("PES17_TEXT_PACK_DIR", "")
+                remove(privateDir)
+            }
         } catch (t: Throwable) {
-            Log.w(TAG, "game text pack not settled in $mods: ${t.message}")
+            Log.w(TAG, "game text pack not settled: ${t.message}")
+            runCatching { NativeBridge.nativeSetOption("PES17_TEXT_PACK_DIR", "") }
             false
         }
+    }
+
+    /**
+     * One encrypted pack asset, opened: "PESENC1\0" + 12-byte nonce +
+     * AES-256-GCM ciphertext and tag, the file name as associated data so
+     * the two assets cannot be swapped. Throws on a wrong key or a
+     * tampered asset; the caller treats that as no pack.
+     */
+    fun decryptPack(data: ByteArray, name: String, key: ByteArray): ByteArray {
+        val magic = "PESENC1\u0000".toByteArray(Charsets.US_ASCII)
+        require(data.size > magic.size + 12 + 16) { "pack asset too short" }
+        require(data.copyOfRange(0, magic.size).contentEquals(magic)) {
+            "pack asset has no header"
+        }
+        val nonce = data.copyOfRange(magic.size, magic.size + 12)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            SecretKeySpec(key, "AES"),
+            GCMParameterSpec(128, nonce),
+        )
+        cipher.updateAAD(name.toByteArray(Charsets.US_ASCII))
+        return cipher.doFinal(data, magic.size + 12, data.size - magic.size - 12)
+    }
+
+    private fun packKey(): ByteArray? = try {
+        val encoded = BuildConfig.TEXT_PACK_KEY_B64
+        if (encoded.isEmpty()) null
+        else Base64.getDecoder().decode(encoded).takeIf { it.size == 32 }
+    } catch (_: Throwable) {
+        null
     }
 
     /**
@@ -130,7 +180,7 @@ object GameTextPack {
         for (pack in FILES) {
             val target = File(mods, pack.name)
             when (decide(true, classify(pack, target))) {
-                Act.PLACE, Act.REPLACE -> if (!copyAsset(context, pack, target)) {
+                Act.PLACE, Act.REPLACE -> if (!decryptAsset(context, pack, target)) {
                     Log.w(TAG, "could not place ${pack.name} in $mods")
                     ours = false
                 }
@@ -198,20 +248,25 @@ object GameTextPack {
         }
     }
 
-    /** Copies through a scratch name, so a run stopped mid-copy never leaves a short file for the game to read. */
-    private fun copyAsset(context: Context, pack: PackFile, target: File): Boolean {
+    /**
+     * Decrypts through a scratch name, so a run stopped mid-write never
+     * leaves a short file for the game to read. The plaintext is verified
+     * against the pack hash before it is renamed into place.
+     */
+    private fun decryptAsset(context: Context, pack: PackFile, target: File): Boolean {
+        val key = packKey() ?: return false
         val scratch = File(target.parentFile, pack.name + ".tmp")
         try {
-            context.assets.open("$ASSET_DIR/${pack.name}").use { input ->
-                scratch.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (scratch.length() != pack.size || GameFolder.sha256(scratch) != pack.sha256) {
+            val encrypted = context.assets.open("$ASSET_DIR/${pack.name}.enc")
+                .use { it.readBytes() }
+            val plain = decryptPack(encrypted, pack.name, key)
+            if (plain.size.toLong() != pack.size) return false
+            scratch.outputStream().use { it.write(plain) }
+            if (GameFolder.sha256(scratch) != pack.sha256) {
                 scratch.delete()
                 return false
             }
             if (scratch.renameTo(target)) return true
-            // No rename across whatever this folder is: fall back to writing
-            // the target directly, from the verified scratch copy.
             scratch.inputStream().use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             }

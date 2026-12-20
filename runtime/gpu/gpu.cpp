@@ -11,6 +11,7 @@
 #include "../crash.h"
 #include "../platform.h"
 #include "../diagnostics.h"
+#include "../frame_rate.h"
 #include "../guest.h"
 #include "../image_move.h"
 #include "../log.h"
@@ -191,7 +192,12 @@ namespace
         // (vk::GuestBlankPeriod): on the console the title's blank is the
         // display's, and a timer beside the display drifts from it.
         constexpr auto kPeriod = std::chrono::nanoseconds(16'666'667);
+        // A fast blank the title cannot fill only wakes guest threads
+        // to wait on fences (frame_rate.h); the governor drops it back
+        // to the console rate until swaps prove it useful again.
+        frame_rate::BlankGovernor governor;
         const auto period = [&] {
+            if (!governor.fast) return kPeriod;
             const uint64_t display = vk::GuestBlankPeriod();
             return display ? std::chrono::nanoseconds(display) : kPeriod;
         };
@@ -226,6 +232,7 @@ namespace
                 static uint64_t lastFrames = 0;
                 const uint64_t frames = g.frames.load();
                 LOGI("pacing: %llu swaps in the last 600 blanks", (unsigned long long)(frames - lastFrames));
+                governor.Observe(frames - lastFrames, 600);
                 lastFrames = frames;
             }
             *GuestPtr<be32>(kDisplayStatus) = kDisplayStatusVBlank;

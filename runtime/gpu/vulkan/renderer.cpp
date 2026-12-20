@@ -288,8 +288,14 @@ bool vk::renderer::Initialise()
             g.gpuDynResFailedLogged = false;
             g.dynamicScale = g.heatScale || g.loadScale || g.gpuDynRes;
             {
-                uint32_t target = frame_rate::TargetFps();
-                if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+                uint32_t target = frame_rate::EffectiveTargetFps(
+                    frame_rate::Limit(),
+#ifdef PES17_ANDROID
+                    android::RefreshHz(),
+#else
+                    0.0,
+#endif
+                    env::LiveFlag("PES17_FRAMEGEN"));
                 g.gpuDynResTargetFps = target;
                 g.gpuDynResCeiling = uint32_t(std::lround(g.sceneScale * 16.0f));
                 // Quality-first raises the floor toward the player's scale
@@ -327,8 +333,14 @@ bool vk::renderer::Initialise()
             g.dynResQuality = env::LiveFlag("PES17_TESTING_DYNRES_QUALITY");
             g.gpuDynRes = false;
             g.heatScale = g.loadScale = g.dynamicScale = false;
-            uint32_t target = frame_rate::TargetFps();
-            if (env::LiveFlag("PES17_FRAMEGEN")) target = std::min(target, 30u);
+            uint32_t target = frame_rate::EffectiveTargetFps(
+                frame_rate::Limit(),
+#ifdef PES17_ANDROID
+                android::RefreshHz(),
+#else
+                0.0,
+#endif
+                env::LiveFlag("PES17_FRAMEGEN"));
             g.gpuDynResTargetFps = target;
             g.gpuDynResCeiling = 16;
             g.gpuDynResFloor = uint32_t(vk::dynscale::Controller::FloorForTarget(
@@ -564,6 +576,9 @@ bool vk::renderer::Initialise()
     g.arenaSlotBytes = share - kWindowHeadroom;
     g.arenaWindow = share;
     for (uint32_t i = 0; i < g.frameSlots; i++) g.slots[i].arenaBase = i * share;
+    if (!env::Flag("PES17_NO_WATCH"))
+        LOGI("renderer: write watch %s (stamps only, no shadow)",
+             gpu::watch::EnableWatchOnly() ? "on" : "unavailable on this host");
     g.command = g.slots[g.slot].buffers[0];
     g.arenaBase = g.slots[g.slot].arenaBase;
     LOGI("renderer: deep queue (Testing) %s (PES17_TESTING_DEEP_QUEUE=%d): submission "

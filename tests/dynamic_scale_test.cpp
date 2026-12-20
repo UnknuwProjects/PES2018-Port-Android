@@ -458,6 +458,28 @@ namespace
             uint32_t(640 * ScaleForSurface(640, 2, scene, 1));
         Check(colourHost == 280 && colourHost < depthHost,
               "surface: the fixed pairing opens over the whole colour image");
+
+        // The later cut at exactly 75%: a copy written at 8/16 was
+        // sampled after the scene stepped to 6/16. Correcting its
+        // 640 host pixels by the current 6/16 reports a 1707-wide
+        // guest image, so a 1280-wide fetch fills only 1280/1707 =
+        // 75% of it. Correcting by the copy's own 8/16 reports 1280.
+        using vk::dynscale::CopyGuestFactor;
+        const float oldGuest = 640.0f / (6.0f / 16.0f);
+        Check(oldGuest > 1706.0f && oldGuest < 1707.0f,
+              "copy: the old correction oversizes an 8/16 copy at 6/16");
+        Check(1280.0f / oldGuest == 0.75f,
+              "copy: and leaves the right quarter black");
+        Check(640.0f * CopyGuestFactor(1.0f, 8.0f / 16.0f) == 1280.0f,
+              "copy: the copy's own scale reports the guest width");
+        Check(480.0f * CopyGuestFactor(1.0f, 6.0f / 16.0f) == 1280.0f,
+              "copy: a fresh 6/16 copy reports the same guest width");
+        Check(vk::dynscale::PairClipsColour(640, 1.0f, 1280, 7.0f / 16.0f),
+              "pair: 640 at scale 1 with 1280 depth at 7/16 clips to 560");
+        Check(!vk::dynscale::PairClipsColour(640, 1.0f, 640, 1.0f),
+              "pair: matched scales do not clip");
+        Check(!vk::dynscale::PairClipsColour(1280, 7.0f / 16.0f, 1280, 7.0f / 16.0f),
+              "pair: scene pair at one scale does not clip");
     }
 
     void Bounds()

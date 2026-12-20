@@ -9,6 +9,8 @@
 #include "match_state.h"
 #include "env.h"
 #include "replay_skip.h"
+#include "score_probe.h"
+#include "cheats.h"
 #ifdef PES17_ANDROID
 #include "android/android.h"
 #endif
@@ -64,6 +66,7 @@ GUEST_HOOK(82FDDB20)
 namespace replayprobe
 {
     void NoteProcedure(const std::string& name);
+    bool Probes();
 }
 
 namespace
@@ -84,7 +87,7 @@ GUEST_HOOK(82F9CCE8)
     const std::string name = GuestString16(ctx.r5.u32);
     if (logged++ < 400)
         LOGW("procedure: %s (from %08X on '%s')", name.c_str(), uint32_t(ctx.lr), crash::CurrentThreadName());
-    replayprobe::NoteProcedure(name);
+    if (replayprobe::Probes()) replayprobe::NoteProcedure(name);
     // The play flag for telemetry and the stutter detector. Match/ is the
     // title's own match state; ExhibiMatchInit covers the load before the
     // first MatchSetup, and a new exhibition flow is back at the menu.
@@ -126,7 +129,7 @@ GUEST_HOOK(82F9CCE8)
 // the edge already rotated to depth+1 and misses the tap entirely, while
 // level reads (menus, gameplay) never notice.
 //
-// PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls, off by default) also
+// The replay hooks also
 // accepts the edge one slot deeper. An edge that already fired at its own
 // depth is remembered by record, bit and slot, so the widened test cannot
 // fire it a second time on the next sample; an edge first seen a slot
@@ -178,22 +181,65 @@ namespace
     }
 }
 
-// Replay-skip trigger census (always on, log-only) and the assist
-// behind PES17_REPLAY_EDGE_WIDE=1 (Settings > Controls): the widened edge
+// Audio-text registration (sub_836A5F38: self in r3, flag in r4, a
+// struct whose first word is the looked-up object in r5). Starting a
+// second exhibition match after quitting the first one out of a goal
+// replay, the lookup came back empty for every entry: the original
+// dereferences the null object through its vtable slot 12, the call
+// lands nowhere, and loading never finishes -- the screen sits at
+// 0 FPS (beta-f82ece8, 2026-12-13, 103 null calls in three seconds).
+// An entry with no object has nothing to register, so it is skipped
+// and counted instead; the first few log the whole struct so the
+// next run names what the lookup handed back.
+GUEST_HOOK(836A5F38)
+{
+    const uint32_t slot = ctx.r5.u32;
+    const auto readable = [](uint32_t address) {
+        return address >= 0x10000u && address < 0xC0000000u && (address & 3) == 0;
+    };
+    uint32_t object = 0, inner = 0, vtable = 0, entry = 0;
+    if (readable(slot)) object = uint32_t(*GuestPtr<be32>(slot));
+    if (readable(object)) inner = uint32_t(*GuestPtr<be32>(object + 28));
+    if (readable(inner)) vtable = uint32_t(*GuestPtr<be32>(inner));
+    if (readable(vtable)) entry = uint32_t(*GuestPtr<be32>(vtable + 12));
+    if (!entry)
+    {
+        static std::atomic<uint64_t> skipped{ 0 };
+        const uint64_t count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (count <= 8 || count % 100 == 0)
+            LOGW("audiotext: entry %llu has no object to register (self %08X flag %u "
+                 "slot %08X words %08X %08X %08X %08X object %08X inner %08X "
+                 "vtable %08X, from %08X on '%s'); skipped",
+                 (unsigned long long)count, ctx.r3.u32, ctx.r4.u32, slot,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot)) : 0,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot + 4)) : 0,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot + 8)) : 0,
+                 readable(slot) ? uint32_t(*GuestPtr<be32>(slot + 12)) : 0,
+                 object, inner, vtable, uint32_t(ctx.lr),
+                 crash::CurrentThreadName());
+        ctx.r3.u64 = 0;
+        return;
+    }
+    GUEST_ORIG(836A5F38)(ctx, base);
+}
+
+// Replay-skip trigger census and the always-on replay hooks: the widened edge
 // alone did not make replays skippable on device, and the log said
-// nothing about why. The switch is NOT log-only: beside the widened
-// edge (sub_82A92210) it forces the title's own DEMO_SKIP remap
-// (sub_82A971B8 below) in the demo match modes, where the stock remap
-// gate never opens in a Master League replay. The census counts, per
-// competition context (exhibition / master-league / other, from the
-// procedure names), the triggers a skip can travel through: demo-state
-// entries, START/A press edges in and out of demo mode, dive and
-// DEMO_SKIP kinds from the command mapper, stock remap conversions,
-// CheckPadInput calls and hits, and the input lock answering set. It
-// changes no answer the title gets, assist on or off, so one run in
-// Exhibition and one in Master League can be compared line for line:
-// where the counts part is where the ML trigger dies. The sampled
-// probes around the assist answer the rest, from one run.
+// nothing about why. Beside the widened
+// edge (sub_82A92210) it answers the title's Feature Restrictions
+// getter (sub_831B5318 below) unrestricted and forces the title's own
+// DEMO_SKIP remap (sub_82A971B8 below) in the demo match modes, where
+// the stock remap gate never opens in a Master League replay (mode 2
+// phase 1, owner 255, no Skip/Replay Control prompt drawn -- the
+// prompt belongs to the phase 5 control state the other build's
+// league replay reaches). The census counts, per competition context
+// (exhibition / master-league / other, from the procedure names), the
+// triggers a skip can travel through: demo-state entries, START/A
+// press edges in and out of demo mode, dive and DEMO_SKIP kinds from
+// the command mapper, stock remap conversions, CheckPadInput calls
+// and hits, and the input lock answering set. The census itself
+// changes no answer; the sampled probes around the assist answer the
+// rest, from one run.
 //
 // Throttling: CheckPadInput lines are sampled to at most four a second,
 // plus every hit (result 1) up to a hundred; ring pushes are sampled
@@ -204,32 +250,28 @@ namespace replayprobe
 {
     bool On()
     {
-        // Live (Settings > Controls, via the pause panel): loaded on
-        // every hook call, so flipping it mid-match arms or disarms the
-        // widened edge, the input-lock unlock and the probes together
-        // from the next call. The fired-edge memory is left as it is
-        // across a flip -- remembering an edge while off cannot happen
-        // (the hooks pass through), and stale entries age out of the
-        // half-turn window on their own.
-        static env::LiveValue& live = env::Live("PES17_REPLAY_EDGE_WIDE");
-        const bool on = env::LiveFlag(live);
-        if (on)
-        {
-            static std::atomic<int> announced{ 0 };
-            if (announced++ == 0)
-                LOGI("replayprobe: active (widened edge, DEMO_SKIP forced for "
-                     "unremapped dive actions in match mode 2, live START/A "
-                     "press in mode 2 answered with DEMO_SKIP, state "
-                     "transitions and press edges logged, remap/fill/push "
-                     "counters; sampled, see pes_hooks.cpp)");
-        }
-        return on;
+        // Always on: league and Master League replays skip like
+        // exhibition ones, with no player setting. An old off
+        // preference is simply never read again.
+        return true;
+    }
+
+    // The census/score probes that named the mechanism are off for
+    // release: they ran on every command-mapper call and scanned
+    // ~200 KB of guest memory four times a second. One diagnostic run
+    // can still turn them back on with PES17_REPLAY_PROBE=1; the
+    // functional hooks above never depend on them.
+    bool Probes()
+    {
+        static const bool probes = env::Flag("PES17_REPLAY_PROBE");
+        return probes;
     }
 
     std::atomic<uint64_t> gPadCalls{ 0 }, gPadHits{ 0 }, gPushCalls{ 0 },
         gPushFilled{ 0 }, gPushButtons{ 0 }, gWideFired{ 0 }, gEdgeHits{ 0 },
         gFillCalls{ 0 }, gRemapCalls{ 0 }, gRemapForced{ 0 },
-        gInjected{ 0 }, gPadEdges{ 0 }, gDiveMode2{ 0 };
+        gInjected{ 0 }, gPadEdges{ 0 }, gDiveMode2{ 0 },
+        gRestrictionCalls{ 0 }, gRestrictionCleared{ 0 };
 
     // The trigger census, per competition context. Log-only: these
     // counters and the lines below are the whole of it.
@@ -253,7 +295,7 @@ namespace replayprobe
 
     void LogCensus(const char* why)
     {
-        for (uint32_t i = 1; i < replay_skip::kContexts; i++)
+        for (uint32_t i = 0; i < replay_skip::kContexts; i++)
         {
             const Census& c = gCensus[i];
             LOGI("replaycensus: %s [%s] demo entries %llu presses %llu "
@@ -358,6 +400,7 @@ namespace replayprobe
     // since the human's press never becomes a command there.
     struct LockGate
     {
+        uint32_t object = 0;
         uint32_t mode = 0xDEADDEADu;
         uint32_t phase = 0xDEADDEADu;
         uint32_t owner = 0xDEADDEADu;
@@ -370,6 +413,7 @@ namespace replayprobe
         const uint32_t match = Word(0x83DDF890u);
         const uint32_t object = EdgeReadable(match) ? Word(match + 292) : 0;
         if (!EdgeReadable(object)) return gate;
+        gate.object = object;
         gate.mode = Word(object + 4460);
         gate.phase = Word(object + 5364);
         gate.owner = Word(object + 4524);
@@ -398,7 +442,7 @@ namespace replayprobe
         const uint32_t wasMode = lastMode.load(std::memory_order_relaxed);
         const uint32_t wasPhase = lastPhase.load(std::memory_order_relaxed);
         const uint32_t wasOwner = lastOwner.load(std::memory_order_relaxed);
-        if (gate.demo && wasMode != 2)
+        if (Probes() && gate.demo && wasMode != 2)
             Here().demoEntries.fetch_add(1, std::memory_order_relaxed);
         LOGI("replaycensus: [%s] state mode %u phase %u owner %u (was "
              "%u/%u/%u, remap calls %llu dive-in-mode2 %llu forced %llu "
@@ -413,7 +457,8 @@ namespace replayprobe
         lastMode.store(gate.mode, std::memory_order_relaxed);
         lastPhase.store(gate.phase, std::memory_order_relaxed);
         lastOwner.store(gate.owner, std::memory_order_relaxed);
-        if (gate.demo != (wasMode == 2)) LogCensus("demo state change");
+        if (Probes() && gate.demo != (wasMode == 2))
+            LogCensus("demo state change");
     }
 
     // A fresh START/A press on the live pad, edge-detected. The
@@ -421,6 +466,41 @@ namespace replayprobe
     // is read at most every 8 ms; Buttons() does not consume the
     // look accumulator the way Poll() does. Every edge is logged
     // with the match state it landed in, injected or not.
+    // The latch it arms, answered per player id by the command
+    // mapper below (replay_skip::SkipLatch).
+    replay_skip::SkipLatch gSkipLatch;
+    replay_skip::GateForce gGateForce;
+    std::mutex gSkipLatchMutex;
+
+    void WriteGate(const LockGate& gate, uint32_t phase, uint32_t owner)
+    {
+        if (!EdgeReadable(gate.object)) return;
+        *GuestPtr<be32>(gate.object + 5364) = phase;
+        *GuestPtr<be32>(gate.object + 4524) = owner;
+    }
+
+    // Wide snapshot of the match object around the mode/phase/owner
+    // fields, logged at replay entry and on a skip press. If holding
+    // the control state still draws no Skip/Replay Control prompt,
+    // the official-match restriction flag is one of these words and
+    // an exhibition run's snapshot names it by difference.
+    void Snapshot(const LockGate& gate, const char* why)
+    {
+        if (!EdgeReadable(gate.object)) return;
+        LOGI("replaycensus: snapshot %s mode %u phase %u owner %u "
+             "4456=%u 4520=%u 4528=%u 5360=%u 5368=%u 5772=%u 5776=%u "
+             "5829=%u 5830=%u 5831=%u 5832=%u",
+             why, gate.mode, gate.phase, gate.owner,
+             Word(gate.object + 4456), Word(gate.object + 4520),
+             Word(gate.object + 4528), Word(gate.object + 5360),
+             Word(gate.object + 5368), Word(gate.object + 5772),
+             Word(gate.object + 5776),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5829)),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5830)),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5831)),
+             uint32_t(*GuestPtr<uint8_t>(gate.object + 5832)));
+    }
+
     bool SkipPressEdge(const LockGate& gate, bool assist)
     {
         static std::mutex mutex;
@@ -442,19 +522,241 @@ namespace replayprobe
         const bool down = false;
 #endif
         if (!edge.Update(down)) return false;
-        const uint64_t edges =
-            gPadEdges.fetch_add(1, std::memory_order_relaxed) + 1;
-        Here().presses.fetch_add(1, std::memory_order_relaxed);
-        if (gate.demo)
-            Here().pressesDemo.fetch_add(1, std::memory_order_relaxed);
-        LOGI("replaycensus: [%s] START/A press #%llu in match mode %u "
-             "phase %u owner %u%s",
-             replay_skip::ContextName(Context()), (unsigned long long)edges,
-             gate.mode, gate.phase, gate.owner,
-             gate.demo ? (assist ? " (demo: DEMO_SKIP injected)"
-                                 : " (demo, assist off: log only)")
-                       : " (not demo)");
+        if (Probes())
+        {
+            const uint64_t edges =
+                gPadEdges.fetch_add(1, std::memory_order_relaxed) + 1;
+            Here().presses.fetch_add(1, std::memory_order_relaxed);
+            if (gate.demo)
+                Here().pressesDemo.fetch_add(1, std::memory_order_relaxed);
+            LOGI("replaycensus: [%s] START/A press #%llu in match mode %u "
+                 "phase %u owner %u%s",
+                 replay_skip::ContextName(Context()),
+                 (unsigned long long)edges, gate.mode, gate.phase, gate.owner,
+                 gate.demo ? " (demo: DEMO_SKIP latch armed)" : " (not demo)");
+            if (gate.demo) Snapshot(gate, "press");
+        }
+        if (assist && gate.demo)
+        {
+            std::lock_guard<std::mutex> latchLock(gSkipLatchMutex);
+            gSkipLatch.Arm(now);
+        }
         return true;
+    }
+}
+
+// The score cheat's probe (score_probe.h): log-only, always on like
+// the replay census, read-only. Four times a second it scans the
+// match object (16 KB), its holder (4 KB), a static window around
+// the match singleton cell (128 KB) and the heap objects the match
+// object's first 8 KB point at (up to 32, 2 KB each, named by the
+// offset holding the pointer), watching for score-shaped increments
+// and separating the ones that only happen around a goal -- live
+// play entering the mode 2 demo state -- from the clock and the
+// match counters. One match with a goal or two each way, second
+// half included, names the home and away fields; the cheat waits
+// for that verdict and writes nothing until then.
+namespace scoreprobe
+{
+    constexpr uint32_t kObjectRegion = 0, kHolderRegion = 1,
+                       kStaticRegion = 2, kFirstPtrRegion = 3;
+    constexpr uint32_t kObjectWords = 4096, kHolderWords = 1024,
+                       kStaticWords = 32768, kPtrWords = 512;
+    constexpr uint32_t kStaticBase = 0x83DD0000u;
+    constexpr uint32_t kHeapBase = 0x84100000u, kHeapEnd = 0xA0000000u;
+    constexpr uint32_t kMaxPtrs = 32;
+
+    score_probe::Probe gProbe;
+    std::mutex gMutex;
+    uint32_t gWords[kStaticWords];
+    uint32_t gTag[score_probe::kMaxRegions]{}; // holding offset, ptr regions
+    uint32_t gPrevMode = 0;
+
+    struct PtrSlot
+    {
+        uint32_t offset = 0;
+        int64_t lastSeenMs = 0;
+        bool used = false;
+    };
+    PtrSlot gPtrs[kMaxPtrs];
+
+    void RegionName(uint32_t id, char* out, size_t cap)
+    {
+        if (id == kObjectRegion)
+            std::snprintf(out, cap, "object");
+        else if (id == kHolderRegion)
+            std::snprintf(out, cap, "holder");
+        else if (id == kStaticRegion)
+            std::snprintf(out, cap, "static");
+        else
+            std::snprintf(out, cap, "ptr@object+%u", gTag[id]);
+    }
+
+    void LogChange(const char* what, const score_probe::Change& change,
+                   uint32_t mode)
+    {
+        char name[32];
+        RegionName(change.region, name, sizeof name);
+        LOGI("scoreprobe: %s %s [%08X]+%u lane %u %u->%u (mode %u, [%s])",
+             what, name, gProbe.RegionAddress(change.region),
+             change.word * 4 + change.lane, change.lane, change.from,
+             change.to, mode,
+             replay_skip::ContextName(replayprobe::Context()));
+    }
+
+    void LogCandidates(const char* why, const replayprobe::LockGate& gate)
+    {
+        score_probe::Candidate candidates[24]{};
+        const uint32_t found = gProbe.Candidates(candidates, 24);
+        LOGI("scoreprobe: candidates %s (mode %u phase %u, object %08X, "
+             "[%s], top %u)",
+             why, gate.mode, gate.phase, gate.object,
+             replay_skip::ContextName(replayprobe::Context()), found);
+        for (uint32_t i = 0; i < found; i++)
+        {
+            const score_probe::Candidate& c = candidates[i];
+            char name[32];
+            RegionName(c.region, name, sizeof name);
+            LOGI("scoreprobe: candidate #%u %s [%08X]+%u lane %u value %u "
+                 "goal-inc %u live-inc %u",
+                 i + 1, name, gProbe.RegionAddress(c.region),
+                 c.word * 4 + c.lane, c.lane, c.value, c.goalInc,
+                 c.liveInc);
+        }
+    }
+
+    void ScanRegion(uint32_t id, uint32_t address, uint32_t words,
+                    uint32_t mode, int64_t nowMs)
+    {
+        if (!EdgeReadable(address)) return;
+        // Pointed-to regions rebase silently: their targets churn
+        // with the title's allocations and would flood the log.
+        if (gProbe.SetRegion(id, address, words) && id < kFirstPtrRegion)
+        {
+            char name[32];
+            RegionName(id, name, sizeof name);
+            LOGI("scoreprobe: region %s based at %08X (%u words)", name,
+                 address, words);
+        }
+        for (uint32_t i = 0; i < words; i++)
+            gWords[i] = uint32_t(*GuestPtr<be32>(address + i * 4));
+        if (id == kObjectRegion)
+        {
+            // The replay assist's own fields: mode, phase and the two
+            // owner ids move under our hands, not the title's score.
+            gWords[4460 / 4] = gWords[5364 / 4] = gWords[4524 / 4] =
+                gWords[5776 / 4] = 0;
+        }
+        score_probe::Change changes[64]{};
+        const uint32_t logged =
+            gProbe.Scan(id, gWords, words, mode, nowMs, changes, 64);
+        const uint32_t shown = logged < 64 ? logged : 64;
+        for (uint32_t i = 0; i < shown; i++)
+            LogChange(changes[i].reset ? "reset" : "goal-window increment",
+                      changes[i], mode);
+        if (logged > shown)
+            LOGI("scoreprobe: %u more changes this scan", logged - shown);
+    }
+
+    void Tick(const replayprobe::LockGate& gate)
+    {
+        static std::atomic<int64_t> lastMs{ 0 };
+        const int64_t nowMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        int64_t last = lastMs.load(std::memory_order_relaxed);
+        if (nowMs - last < 250 ||
+            !lastMs.compare_exchange_strong(last, nowMs,
+                                            std::memory_order_relaxed))
+            return;
+        std::unique_lock<std::mutex> lock(gMutex, std::try_to_lock);
+        if (!lock.owns_lock() || !EdgeReadable(gate.object)) return;
+        static std::atomic<int> announced{ 0 };
+        if (announced++ == 0)
+            LOGI("scoreprobe: active (match object, holder, static window "
+                 "and pointed-to heap objects scanned 4x/s, goal-window "
+                 "increments separated from live ones, log-only; see "
+                 "score_probe.h)");
+
+        const uint32_t holder = replayprobe::Word(0x83DDF890u);
+        if (gate.mode >= 1 && gate.mode <= 3)
+        {
+            // Pointers first, off the object words before the buffer
+            // is reused for the other regions.
+            uint32_t ptrOffsets[kMaxPtrs], ptrTargets[kMaxPtrs];
+            uint32_t ptrCount = 0;
+            for (uint32_t i = 0; i < 2048 && ptrCount < kMaxPtrs; i++)
+            {
+                const uint32_t target =
+                    replayprobe::Word(gate.object + i * 4);
+                if (target < kHeapBase || target > kHeapEnd - kPtrWords * 4 ||
+                    (target & 3) != 0)
+                    continue;
+                if (target >= gate.object &&
+                    target < gate.object + kObjectWords * 4)
+                    continue;
+                bool seen = false;
+                for (uint32_t j = 0; j < ptrCount; j++)
+                    seen = seen || ptrTargets[j] == target;
+                if (seen) continue;
+                ptrOffsets[ptrCount] = i * 4;
+                ptrTargets[ptrCount] = target;
+                ptrCount++;
+            }
+
+            ScanRegion(kObjectRegion, gate.object, kObjectWords, gate.mode,
+                       nowMs);
+            if (EdgeReadable(holder))
+                ScanRegion(kHolderRegion, holder, kHolderWords, gate.mode,
+                           nowMs);
+            ScanRegion(kStaticRegion, kStaticBase, kStaticWords, gate.mode,
+                       nowMs);
+
+            for (uint32_t p = 0; p < ptrCount; p++)
+            {
+                uint32_t slot = kMaxPtrs;
+                for (uint32_t s = 0; s < kMaxPtrs; s++)
+                    if (gPtrs[s].used && gPtrs[s].offset == ptrOffsets[p])
+                        slot = s;
+                if (slot == kMaxPtrs)
+                    for (uint32_t s = 0; s < kMaxPtrs; s++)
+                        if (!gPtrs[s].used) { slot = s; break; }
+                if (slot == kMaxPtrs) break;
+                gPtrs[slot] = PtrSlot{ ptrOffsets[p], nowMs, true };
+                const uint32_t region = kFirstPtrRegion + slot;
+                gTag[region] = ptrOffsets[p];
+                ScanRegion(region, ptrTargets[p], kPtrWords, gate.mode,
+                           nowMs);
+            }
+            for (uint32_t s = 0; s < kMaxPtrs; s++)
+            {
+                if (!gPtrs[s].used || nowMs - gPtrs[s].lastSeenMs < 30000)
+                    continue;
+                gProbe.ClearRegion(kFirstPtrRegion + s);
+                gPtrs[s].used = false;
+            }
+        }
+
+        score_probe::Change marked[128]{};
+        const uint32_t markedCount =
+            gProbe.NoteMode(gate.mode, nowMs, marked, 128);
+        const uint32_t shown = markedCount < 128 ? markedCount : 128;
+        for (uint32_t i = 0; i < shown; i++)
+            LogChange("goal-window increment", marked[i], gate.mode);
+        if (markedCount > shown)
+            LOGI("scoreprobe: %u more goal-window increments",
+                 markedCount - shown);
+
+        const bool enteredDemo =
+            gate.mode == 2 && (gPrevMode == 1 || gPrevMode == 3);
+        const bool leftDemo = gPrevMode == 2 && gate.mode != 2;
+        const bool leftMatch = gPrevMode >= 1 && gPrevMode <= 3 &&
+                               (gate.mode < 1 || gate.mode > 3);
+        if (enteredDemo) LogCandidates("at replay entry", gate);
+        else if (leftDemo) LogCandidates("at replay exit", gate);
+        else if (leftMatch) LogCandidates("leaving the match", gate);
+        gPrevMode = gate.mode;
     }
 }
 
@@ -486,7 +788,8 @@ GUEST_HOOK(82A92210)
     if (!record) return;
     if (ctx.r3.u32 != 0)
     {
-        replayprobe::gEdgeHits.fetch_add(1, std::memory_order_relaxed);
+        if (replayprobe::Probes())
+            replayprobe::gEdgeHits.fetch_add(1, std::memory_order_relaxed);
         EdgeNoteFired(record, bit, EdgeSlot(head, depth), head);
         return;
     }
@@ -503,8 +806,10 @@ GUEST_HOOK(82A92210)
         return;
     }
     EdgeNoteFired(record, bit, slot, head);
-    const uint64_t fired = replayprobe::gWideFired.fetch_add(1, std::memory_order_relaxed) + 1;
-    if (fired <= 20 || fired % 100 == 0)
+    const uint64_t fired = replayprobe::Probes()
+        ? replayprobe::gWideFired.fetch_add(1, std::memory_order_relaxed) + 1
+        : 0;
+    if (fired && (fired <= 20 || fired % 100 == 0))
         LOGI("replayprobe: widened edge fired #%llu (bit %u depth %u head %d)",
              (unsigned long long)fired, bit, depth, head);
     ctx.r3.u64 = 1;
@@ -518,6 +823,11 @@ GUEST_HOOK(82A92210)
 // bit, and what the ring held when it asked.
 GUEST_HOOK(8317C1E8)
 {
+    if (!replayprobe::Probes())
+    {
+        GUEST_ORIG(8317C1E8)(ctx, base);
+        return;
+    }
     const bool assist = replayprobe::On();
     const uint32_t args = ctx.r3.u32;
     const int32_t player = replayprobe::ArgInt(args, 4);
@@ -564,7 +874,7 @@ GUEST_HOOK(8317C1E8)
 // the ring. That distinction is the whole question during a replay.
 GUEST_HOOK(82A8E6D8)
 {
-    if (!replayprobe::On())
+    if (!replayprobe::Probes())
     {
         GUEST_ORIG(82A8E6D8)(ctx, base);
         return;
@@ -607,6 +917,80 @@ GUEST_HOOK(82A8E6D8)
              (unsigned long long)replayprobe::gWideFired.load(std::memory_order_relaxed));
 }
 
+// Official Competition Settings > Feature Restrictions
+// (sub_831B5318: match singleton in r3, restriction answer back in
+// r3). The menu writes bit 30 of the system-data word at buffer
+// +0x15E04 and copies it to singleton byte +232; load paths copy it
+// again. The stock getter then chooses by singleton +40 (match type):
+// some types return byte +232, others tail into the byte +231 getter,
+// and the rest return 0. That match-type choice is why Master League
+// and competition matches can stay restricted -- no cutscene skip, no
+// guest pause, no GP -- while the menu itself reads OFF. The supplied
+// skip-replay APK patches this one guest function to answer 0 before
+// that switch; no dex knob, setting default, remap or command-mapper
+// change is in it. Our own hook does the same only while the assist
+// is on, and logs the caller, match type, both restriction bytes and
+// the saved menu bit so one run names every consumer it clears.
+// Assist off calls the original untouched.
+GUEST_HOOK(831B5318)
+{
+    const bool assist = replayprobe::On();
+    if (!replayprobe::Probes())
+    {
+        ctx.r3.u64 = replay_skip::FeatureRestrictionsAnswer(assist, 0);
+        return;
+    }
+    const uint32_t singleton = ctx.r3.u32;
+    const uint32_t caller = uint32_t(ctx.lr);
+    uint32_t matchType = 0xDEADDEADu, byte231 = 0xDEADDEADu,
+             byte232 = 0xDEADDEADu;
+    if (EdgeReadable(singleton))
+    {
+        matchType = replayprobe::Word(singleton + 40);
+        byte231 = uint32_t(*GuestPtr<uint8_t>(singleton + 231));
+        byte232 = uint32_t(*GuestPtr<uint8_t>(singleton + 232));
+    }
+    const uint32_t systemObject = replayprobe::Word(0x83E1F41Cu);
+    const uint32_t systemBuffer =
+        EdgeReadable(systemObject) ? replayprobe::Word(systemObject + 52) : 0;
+    const uint32_t menuWord =
+        EdgeReadable(systemBuffer)
+            ? replayprobe::Word(systemBuffer + 0x15E04u)
+            : 0xDEADDEADu;
+    const uint32_t menuBit =
+        menuWord == 0xDEADDEADu ? menuWord : (menuWord >> 30) & 1u;
+
+    uint32_t stock = 0;
+    if (!assist)
+    {
+        GUEST_ORIG(831B5318)(ctx, base);
+        stock = ctx.r3.u32 & 0xFFu;
+    }
+    const uint32_t answer =
+        replay_skip::FeatureRestrictionsAnswer(assist, stock);
+    ctx.r3.u64 = answer;
+
+    const uint64_t calls =
+        replayprobe::gRestrictionCalls.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool cleared = assist && (byte231 != 0 || byte232 != 0);
+    if (cleared)
+        replayprobe::gRestrictionCleared.fetch_add(1, std::memory_order_relaxed);
+    if (calls <= 64 || cleared || calls % 512 == 0)
+    {
+        const replayprobe::LockGate gate = replayprobe::Gate();
+        LOGI("replaycensus: [%s] feature restrictions call #%llu from %08X "
+             "match-type %u bytes231/232 %u/%u menu-bit %u assist %u "
+             "stock %u answer %u (match mode %u phase %u owner %u, "
+             "cleared %llu)",
+             replay_skip::ContextName(replayprobe::Context()),
+             (unsigned long long)calls, caller, matchType, byte231, byte232,
+             menuBit, assist ? 1u : 0u, stock, answer, gate.mode, gate.phase,
+             gate.owner,
+             (unsigned long long)replayprobe::gRestrictionCleared.load(
+                 std::memory_order_relaxed));
+    }
+}
+
 // The DEMO_SKIP remap itself (sub_82A971B8: caller id in r3, pointer
 // to the action kind in r4; kinds 8/9/10 are the dive-class actions).
 // Stock converts 8->42, 9->41, 10->43 only in mode 2 phase 5 with
@@ -630,9 +1014,10 @@ GUEST_HOOK(82A971B8)
     GUEST_ORIG(82A971B8)(ctx, base);
     uint32_t kindOut = replayprobe::Word(kindPtr);
     const bool dive = replay_skip::IsDiveClass(kindIn);
-    if (dive && gate.demo)
+    const bool probes = replayprobe::Probes();
+    if (probes && dive && gate.demo)
         replayprobe::gDiveMode2.fetch_add(1, std::memory_order_relaxed);
-    if (dive)
+    if (probes && dive)
     {
         replayprobe::Here().remapDive.fetch_add(1, std::memory_order_relaxed);
         if (kindOut != kindIn)
@@ -646,8 +1031,10 @@ GUEST_HOOK(82A971B8)
         kindOut = replay_skip::StockDemoKind(kindIn);
         *GuestPtr<be32>(kindPtr) = kindOut;
         forced = true;
-        replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
+        if (probes)
+            replayprobe::gRemapForced.fetch_add(1, std::memory_order_relaxed);
     }
+    if (!probes) return;
     const uint64_t calls =
         replayprobe::gRemapCalls.fetch_add(1, std::memory_order_relaxed) + 1;
     static std::atomic<int64_t> lastLog{ 0 };
@@ -668,9 +1055,10 @@ GUEST_HOOK(82A971B8)
 // the live pad is watched: the mapper runs constantly through a
 // match, including the mode 2 demo stretches, so a fresh START/A
 // press there can be answered with DEMO_SKIP even though the title
-// generates no dive kind for the human in that state. One press
-// injects once; a button held into the replay injects nothing, and
-// modes 1 and 3 (live play) are never answered differently. State
+// generates no dive kind for the human in that state. One press arms
+// the latch, which answers each player id once (the coinciding call
+// may belong to a CPU player); a button held into the replay arms
+// nothing, and modes 1 and 3 (live play) are never answered differently. State
 // transitions and every press edge are logged, so one run shows
 // what state the replay was in, whether the press was seen, whether
 // DEMO_SKIP was injected, and whether the state then changed.
@@ -680,18 +1068,76 @@ GUEST_HOOK(82A97400)
     const uint32_t player = ctx.r4.u32;
     const uint32_t action = ctx.r5.u32;
     const replayprobe::LockGate gate = replayprobe::Gate();
+    const bool probes = replayprobe::Probes();
+    // State transitions stay logged in release: one line per change is
+    // what makes a replay/pause bug report readable. The census and
+    // score scan behind Probes() are the expensive parts.
     replayprobe::NoteState(gate);
-    const bool pressEdge = replayprobe::SkipPressEdge(gate, assist);
+    if (probes) scoreprobe::Tick(gate);
+    replayprobe::SkipPressEdge(gate, assist); // arms the latch on a press
+    {
+        // Hold the replay-control state for the whole mode 2 stretch,
+        // from entry, with a stable owner: forcing phase 5 only after
+        // the press, with the owner cycling through mapped players,
+        // drew no prompt and skipped nothing on device
+        // (beta-bf92438). The originals go back when mode 2 ends
+        // (replay_skip::GateForce).
+        std::lock_guard<std::mutex> latchLock(replayprobe::gSkipLatchMutex);
+        if (assist && gate.demo && !replayprobe::gGateForce.active)
+        {
+            if (probes) replayprobe::Snapshot(gate, "replay entry");
+            replayprobe::gGateForce.Arm(gate.mode, gate.phase, gate.owner);
+            if (probes)
+                LOGI("replaycensus: DEMO_SKIP control state held phase %u->%u "
+                     "owner %u->%u for the replay",
+                     gate.phase, replay_skip::kControlPhase, gate.owner,
+                     replayprobe::gGateForce.HeldOwner());
+        }
+        if (replayprobe::gGateForce.Hold(assist, gate.mode))
+            replayprobe::WriteGate(gate, replay_skip::kControlPhase,
+                                   replayprobe::gGateForce.HeldOwner());
+        else if (replayprobe::gGateForce.active)
+        {
+            const uint32_t phase = replayprobe::gGateForce.phase;
+            const uint32_t owner = replayprobe::gGateForce.owner;
+            if (!assist && gate.demo &&
+                replayprobe::gGateForce.Restore(gate.mode, gate.phase))
+            {
+                replayprobe::WriteGate(gate, phase, owner);
+                if (probes) LOGI("replaycensus: DEMO_SKIP control state restored "
+                     "phase %u owner %u (assist off)",
+                     phase, owner);
+            }
+            else if (gate.mode != 2)
+            {
+                replayprobe::gGateForce.Restore(gate.mode, gate.phase);
+                if (probes) LOGI("replaycensus: DEMO_SKIP control state released "
+                     "(was phase %u owner %u)",
+                     phase, owner);
+            }
+        }
+    }
     GUEST_ORIG(82A97400)(ctx, base);
     uint32_t kind = ctx.r3.u32;
     bool injected = false;
-    if (replay_skip::InjectDemoSkip(assist, gate.mode, pressEdge))
+    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
+    bool answer = false;
+    {
+        std::lock_guard<std::mutex> latchLock(replayprobe::gSkipLatchMutex);
+        answer = replayprobe::gSkipLatch.Answer(assist, gate.mode, player,
+                                                nowMs);
+    }
+    if (answer)
     {
         kind = replay_skip::kDemoSkip;
         ctx.r3.u64 = kind;
         injected = true;
-        replayprobe::gInjected.fetch_add(1, std::memory_order_relaxed);
+        if (probes)
+            replayprobe::gInjected.fetch_add(1, std::memory_order_relaxed);
     }
+    if (!probes) return;
     replayprobe::Census& census = replayprobe::Here();
     census.commands.fetch_add(1, std::memory_order_relaxed);
     if (replay_skip::IsDiveClass(kind))
@@ -730,9 +1176,10 @@ GUEST_HOOK(83AA0B90)
     if (ctx.r3.u32 == 0) return;
     const bool assist = replayprobe::On();
     const replayprobe::LockGate gate = replayprobe::Gate();
-    replayprobe::Here().lockSet.fetch_add(1, std::memory_order_relaxed);
+    if (replayprobe::Probes())
+        replayprobe::Here().lockSet.fetch_add(1, std::memory_order_relaxed);
     static std::atomic<int64_t> lastLog{ 0 };
-    if (replayprobe::Sample(lastLog, 1))
+    if (replayprobe::Probes() && replayprobe::Sample(lastLog, 1))
         LOGI("replaycensus: [%s] input lock set (match mode %u phase %u, %s)",
              replay_skip::ContextName(replayprobe::Context()), gate.mode,
              gate.phase,
@@ -750,7 +1197,7 @@ GUEST_HOOK(83AA0B90)
 // replay" in the same run that tests the forced remap.
 GUEST_HOOK(82A8E7A8)
 {
-    if (!replayprobe::On())
+    if (!replayprobe::Probes())
     {
         GUEST_ORIG(82A8E7A8)(ctx, base);
         return;
@@ -1072,3 +1519,50 @@ unsigned heaptrace::Snapshot(Entry* out, unsigned max)
 #else
 unsigned heaptrace::Snapshot(heaptrace::Entry*, unsigned) { return 0; }
 #endif
+
+// The match cheats (panel > Cheats), live switches like the rest. The
+// guest addresses are the title's own decision points: the foul call is
+// made by two functions that do nothing when skipped, the offside check
+// answers the offending player's index or 255 for none, and the
+// shot-power scale's answer grows by the super-shot factor.
+namespace
+{
+    bool CheatOn(const char* name)
+    {
+        return env::LiveFlag(env::Live(name));
+    }
+    bool CheatWave(const char* name)
+    {
+        static thread_local cheats::Leniency leniency;
+        return leniency.Wave(env::LiveReal(name, 0.0));
+    }
+}
+
+GUEST_HOOK(8273CD90)
+{
+    if (CheatWave("PES17_NO_FOUL")) return;
+    GUEST_ORIG(8273CD90)(ctx, base);
+}
+
+GUEST_HOOK(8273E7F0)
+{
+    if (CheatWave("PES17_NO_FOUL")) return;
+    GUEST_ORIG(8273E7F0)(ctx, base);
+}
+
+GUEST_HOOK(8273B6A8)
+{
+    if (CheatWave("PES17_NO_OFFSIDE"))
+    {
+        ctx.r3.u64 = 255;
+        return;
+    }
+    GUEST_ORIG(8273B6A8)(ctx, base);
+}
+
+GUEST_HOOK(828E7368)
+{
+    GUEST_ORIG(828E7368)(ctx, base);
+    ctx.f1.f64 = double(float(ctx.f1.f64 *
+        cheats::ShotScale(env::LiveReal("PES17_SUPER_SHOT", 0.0))));
+}

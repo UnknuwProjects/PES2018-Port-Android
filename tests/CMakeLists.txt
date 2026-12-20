@@ -174,6 +174,14 @@ add_executable(display-pacing-test
 target_include_directories(display-pacing-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME display-pacing COMMAND display-pacing-test)
 
+# ---- the effective frame-rate target -----------------------------------------
+# runtime/frame_rate.h: a limit above the refresh aims dynamic resolution
+# at the refresh, and the guest blank follows it without present-wait.
+add_executable(frame-rate-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/frame_rate_test.cpp")
+target_include_directories(frame-rate-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME frame-rate COMMAND frame-rate-test)
+
 # ---- the presenter's fit -----------------------------------------------------
 # Where the frame lands in a window of another shape (runtime/gpu/vulkan/
 # present_fit.h): fitted at its own proportions with bars, stretched over the
@@ -183,6 +191,17 @@ add_executable(present-fit-test
     "${CMAKE_CURRENT_SOURCE_DIR}/present_fit_test.cpp")
 target_include_directories(present-fit-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME present-fit COMMAND present-fit-test)
+
+# ---- the presenter's queue ---------------------------------------------------
+# How many queues device creation asks the graphics family for
+# (runtime/gpu/vulkan/queue_choice.h): queue 1 for the presenter alone
+# where the family offers a second queue, the renderer's queue 0 shared
+# where it does not, and one queue for a caller with nothing to present.
+# Header-only arithmetic.
+add_executable(queue-choice-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/queue_choice_test.cpp")
+target_include_directories(queue-choice-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME queue-choice COMMAND queue-choice-test)
 
 # ---- the undistorted interface ----------------------------------------------
 # The HUD-fit correction under PES17_ASPECT (runtime/gpu/vulkan/hud_fit.h):
@@ -205,6 +224,12 @@ add_executable(ambient-cull-test
 target_include_directories(ambient-cull-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME ambient-cull COMMAND ambient-cull-test)
 
+# ---- load cuts ---------------------------------------------------------------
+add_executable(load-cuts-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/load_cuts_test.cpp")
+target_include_directories(load-cuts-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME load-cuts COMMAND load-cuts-test)
+
 # ---- primitive restart -------------------------------------------------------
 # The guest's strip cut (runtime/gpu/vulkan/primitive_restart.h): the
 # enable bit and topologies, the reset value rewritten to Vulkan's,
@@ -214,6 +239,14 @@ add_executable(primitive-restart-test
     "${CMAKE_CURRENT_SOURCE_DIR}/primitive_restart_test.cpp")
 target_include_directories(primitive-restart-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME primitive-restart COMMAND primitive-restart-test)
+
+# ---- fetch-block reuse -------------------------------------------------------
+# A cached fetch block points at arena copies of vertex buffers; matching
+# fetch registers do not prove the title left those buffers alone.
+add_executable(fetch-cache-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/fetch_cache_test.cpp")
+target_include_directories(fetch-cache-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME fetch-cache COMMAND fetch-cache-test)
 
 # ---- the disc table ----------------------------------------------------------
 # The root of the disc as one table from an image or an extracted folder
@@ -328,3 +361,30 @@ add_executable(replay-skip-test
     "${CMAKE_CURRENT_SOURCE_DIR}/replay_skip_test.cpp")
 target_include_directories(replay-skip-test PRIVATE "${PES17_RUNTIME}")
 add_test(NAME replay-skip COMMAND replay-skip-test)
+
+# ---- the score probe --------------------------------------------------------
+# Which increments count as goal-window ones (runtime/score_probe.h):
+# live play entering the demo state marks them, the clock and the
+# match counters separate themselves by incrementing live too.
+# Header-only.
+add_executable(score-probe-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/score_probe_test.cpp")
+target_include_directories(score-probe-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME score-probe COMMAND score-probe-test)
+
+# ---- the match cheats -------------------------------------------------------
+# The turbo clock's anchoring and the officials' identification
+# (runtime/cheats.h). Header-only.
+add_executable(cheats-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/cheats_test.cpp")
+target_include_directories(cheats-test PRIVATE "${PES17_RUNTIME}")
+add_test(NAME cheats COMMAND cheats-test)
+
+# The write watch without the shadow, over a fake guest bank.
+if(NOT WIN32)
+    add_executable(memory-watch-test
+        "${CMAKE_CURRENT_SOURCE_DIR}/memory_watch_test.cpp"
+        "${PES17_RUNTIME}/gpu/memory_watch.cpp")
+    target_include_directories(memory-watch-test PRIVATE "${PES17_RUNTIME}")
+    add_test(NAME memory-watch COMMAND memory-watch-test)
+endif()

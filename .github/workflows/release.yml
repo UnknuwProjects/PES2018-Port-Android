@@ -39,6 +39,7 @@ jobs:
       XEX_PASSPHRASE: ${{ secrets.XEX_PASSPHRASE }}
       PES_KEYSTORE_BASE64: ${{ secrets.PES_KEYSTORE_BASE64 }}
       PES_KEYSTORE_PASSWORD: ${{ secrets.PES_KEYSTORE_PASSWORD }}
+      PES17_TEXT_PACK_KEY_B64: ${{ secrets.PES_TEXT_PACK_KEY_B64 }}
     steps:
       - uses: actions/checkout@v7
 
@@ -149,6 +150,9 @@ jobs:
           echo "PES17_COMPAT=${{ matrix.compat }}" >> "$GITHUB_ENV"
           echo "PES17_VERSION_CODE=$((100000 + MAJOR * 10000 + MINOR * 1000 + PATCH * 100))" >> "$GITHUB_ENV"
           echo "PES17_BUILD_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"
+
+      - name: Check the text pack key is present
+        run: test -n "$PES17_TEXT_PACK_KEY_B64"
 
       - name: Build the APK
         working-directory: android

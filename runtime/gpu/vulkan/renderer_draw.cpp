@@ -13,8 +13,10 @@
 #include "framegen.h"
 #include "hud_fit.h"
 #include "ambient_cull.h"
+#include "load_cuts.h"
 #include "primitive_restart.h"
 #include "ball_draw.h"
+#include "../../cheats.h"
 #include <atomic>
 
 #include <algorithm>
@@ -71,6 +73,24 @@ namespace vk::renderer::detail
         LOGI("renderer: crowd mode changed live to %s; atlas readiness cleared",
              off ? "off" : reduced ? "reduced" : "full");
     }
+    // Hide the referee / linesmen (panel > Cheats): their geometry is
+    // identified by where it stands (cheats.h) and its draws dropped
+    // here, before they cost the recorder or the GPU anything. The model
+    // translation is the w of the first and third vertex constants.
+    bool OfficialDrawDropped(const gpu::RegisterFile& r, const DrawCall& call)
+    {
+        static env::LiveValue& referee = env::Live("PES17_HIDE_REFEREE");
+        static env::LiveValue& linesmen = env::Live("PES17_HIDE_LINESMEN");
+        const bool hideReferee = env::LiveFlag(referee);
+        const bool hideLinesmen = env::LiveFlag(linesmen);
+        if (!hideReferee && !hideLinesmen) return false;
+        const uint32_t base = r[gpu::SQ_VS_CONST] & 0x1FF;
+        const float x = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * base + 3]);
+        const float z = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * (base + 2) + 3]);
+        static cheats::Officials officials;
+        return officials.Drop(g.frames, call.indexed, call.indexCount,
+                              call.indexAddress, x, z, hideReferee, hideLinesmen);
+    }
     bool CrowdOff()
     {
         static env::LiveValue& base = env::Live("PES17_NO_CROWD");
@@ -119,6 +139,7 @@ namespace vk::renderer::detail
     {
         const int index = CrowdAtlasIndex(destination);
         if (index < 0) return false;
+        if (CrowdOff()) return true;
         // CrowdReduced() first, ready second: the call is what notices a
         // live mode change and clears readiness, so it must run even
         // when this address is not ready yet.
@@ -1422,9 +1443,13 @@ namespace vk::renderer::detail
     }
 
     VkDescriptorSet TextureSetFor(const gpu::RegisterFile& r, uint32_t mask, const uint8_t* kinds,
-                                  uint32_t& scaled, uint32_t* indices)
+                                  uint32_t& scaled, float& copyScale, uint32_t* indices)
     {
         scaled = 0;
+        copyScale = g.sceneScale;
+        float scaledScales[vk::textures::kSlots]{};
+        uint64_t scaledAreas[vk::textures::kSlots]{};
+        bool scaledFullFrame[vk::textures::kSlots]{};
         Stopwatch watch(g.textureNanoseconds);
         const bool hunt = FetchHunt();
         const bool probe = FetchProbeActive();
@@ -1535,7 +1560,33 @@ namespace vk::renderer::detail
                 if (ids[slot])
                 {
                     // Only a copy whose image is not the title's size.
-                    if (g.scale > 1 || newest->scale != 1.0f) scaled |= 1u << slot;
+                    // Its own scale is kept: a copy can outlive the
+                    // scene scale it was written at, and correcting it
+                    // by the current scale cuts the picture (an 8/16
+                    // copy sampled at 6/16 filled only the left 75%).
+                    if (g.scale > 1 || newest->scale != 1.0f)
+                    {
+                        scaledScales[slot] = newest->scale;
+                        scaledAreas[slot] = uint64_t(fetch.Width()) * fetch.Height();
+                        scaledFullFrame[slot] =
+                            fetch.Width() >= 1152 && fetch.Height() >= 648;
+                        if (fetch.Width() >= 1152 && newest->scale != g.sceneScale)
+                        {
+                            static uint64_t told = 0;
+                            const uint64_t signature =
+                                (uint64_t(fetch.BaseAddress()) << 16) |
+                                (uint64_t(uint32_t(newest->scale * 16.0f)) << 8) |
+                                uint64_t(uint32_t(g.sceneScale * 16.0f));
+                            if (signature != told)
+                            {
+                                told = signature;
+                                LOGW("renderer: full-frame copy %08X fetch %ux%u written at scale %.4g sampled at scene scale %.4g frame %llu",
+                                     fetch.BaseAddress(), fetch.Width(), fetch.Height(),
+                                     newest->scale, g.sceneScale,
+                                     (unsigned long long)g.frames);
+                            }
+                        }
+                    }
                     if (g.drawRecord)
                         NoteDrawTexture(slot, fetch, ids[slot], true, newest->writtenFrame, false);
                     if (hunt || probe)
@@ -1640,6 +1691,48 @@ namespace vk::renderer::detail
                     ids[slot] = vk::textures::NoteDrawnInWorld(ids[slot]);
             if (g.drawRecord) NoteDrawTexture(slot, fetch, ids[slot], false, 0, writtenBack);
         }
+        // One correction factor serves the draw. A full-frame copy is
+        // the scene the player sees, so it wins over a larger shadow or
+        // atlas copy at another scale; otherwise the largest scaled
+        // copy wins. Copies at another scale are left unmarked rather
+        // than corrected by a scale that is not theirs -- correcting
+        // the scene by a neighbour's scale cuts its right edge off.
+        uint64_t largest = 0;
+        bool fullFrame = false;
+        for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
+            if (scaledAreas[slot] &&
+                (scaledFullFrame[slot] != fullFrame
+                     ? scaledFullFrame[slot]
+                     : scaledAreas[slot] > largest))
+            {
+                fullFrame = scaledFullFrame[slot];
+                largest = scaledAreas[slot];
+                copyScale = scaledScales[slot];
+            }
+        // Mixed scales in one draw, once per signature: the evidence
+        // that names which copy was left uncorrected.
+        {
+            uint64_t signature = 0;
+            bool mixed = false;
+            for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
+                if (scaledAreas[slot])
+                {
+                    signature = signature * 1315423911u +
+                                uint64_t(slot * 32 + uint32_t(scaledScales[slot] * 16.0f));
+                    mixed = mixed || scaledScales[slot] != copyScale;
+                }
+            static uint64_t told = 0;
+            if (mixed && signature != told)
+            {
+                told = signature;
+                LOGW("renderer: mixed copy scales in one draw, correcting by %.4g "
+                     "at scene scale %.4g frame %llu",
+                     copyScale, g.sceneScale, (unsigned long long)g.frames);
+            }
+        }
+        for (uint32_t slot = 0; slot < vk::textures::kSlots; slot++)
+            if (scaledAreas[slot] && scaledScales[slot] == copyScale)
+                scaled |= 1u << slot;
         return static_cast<VkDescriptorSet>(
             vk::textures::DescriptorSet(ids, kinds, mask, indices));
     }
@@ -1899,6 +1992,25 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // dropped, before they cost the recorder or the GPU anything; the
     // billboards and composite still draw, from the retained atlas copy.
     if (CrowdOff() && IsCrowdShader(call.pixelHash)) { Skip("crowd off"); return; }
+    {
+        static env::LiveValue& shadow = env::Live("PES17_PLAYER_SHADOW");
+        static env::LiveValue& detail = env::Live("PES17_PLAYER_DETAIL_LOW");
+        const gpu::SurfaceInfo sf{ r[gpu::RB_SURFACE_INFO] };
+        const bool depthOnly = gpu::EdramMode(r[gpu::RB_MODECONTROL] & 7) == gpu::EdramMode::DepthOnly;
+        if (!env::LiveFlag(shadow) && env::LiveState("PES17_PLAYER_SHADOW") == 1 &&
+            loadcuts::SunShadowCaster(depthOnly, sf.Pitch(), call.primitive))
+        { Skip("sun shadow off"); return; }
+        if (env::LiveFlag(detail))
+        {
+            const uint32_t base = r[gpu::SQ_VS_CONST] & 0x1FF;
+            const float x = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * base + 3]);
+            const float z = std::bit_cast<float>(r[gpu::kConstantBaseAlu + 4 * (base + 2) + 3]);
+            static loadcuts::PlayerParts parts;
+            if (parts.Drop(g.frames, call.indexed, call.indexCount, x, z))
+            { Skip("player detail low"); return; }
+        }
+    }
+    if (OfficialDrawDropped(r, call)) { Skip("official hidden"); return; }
     if (CrowdAtlasDrawDropped(call.pixelHash)) { Skip("crowd atlas reduced"); return; }
     // Ambient culling (ambient_cull.h): a verified cameraman/staff/board/
     // flag tuple is dropped here, before it costs the recorder or the
@@ -2083,6 +2195,21 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                                                 useSamples),
                                         width, height, depthInfo.Format());
     if (!colourTarget || !depthTarget) return;
+    // An oversized depth image left from a full-frame surface, paired
+    // with a narrower colour surface at scale 1, clips the pass to the
+    // depth image's host width (640 colour, 1280 depth at 7/16: 560
+    // pixels, right 12.5% black). Remake the depth image at the
+    // colour surface's scale and size for this pairing.
+    if (dynscale::PairClipsColour(colourTarget->width, colourTarget->scale,
+                                  depthTarget->width, depthTarget->scale))
+    {
+        EndPass();
+        depthTarget = EnsureTarget(DepthKey(depthInfo.BaseTile(), uint32_t(g.depthFormat),
+                                            useSamples),
+                                   width, height, depthInfo.Format(),
+                                   colourTarget->scale);
+        if (!depthTarget) return;
+    }
 
     // In a frame dump, what the stencil buffer holds when a draw that tests it for EQUAL begins: the
     // crowd's composite is one, and it draws only where the billboard passes marked the stencil.
@@ -2287,6 +2414,46 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                                     lowestVertex, highestVertex, rectangles,
                                     isBall ? g.ballScale : 1.0f); }();
     if (!constants.ok) { Skip("frame arena full"); return; }
+    // Geometry probe: exploded polygons with the interface intact mean a
+    // world draw's matrix, indices or vertex window went wrong. Name the
+    // first draws whose model rows are non-finite/huge or whose index span
+    // is wildly sparse, with the arena state that could have fed them.
+    {
+        const uint32_t base = std::min(
+            gpu::ConstantWindow{r[gpu::SQ_VS_CONST]}.Base(), 256u);
+        const uint32_t first = gpu::kConstantBaseAlu + base * 4;
+        bool suspect = false;
+        float worst = 0.0f;
+        for (uint32_t i = 0; i < 12; i++)
+        {
+            const float value = std::bit_cast<float>(r.values[first + i]);
+            if (!std::isfinite(value) || std::fabs(value) > 1.0e6f)
+            {
+                suspect = true;
+                worst = value;
+                break;
+            }
+        }
+        const uint64_t span = uint64_t(highestVertex) - lowestVertex + 1;
+        const bool sparse = call.indexed && call.indexCount >= 48 &&
+                            span > uint64_t(call.indexCount) * 64;
+        if (suspect || sparse)
+        {
+            static uint64_t told = 0;
+            if (told++ < 24)
+                LOGI("geometryprobe: suspect draw frame %llu slot %u arena %u KB "
+                     "vs %016llX ps %016llX primitive %u indices %u vertices "
+                     "%u..%u span %llu restart %u pass %ux%u scale %.4f "
+                     "model-worst %.4g",
+                     (unsigned long long)g.frames, g.slot, g.arenaUsed / 1024,
+                     (unsigned long long)call.vertexHash,
+                     (unsigned long long)call.pixelHash, call.primitive,
+                     call.indexCount, lowestVertex, highestVertex,
+                     (unsigned long long)span, primitiveRestart ? 1u : 0u,
+                     passWidth, passHeight, double(g.currentScale),
+                     double(worst));
+        }
+    }
     // From here to the first command recorded: the pipeline key, the texture
     // descriptor set and the viewport.
     const auto stateFrom = Timing() ? std::chrono::steady_clock::now()
@@ -2618,11 +2785,12 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
                        ? pixel->translation.textureKinds[s]
                        : vertex->translation.textureKinds[s];
     uint32_t scaledSlots = 0;
+    float copyScale = g.sceneScale;
     uint32_t textureIndices[bindings::kTextureSlots]{};
     gpu::detail::SetCurrentDrawStage("Draw_TextureSetFor");
     VkDescriptorSet textureSet = TextureSetFor(
         r, vertex->translation.textureMask | pixel->translation.textureMask, kinds, scaledSlots,
-        textureIndices);
+        copyScale, textureIndices);
     if (!textureSet) { Skip("no texture descriptor set"); return; }
 
     VkViewport viewport{};
@@ -2830,7 +2998,8 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // gave it, by how much, and how much smaller this pass is drawn: texture
     // sizes and the pixel position the shader sees are the title's.
     {
-        const float factors[2] = { 1.0f / (float(g.scale) * (g.sceneScale)), 1.0f / hostScale };
+        const float factors[2] = { dynscale::CopyGuestFactor(float(g.scale), copyScale),
+                                   1.0f / hostScale };
         if (!bound.scaledValid || bound.scaled != scaledSlots ||
             std::memcmp(bound.scaledFactors, factors, sizeof factors))
         {

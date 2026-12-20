@@ -82,6 +82,12 @@ android {
         // Snapdragon 845; the CPU gate and the update checker both need to
         // know which build they are in.
         buildConfigField("boolean", "COMPAT_BUILD", (setting("PES17_COMPAT") == "1").toString())
+        // Key for the encrypted Indonesian text pack, injected by CI from
+        // a repo secret; empty in a local build, where the pack stays off.
+        buildConfigField(
+            "String", "TEXT_PACK_KEY_B64",
+            "\"${setting("PES17_TEXT_PACK_KEY_B64") ?: ""}\"",
+        )
 
         ndk {
             // The guest's address space is 4 GiB reserved in one mapping, so

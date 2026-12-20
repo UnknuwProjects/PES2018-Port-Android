@@ -63,7 +63,10 @@ class DeviceProfileTest {
 
         for (mali in listOf(false, true)) {
             val low = DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = mali)
-            assertEquals(potato.copy(sceneScalePercent = 60), low)
+            assertEquals(
+                potato.copy(sceneScalePercent = 60, textureBudgetMB = low.textureBudgetMB),
+                low,
+            )
         }
     }
 
@@ -198,11 +201,39 @@ class DeviceProfileTest {
             assertFalse(p.framegenLite)
             assertFalse(p.deepQueue)
             assertFalse(p.ambientCull)
-            assertFalse(p.constTrim)
         }
     }
 
-    /** The FPS slider runs 30..165, then unlimited; frame generation pairs only with 30. */
+    /** Const trim rides only the bundles that cut the constant copies: Potato, Low, 540p. */
+    @Test
+    fun constTrimOnlyInPotatoLowAnd540p() {
+        assertTrue(DeviceProfile.extremePreset(DeviceProfile.PRESET_POTATO).constTrim)
+        assertTrue(DeviceProfile.extremePreset(DeviceProfile.PRESET_540P).constTrim)
+        for (mali in listOf(false, true)) {
+            assertTrue(DeviceProfile.preset(DeviceProfile.Tier.LOW, mali = mali).constTrim)
+            assertFalse(DeviceProfile.preset(DeviceProfile.Tier.MEDIUM, mali = mali).constTrim)
+            assertFalse(DeviceProfile.preset(DeviceProfile.Tier.HIGH, mali = mali).constTrim)
+        }
+        assertFalse(DeviceProfile.extremePreset(DeviceProfile.PRESET_MAXED).constTrim)
+    }
+
+    @Test
+    fun preset540pIsTheBenchmarkBundle() {
+        val p = DeviceProfile.extremePreset(DeviceProfile.PRESET_540P)
+        assertEquals(75, p.sceneScalePercent)
+        assertEquals(CrowdMode.OFF, p.crowd)
+        assertFalse(p.shadows)
+        assertTrue(p.playerDetailLow)
+        assertEquals(120, p.fpsLimit)
+        assertFalse(p.frameGeneration)
+        assertFalse(p.prefer60Hz)
+        assertTrue(p.constTrim)
+        assertFalse(p.heatScale)
+        assertFalse(p.loadScale)
+        assertFalse(p.gpuDynRes)
+    }
+
+    /** The FPS slider runs 30..300, then unlimited; frame generation pairs only with 30. */
     @Test
     fun fpsSliderReachesPast120ToUnlimited() {
         assertEquals(30, DeviceProfile.fpsForSlider(0))
@@ -210,12 +241,14 @@ class DeviceProfileTest {
         assertEquals(120, DeviceProfile.fpsForSlider(90))
         assertEquals(144, DeviceProfile.fpsForSlider(114))
         assertEquals(165, DeviceProfile.fpsForSlider(135))
-        assertEquals(DeviceProfile.FPS_UNLIMITED, DeviceProfile.fpsForSlider(136))
-        for (fps in listOf(30, 60, 90, 120, 144, 165, 0)) {
+        assertEquals(300, DeviceProfile.fpsForSlider(270))
+        assertEquals(DeviceProfile.FPS_UNLIMITED, DeviceProfile.fpsForSlider(271))
+        for (fps in listOf(30, 60, 90, 120, 144, 165, 240, 300, 0)) {
             assertEquals(fps, DeviceProfile.fpsForSlider(DeviceProfile.sliderForFps(fps)))
         }
         assertEquals(0, DeviceProfile.validFpsLimit(0))
-        assertEquals(165, DeviceProfile.validFpsLimit(240))
+        assertEquals(240, DeviceProfile.validFpsLimit(240))
+        assertEquals(300, DeviceProfile.validFpsLimit(999))
         assertEquals(30 to true, DeviceProfile.effectiveFrameRate(30, true))
         assertEquals(120 to false, DeviceProfile.effectiveFrameRate(120, true))
         assertEquals(0 to false, DeviceProfile.effectiveFrameRate(0, true))

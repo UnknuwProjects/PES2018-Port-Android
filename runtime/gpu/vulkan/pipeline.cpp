@@ -1,5 +1,6 @@
 #include "pipeline.h"
 #include "bindings.h"
+#include "queue_choice.h"
 #include "bc_decoder.h"
 #include "../../env.h"
 #include "../../log.h"
@@ -27,6 +28,7 @@ bool     vk::pipeline::PipelineLibraries() { return false; }
 bool     vk::pipeline::HasDynamicRendering() { return false; }
 bool     vk::pipeline::HasExtendedDynamicState() { return false; }
 bool     vk::pipeline::LegacyMode() { return false; }
+bool     vk::pipeline::LoadStoreOpNone() { return false; }
 bool     vk::pipeline::StaticStates() { return true; }
 bool     vk::pipeline::TextureCompressionBC() { return false; }
 bool     vk::pipeline::BcFormatSampled(uint32_t) { return false; }
@@ -46,7 +48,8 @@ bool vk::pipeline::CreateModule(const uint32_t*, size_t, const char** error)
     return false;
 }
 bool vk::pipeline::DeviceHasExtension(void*, const char*) { return false; }
-bool vk::pipeline::CreateDevice(void*, uint32_t, const char* const*, uint32_t, void**, void**, void*)
+bool vk::pipeline::CreateDevice(void*, uint32_t, const char* const*, uint32_t, void**, void**, void*,
+                                void**, bool*)
 {
     return false;
 }
@@ -99,6 +102,7 @@ namespace
         bool hasDynamicRendering = false;
         bool hasExtendedDynamicState = false;
         bool legacyMode = false;
+        bool loadStoreOpNone = false;
         // Culling and the depth and stencil tests built into each pipeline instead of set per draw.
         bool staticStates = false;
         bool textureCompressionBC = false;
@@ -221,7 +225,8 @@ bool vk::pipeline::DeviceHasExtension(void* physical, const char* name)
 
 bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
                                 const char* const* extraExtensions, uint32_t extraCount,
-                                void** deviceOut, void** queueOut, void* features)
+                                void** deviceOut, void** queueOut, void* features,
+                                void** presentQueueOut, bool* presenterOwnQueueOut)
 {
     VkPhysicalDevice physical = static_cast<VkPhysicalDevice>(physicalDevice);
     VkPhysicalDeviceProperties physicalProperties{};
@@ -229,11 +234,31 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     g.deviceProperties = physicalProperties;
     g.physical = physical;
 
-    const float priority = 1.0f;
+    // The renderer draws on queue 0. A caller that also presents gets
+    // queue 1 of the same family for its submissions and presents where
+    // the family offers one (queue_choice.h), so a present blocking in
+    // the FIFO swapchain holds only the presenter's own mutex; a
+    // single-queue family shares queue 0 and QueueMutex() as before.
+    uint32_t familyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, nullptr);
+    std::vector<VkQueueFamilyProperties> familyProperties(familyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, familyProperties.data());
+    const uint32_t familyQueues =
+        family < familyCount ? familyProperties[family].queueCount : 0;
+    vk::queuechoice::Choice queues =
+        vk::queuechoice::Choose(familyQueues, presentQueueOut != nullptr);
+    LOGI("vulkan: queue family %u offers %u queue(s); asking for %u -- renderer on "
+         "queue 0, presenter %s",
+         family, familyQueues, queues.requested,
+         !presentQueueOut     ? "absent (headless)"
+         : queues.presenterOwn ? "on its own queue 1, under its own mutex"
+                               : "sharing queue 0 and the queue mutex");
+
+    const float priorities[2] = { 1.0f, 1.0f };
     VkDeviceQueueCreateInfo queue{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
     queue.queueFamilyIndex = family;
-    queue.queueCount = 1;
-    queue.pQueuePriorities = &priority;
+    queue.queueCount = queues.requested;
+    queue.pQueuePriorities = priorities;
 
     // PES17_QUEUE_PRIORITY=low|medium|high|realtime: the queue's priority against other
     // processes' GPU work (the compositor's, a screen recorder's), where the driver offers
@@ -636,6 +661,12 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     }
 
     if (dynamicRenderingExtension) extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+    // A pass that draws nothing (the depth resolve's) may leave its
+    // attachment unstored with its contents kept, instead of writing the
+    // tile back over the values memory already holds (pass_trim.h).
+    g.loadStoreOpNone =
+        DeviceHasExtension(physical, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
+    if (g.loadStoreOpNone) extensions.push_back(VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
     if (dynamicStateExtension) extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
     g.pipelineLibraries =
         !g.staticStates &&
@@ -766,6 +797,29 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
             LOGI("bindless descriptors: descriptor indexing dropped at device creation; "
                  "pooled texture sets run, stale slots written back to the fallback");
     }
+    if (r != VK_SUCCESS && queues.presenterOwn)
+    {
+        // Two queues were asked for and the device was refused whole.
+        // The family's queue count said both were there, so this is a
+        // driver that will not hand the second one out; the presenter
+        // shares queue 0 and the queue mutex, as on a single-queue
+        // family, rather than the run having no device at all.
+        LOGW("vulkan: device creation refused with two queues (%s); retrying with "
+             "one, the presenter sharing queue 0 and the queue mutex", Explain(r));
+        queues = { 1, false };
+        queue.queueCount = 1;
+        r = createDevice();
+        if ((r == VK_ERROR_NOT_PERMITTED_KHR || r == VK_ERROR_INITIALIZATION_FAILED) && queue.pNext)
+        {
+            LOGW("vulkan: queue priority %d refused (%s); the default instead",
+                 int(globalPriority.globalPriority), Explain(r));
+            dropPriority();
+            r = createDevice();
+        }
+        if (r == VK_SUCCESS)
+            LOGI("vulkan: presenter sharing queue 0 and the queue mutex "
+                 "(the second queue was refused)");
+    }
     if (r != VK_SUCCESS) { LOGW("vulkan: no device (%s)", Explain(r)); return false; }
     if (queue.pNext) LOGI("vulkan: the queue runs at global priority %d", int(globalPriority.globalPriority));
 #if defined(PES17_VULKAN_DYNAMIC)
@@ -783,6 +837,16 @@ bool vk::pipeline::CreateDevice(void* physicalDevice, uint32_t family,
     vkGetDeviceQueue(device, family, 0, &made);
     *deviceOut = device;
     *queueOut = made;
+    if (presentQueueOut)
+    {
+        // Queue 1 where the family gave the presenter its own, the
+        // renderer's queue 0 where it shares.
+        *presentQueueOut = made;
+        if (queues.presenterOwn)
+            vkGetDeviceQueue(device, family, 1,
+                             reinterpret_cast<VkQueue*>(presentQueueOut));
+    }
+    if (presenterOwnQueueOut) *presenterOwnQueueOut = queues.presenterOwn;
     return true;
 }
 
@@ -1368,6 +1432,7 @@ bool     vk::pipeline::PipelineLibraries()
 bool     vk::pipeline::HasDynamicRendering() { return g.hasDynamicRendering; }
 bool     vk::pipeline::HasExtendedDynamicState() { return g.hasExtendedDynamicState; }
 bool     vk::pipeline::LegacyMode() { return g.legacyMode; }
+bool     vk::pipeline::LoadStoreOpNone() { return g.loadStoreOpNone; }
 bool     vk::pipeline::StaticStates() { return g.staticStates; }
 bool     vk::pipeline::TextureCompressionBC() { return g.textureCompressionBC; }
 bool     vk::pipeline::AstcSampled() { return g.astcSampled; }

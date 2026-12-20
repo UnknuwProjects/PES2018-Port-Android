@@ -308,7 +308,7 @@ present wait is missing, or nothing has been shown for half a second.
 
 ### More than 60 frames a second
 
-The app slider runs 30 to 165, then unlimited (`PES17_FPS_LIMIT`, 0 for
+The app slider runs 30 to 300, then unlimited (`PES17_FPS_LIMIT`, 0 for
 unlimited). Under 60 the swap is paced host-side (`frame_rate::PaceSwap`).
 At 60 the title keeps the console pacing: its flip request carries a
 present interval of one blank in play (two in cutscenes and loading), and

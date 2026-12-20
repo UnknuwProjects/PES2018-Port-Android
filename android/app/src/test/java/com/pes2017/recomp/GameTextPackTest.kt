@@ -1,8 +1,13 @@
 package com.pes2017.recomp
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /** The bundled Indonesian game text: where its files go, and what happens to files already there. */
 class GameTextPackTest {
@@ -90,6 +95,40 @@ class GameTextPackTest {
         for (file in GameTextPack.FILES) {
             assertTrue(file.name, file.size > 0)
             assertTrue(file.sha256, file.sha256.matches(Regex("[0-9a-f]{64}")))
+        }
+    }
+
+    /** The encrypted pack opens with its key and refuses any other. */
+    @Test
+    fun theEncryptedPackOpensOnlyWithItsKey() {
+        val key = ByteArray(32) { it.toByte() }
+        val wrong = ByteArray(32) { (it + 1).toByte() }
+        val nonce = ByteArray(12) { (it * 7).toByte() }
+        val plain = "CPK".toByteArray() + ByteArray(1000) { (it % 251).toByte() }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.ENCRYPT_MODE,
+            SecretKeySpec(key, "AES"),
+            GCMParameterSpec(128, nonce),
+        )
+        cipher.updateAAD("dt17_x36.cpk".toByteArray(Charsets.US_ASCII))
+        val sealed = "PESENC1\u0000".toByteArray(Charsets.US_ASCII) + nonce +
+            cipher.doFinal(plain)
+        assertArrayEquals(
+            plain,
+            GameTextPack.decryptPack(sealed, "dt17_x36.cpk", key),
+        )
+        try {
+            GameTextPack.decryptPack(sealed, "dt17_x36.cpk", wrong)
+            fail("a wrong key opened the pack")
+        } catch (_: Exception) {
+            // GCM authentication refuses it, as it should.
+        }
+        try {
+            GameTextPack.decryptPack(sealed, "dt20_eng_x36.cpk", key)
+            fail("the other file's name opened the pack")
+        } catch (_: Exception) {
+            // The name is associated data; swapping assets refuses.
         }
     }
 }

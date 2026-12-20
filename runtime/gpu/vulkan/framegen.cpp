@@ -120,7 +120,7 @@ namespace
     }
 
     // Everything before, in this queue, against everything after: the passes are few and small,
-    // and one queue carries the renderer's work and the window's, so this is all the ordering needed.
+    // and this all runs in the presenter's commands, so this is all the ordering needed.
     void Transition(VkCommandBuffer commands, Image& image, VkImageLayout to)
     {
         vk::util::Barrier(commands, image.image, VK_IMAGE_ASPECT_COLOR_BIT, image.layout, to,
