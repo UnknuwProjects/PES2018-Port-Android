@@ -14,7 +14,7 @@
 # match windows' median draws differ by more than 5%.
 S=${SCRATCH:-/tmp/pes17_ab}; mkdir -p "$S"
 D=${DEVICE:?set DEVICE to the adb serial}; MACRO=${MACRO:-play}
-B=com.pes2018.recomp; ACT=$B/com.pes2017.recomp.MainActivity; F=/sdcard/Android/data/$B/files
+B=com.unknuw.pes2018.unofficial; ACT=$B/com.pes2017.recomp.MainActivity; F=/sdcard/Android/data/$B/files
 if [ -n "${TEMPLATE:-}" ] && [ ! -r "$TEMPLATE" ]; then
   echo "device_ab: TEMPLATE not readable: $TEMPLATE" >&2; exit 2
 fi

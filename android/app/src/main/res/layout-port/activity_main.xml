@@ -208,7 +208,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:text="github.com/sharifhidayatulloh/pes2018-recomp"
+                android:text="github.com/UnknuwProjects/PES2018-Port-Android"
                 android:textColor="@color/pes_blue"
                 android:textSize="9sp"
                 android:fontFamily="sans-serif"

@@ -14,7 +14,7 @@
 set -euo pipefail
 LOG=${PES2018_LOG:-}
 if [ -z "$LOG" ]; then
-    for candidate in /sdcard/PES2018/logs/game.log /sdcard/Android/data/com.pes2018.recomp/files/game.log; do
+    for candidate in /sdcard/PES2018/logs/game.log /sdcard/Android/data/com.unknuw.pes2018.unofficial/files/game.log; do
         if adb shell test -f "$candidate" 2>/dev/null; then LOG=$candidate; break; fi
     done
     LOG=${LOG:-/sdcard/PES2018/logs/game.log}

@@ -11,12 +11,19 @@ Repo ini adalah rumah publik port oleh
 pekerjaan orang lain, dan kreditnya penting:
 
 - Kompilasi ulang dan runtime-nya berasal dari PES 2017 Android recomp oleh
-  PaulCombal, GuruMachanica dan para kontributor.
+  PaulCombal, GuruMachanica dan para kontributor, yang dipelihara sebagai
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - Port PES 2018 dari pekerjaan itu adalah karya
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - Rilis Android ini — main langsung dari image disc, panel pause dalam game,
   terjemahan Bahasa Indonesia untuk game-nya sendiri, dukungan Mali dan
   sisanya di daftar bawah — adalah karya UnknuwProjects.
+
+Driver GPU yang bisa diunduh juga karya orang lain: **MaliSX2** oleh
+[bmdhacks](https://github.com/bmdhacks/malisx2) untuk GPU Mali, dan build
+**Turnip** oleh [K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers)
+dan [StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), dari
+driver Freedreno milik Mesa, untuk GPU Adreno.
 
 **Tidak ada data game yang disertakan atau dibagikan di sini.** Kamu butuh
 salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
@@ -42,10 +49,10 @@ salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
   tidak mendukungnya), dan HP Mali mendapat bawaan yang disetel: batas 30 FPS
   dengan frame generation dan preset **Hemat performa** satu sentuh di panel.
 - **Kontrol sentuh dengan L3 dan R3 tampil**, dalam layout Xbox maupun
-  PlayStation, plus opsi fill screen untuk layar yang lebih sempit dari 16:9.
+  PlayStation, plus opsi fill screen untuk layar yang lebih sempit dari 16:9 ([#17](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/17), [#25](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/25)).
 - **Perbaikan untuk issue yang dilaporkan** di proyek aslinya: impor DLC yang
-  gagal di paket STFS besar (#10), deteksi fitur CPU yang salah baca di
-  sebagian HP (#16), dan label dialog yang tampil tak terlihat.
+  gagal di paket STFS besar ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), deteksi fitur CPU yang salah baca di
+  sebagian HP ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), dan label dialog yang tampil tak terlihat.
 
 ## Yang kamu butuhkan
 

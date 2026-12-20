@@ -83,7 +83,7 @@ class AboutActivity : LocalizedActivity() {
     }
 
     companion object {
-        private const val SOURCE_REPO = "https://github.com/sharifhidayatulloh/pes2018-recomp"
+        private const val SOURCE_REPO = "https://github.com/UnknuwProjects/PES2018-Port-Android"
         private const val LICENSE_ASSET = "LICENSE"
     }
 }

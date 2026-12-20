@@ -901,7 +901,7 @@ class MainActivity : LocalizedActivity() {
         val parsed = java.net.URI(url)
         parsed.scheme.equals("https", ignoreCase = true) &&
             parsed.host.equals("github.com", ignoreCase = true) &&
-            (parsed.path ?: "").startsWith("/sharifhidayatulloh/pes2018-recomp/releases/download/")
+            (parsed.path ?: "").startsWith("/UnknuwProjects/PES2018-Port-Android/releases/download/")
     } catch (_: Throwable) {
         false
     }
@@ -1064,9 +1064,9 @@ class MainActivity : LocalizedActivity() {
 
     companion object {
         private const val RELEASES_API =
-            "https://api.github.com/repos/sharifhidayatulloh/pes2018-recomp/releases?per_page=10"
+            "https://api.github.com/repos/UnknuwProjects/PES2018-Port-Android/releases?per_page=10"
         private const val RELEASES_PAGE =
-            "https://github.com/sharifhidayatulloh/pes2018-recomp"
+            "https://github.com/UnknuwProjects/PES2018-Port-Android"
         private const val UPDATE_CACHE_MS = 6 * 60 * 60 * 1000L
 
         private const val STATE_INSTALL_ID = "pes17.installId"

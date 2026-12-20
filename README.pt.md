@@ -11,12 +11,20 @@ Este repositório é a casa pública do port de
 trabalho de outras pessoas, e o crédito importa:
 
 - A recompilação e o runtime vêm do recomp de PES 2017 para Android de
-  PaulCombal, GuruMachanica e colaboradores.
+  PaulCombal, GuruMachanica e colaboradores, mantido como
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - O port para PES 2018 desse trabalho é de
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - Esta versão para Android — jogar direto da imagem de disco, o painel de
   pausa dentro do jogo, a tradução do próprio jogo, o suporte a Mali e o
   resto da lista abaixo — é de UnknuwProjects.
+
+Os drivers de GPU para download também são trabalho de outras pessoas:
+**MaliSX2** de [bmdhacks](https://github.com/bmdhacks/malisx2) para GPUs
+Mali, e as builds do **Turnip** de
+[K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers) e
+[StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), do driver
+Freedreno da Mesa, para GPUs Adreno.
 
 **Nenhum dado do jogo está incluído ou é distribuído aqui.** Você precisa da
 sua própria cópia; veja *O que você precisa*.
@@ -46,10 +54,10 @@ sua própria cópia; veja *O que você precisa*.
   de um toque no painel.
 - **Controles de toque com L3 e R3 visíveis**, nos layouts Xbox e
   PlayStation, além de uma opção de preencher a tela para telas mais
-  estreitas que 16:9.
+  estreitas que 16:9 ([#17](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/17), [#25](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/25)).
 - **Correções de problemas relatados** no projeto original: a importação de
-  DLC que falhava em pacotes STFS grandes (#10), a detecção de recursos da
-  CPU que errava em alguns celulares (#16) e os rótulos de diálogo que
+  DLC que falhava em pacotes STFS grandes ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), a detecção de recursos da
+  CPU que errava em alguns celulares ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) e os rótulos de diálogo que
   apareciam invisíveis.
 
 ## O que você precisa

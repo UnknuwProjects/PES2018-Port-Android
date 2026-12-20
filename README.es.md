@@ -11,12 +11,19 @@ Este repositorio es la casa pública del port de
 de otros, y el crédito importa:
 
 - La recompilación y el runtime vienen del recomp de PES 2017 para Android
-  de PaulCombal, GuruMachanica y colaboradores.
+  de PaulCombal, GuruMachanica y colaboradores, mantenido como
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - El port a PES 2018 de ese trabajo es de
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - Esta versión de Android — jugar directamente desde la imagen de disco, el
   panel de pausa dentro del juego, la traducción del propio juego, el
   soporte para Mali y el resto de la lista — es de UnknuwProjects.
+
+Los drivers de GPU descargables también son trabajo de otros: **MaliSX2**
+de [bmdhacks](https://github.com/bmdhacks/malisx2) para GPU Mali, y las
+builds de **Turnip** de [K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers)
+y [StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), del driver
+Freedreno de Mesa, para GPU Adreno.
 
 **Aquí no se incluye ni se distribuye ningún dato del juego.** Necesitas tu
 propia copia; mira *Qué necesitas*.
@@ -46,10 +53,10 @@ propia copia; mira *Qué necesitas*.
   **ahorro de rendimiento** de un toque en el panel.
 - **Controles táctiles con L3 y R3 visibles**, en disposición Xbox y
   PlayStation, además de una opción de pantalla completa para pantallas más
-  estrechas que 16:9.
+  estrechas que 16:9 ([#17](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/17), [#25](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/25)).
 - **Correcciones de problemas reportados** en el proyecto original: la
-  importación de DLC que fallaba con paquetes STFS grandes (#10), la
-  detección de funciones de la CPU que fallaba en algunos teléfonos (#16) y
+  importación de DLC que fallaba con paquetes STFS grandes ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), la
+  detección de funciones de la CPU que fallaba en algunos teléfonos ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) y
   etiquetas de diálogo que se renderizaban invisibles.
 
 ## Qué necesitas

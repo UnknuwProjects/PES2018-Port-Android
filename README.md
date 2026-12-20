@@ -10,12 +10,19 @@ This repository is the public home of the port by
 others, and the credit matters:
 
 - The recompilation and runtime come from the PES 2017 Android recomp by
-  PaulCombal, GuruMachanica and contributors.
+  PaulCombal, GuruMachanica and contributors, maintained as
+  [dzakyraf/pes2017-recomp](https://github.com/dzakyraf/pes2017-recomp).
 - The PES 2018 port of that work is by
   [sharifhidayatulloh](https://github.com/sharifhidayatulloh/pes2018-recomp).
 - This Android release — direct disc-image play, the in-game pause panel, the
   Indonesian translation of the game itself, Mali support and the rest of the
   list below — is by UnknuwProjects.
+
+The downloadable GPU drivers are other people's work too: **MaliSX2** by
+[bmdhacks](https://github.com/bmdhacks/malisx2) for Mali GPUs, and the
+**Turnip** builds by [K11MCH1](https://github.com/K11MCH1/AdrenoToolsDrivers)
+and [StevenMXZ](https://github.com/StevenMXZ/freedreno_turnip-CI), from
+Mesa's Freedreno driver, for Adreno GPUs.
 
 **No game data is included or distributed here.** You need your own copy of
 the game; see *What you need*.
@@ -41,10 +48,10 @@ the game; see *What you need*.
   support it), and Mali phones get tuned defaults: a 30 FPS limit with frame
   generation and a one-tap **performance saver** preset in the panel.
 - **Touch controls with L3 and R3 shown**, in both Xbox and PlayStation
-  layouts, plus a fill-screen option for displays narrower than 16:9.
+  layouts, plus a fill-screen option for displays narrower than 16:9 ([#17](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/17), [#25](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/25)).
 - **Fixes for reported issues** from the original project: DLC imports
-  failing on large STFS packages (#10), CPU feature detection misreading
-  some phones (#16), and dialog labels that rendered invisibly.
+  failing on large STFS packages ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), CPU feature detection misreading
+  some phones ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), and dialog labels that rendered invisibly.
 
 ## What you need
 
