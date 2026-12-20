@@ -15,6 +15,7 @@
 #ifdef PES17_ANDROID
 #include "../../android/android.h"
 #endif
+#include <unordered_map>
 #include <vector>
 
 #ifdef PES17_HAVE_VULKAN
@@ -53,6 +54,7 @@ namespace vk::renderer::detail
             bool persistent = false; // every range resident or shadow
             bool valid = false;
             uint64_t pin = 0, lastUse = 0;
+            int prevPlace = -1, nextPlace = -1;
             std::vector<fetchcache::Range> ranges;
         };
         struct SlotCache
@@ -61,6 +63,12 @@ namespace vk::renderer::detail
             fetchcache::ConstantRing<fetchcache::kBoolPlaces> bools;
             fetchcache::ConstantRing<fetchcache::kLoopPlaces> loops;
             FetchEntry fetches[fetchcache::kFetchPlaces];
+            // Indexed by key hash, LRU-linked for victims: scanning all
+            // 256 places on every draw cost more than the block it saved.
+            std::unordered_map<uint64_t, std::vector<int>> fetchIndex;
+            int fetchLruHead = -1, fetchLruTail = -1, fetchFreeHead = -1;
+            uint64_t fetchPinToken = 0;
+            uint32_t fetchPinned = 0;
             fetchcache::BlockStore store;
             uint32_t baseSeen = UINT32_MAX;
         };
@@ -77,6 +85,68 @@ namespace vk::renderer::detail
         // it and cannot be overwritten until the slot comes round again.
         uint64_t EpochToken() { return g.submissionSerial + 1; }
 
+        uint64_t FetchKey(uint64_t stamp, uint64_t range, uint64_t shape,
+                          const uint32_t subs[3])
+        {
+            uint64_t key = stamp + 0x9E3779B97F4A7C15ull;
+            const auto mix = [&key](uint64_t value) {
+                key ^= value + 0x9E3779B97F4A7C15ull + (key << 6) + (key >> 2);
+            };
+            mix(range);
+            mix(shape);
+            for (int i = 0; i < 3; i++) mix(subs[i]);
+            key ^= key >> 33;
+            key *= 0xff51afd7ed558ccdull;
+            key ^= key >> 33;
+            return key;
+        }
+
+        void FetchUnlink(SlotCache& cache, int place)
+        {
+            FetchEntry& entry = cache.fetches[place];
+            if (entry.prevPlace >= 0)
+                cache.fetches[entry.prevPlace].nextPlace = entry.nextPlace;
+            else
+                cache.fetchLruHead = entry.nextPlace;
+            if (entry.nextPlace >= 0)
+                cache.fetches[entry.nextPlace].prevPlace = entry.prevPlace;
+            else
+                cache.fetchLruTail = entry.prevPlace;
+            entry.prevPlace = entry.nextPlace = -1;
+        }
+
+        void FetchTouch(SlotCache& cache, int place)
+        {
+            if (place == cache.fetchLruTail) return;
+            FetchEntry& entry = cache.fetches[place];
+            if (entry.valid && (entry.prevPlace >= 0 ||
+                                entry.nextPlace >= 0 ||
+                                place == cache.fetchLruHead))
+                FetchUnlink(cache, place);
+            entry.prevPlace = cache.fetchLruTail;
+            entry.nextPlace = -1;
+            if (cache.fetchLruTail >= 0)
+                cache.fetches[cache.fetchLruTail].nextPlace = place;
+            else
+                cache.fetchLruHead = place;
+            cache.fetchLruTail = place;
+        }
+
+        void FetchForget(SlotCache& cache, int place)
+        {
+            FetchEntry& entry = cache.fetches[place];
+            if (!entry.valid) return;
+            const auto it = cache.fetchIndex.find(
+                FetchKey(entry.stamp, entry.range, entry.shape, entry.subs));
+            if (it != cache.fetchIndex.end())
+            {
+                auto& places = it->second;
+                places.erase(std::remove(places.begin(), places.end(), place),
+                             places.end());
+                if (places.empty()) cache.fetchIndex.erase(it);
+            }
+        }
+
         void ClearSlotCache(SlotCache& cache)
         {
             cache.windows[0].Clear();
@@ -84,6 +154,17 @@ namespace vk::renderer::detail
             cache.bools.Clear();
             cache.loops.Clear();
             for (FetchEntry& entry : cache.fetches) entry = FetchEntry{};
+            cache.fetchIndex.clear();
+            cache.fetchIndex.reserve(fetchcache::kFetchPlaces * 2);
+            cache.fetchLruHead = cache.fetchLruTail = -1;
+            cache.fetchPinToken = 0;
+            cache.fetchPinned = 0;
+            cache.fetchFreeHead = -1;
+            for (int i = int(fetchcache::kFetchPlaces) - 1; i >= 0; i--)
+            {
+                cache.fetches[i].nextPlace = cache.fetchFreeHead;
+                cache.fetchFreeHead = i;
+            }
             cache.store.Reset(g_layout.vertexBytes);
         }
 
@@ -524,9 +605,17 @@ namespace vk::renderer::detail
         // carry written into it -- so it can never share one with another draw.
         FetchEntry* fetchHit = nullptr;
         fetchcache::Verdict fetchVerdict = fetchcache::Verdict::KeyChanged;
-        if (!rectangles)
-            for (FetchEntry& entry : slotCache.fetches)
+        if (slotCache.fetchPinToken != token)
+        {
+            slotCache.fetchPinToken = token;
+            slotCache.fetchPinned = 0;
+        }
+        const auto fetchCandidates = slotCache.fetchIndex.find(
+            FetchKey(fetchStamp, vertexRange, fetchShape, subs));
+        if (!rectangles && fetchCandidates != slotCache.fetchIndex.end())
+            for (int fetchPlace : fetchCandidates->second)
             {
+                FetchEntry& entry = slotCache.fetches[fetchPlace];
                 if (!entry.valid || entry.stamp != fetchStamp ||
                     entry.range != vertexRange || entry.shape != fetchShape ||
                     !std::equal(subs, subs + 3, entry.subs) ||
@@ -607,8 +696,10 @@ namespace vk::renderer::detail
             if (g.drawRecord) NoteVertexWindow(nullptr, 0);   // the previous draw's
             // Pin the block and every vertex copy it names: neither may be
             // overwritten while this submission's draws reference them.
+            if (fetchHit->pin != token) slotCache.fetchPinned++;
             fetchHit->pin = token;
             fetchHit->lastUse = Tick();
+            FetchTouch(slotCache, int(fetchHit - slotCache.fetches));
             for (const fetchcache::Range& range : fetchHit->ranges)
                 if (range.copyKey)
                     slotCache.store.Pin(range.copyKey, token, Tick());
@@ -947,37 +1038,51 @@ namespace vk::renderer::detail
         for (const fetchcache::Range& range : fetchRanges)
             if (!range.shadow && !range.copyKey) fetchPersistent = false;
         FetchEntry* place = nullptr;
+        int placeIndex = -1;
         if (fetchCacheable && g_layout.reserve)
         {
-            for (FetchEntry& entry : slotCache.fetches)
-                if (!entry.valid) { place = &entry; break; }
-            if (!place)
-                for (FetchEntry& entry : slotCache.fetches)
-                    if (entry.stamp == fetchStamp && entry.range == vertexRange &&
+            if (slotCache.fetchFreeHead >= 0)
+                placeIndex = slotCache.fetchFreeHead;
+            if (placeIndex < 0 &&
+                fetchCandidates != slotCache.fetchIndex.end())
+                for (int candidate : fetchCandidates->second)
+                {
+                    FetchEntry& entry = slotCache.fetches[candidate];
+                    if (entry.valid && entry.stamp == fetchStamp &&
+                        entry.range == vertexRange &&
                         entry.shape == fetchShape &&
                         std::equal(subs, subs + 3, entry.subs) &&
                         entry.pin != token)
-                    { place = &entry; break; }
-            if (!place)
-            {
-                bool valid[fetchcache::kFetchPlaces];
-                uint64_t pins[fetchcache::kFetchPlaces];
-                uint64_t lastUse[fetchcache::kFetchPlaces];
-                for (uint32_t i = 0; i < fetchcache::kFetchPlaces; i++)
-                {
-                    valid[i] = slotCache.fetches[i].valid;
-                    pins[i] = slotCache.fetches[i].pin;
-                    lastUse[i] = slotCache.fetches[i].lastUse;
+                    {
+                        placeIndex = candidate;
+                        break;
+                    }
                 }
-                const int victim = fetchcache::PickVictim(
-                    valid, pins, lastUse, fetchcache::kFetchPlaces, token);
-                if (victim >= 0) place = &slotCache.fetches[victim];
-            }
+            if (placeIndex < 0 &&
+                slotCache.fetchPinned < fetchcache::kFetchPlaces)
+                for (int at = slotCache.fetchLruHead; at >= 0;
+                     at = slotCache.fetches[at].nextPlace)
+                    if (slotCache.fetches[at].pin != token)
+                    {
+                        placeIndex = at;
+                        break;
+                    }
+            if (placeIndex >= 0) place = &slotCache.fetches[placeIndex];
         }
         if (place)
         {
             out.fetch = g.arenaBase + g_layout.fetches +
                         uint32_t(place - slotCache.fetches) * g_layout.fetchStride;
+            if (place->valid)
+            {
+                FetchForget(slotCache, placeIndex);
+                FetchUnlink(slotCache, placeIndex);
+            }
+            else
+            {
+                slotCache.fetchFreeHead = place->nextPlace;
+                place->prevPlace = place->nextPlace = -1;
+            }
             place->stamp = fetchStamp;
             place->range = vertexRange;
             place->shape = fetchShape;
@@ -987,7 +1092,12 @@ namespace vk::renderer::detail
             place->persistent = fetchPersistent;
             place->valid = true;
             place->pin = token;
+            slotCache.fetchPinned++;
             place->lastUse = Tick();
+            slotCache.fetchIndex[FetchKey(fetchStamp, vertexRange,
+                                           fetchShape, subs)]
+                .push_back(placeIndex);
+            FetchTouch(slotCache, placeIndex);
             place->ranges.swap(fetchRanges);
         }
         else

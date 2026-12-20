@@ -271,6 +271,14 @@ namespace vk::renderer::detail::fetchcache
     // Keyed by the window base and the register stamp over the vec4 the
     // copy holds: a write inside them moves the stamp past the copy's, and
     // one past them is not read. A hit pins the place to the submission.
+    //
+    // Indexed, not scanned: at 512 places a stage and two windows a draw,
+    // the old linear Find/Claim walked up to a thousand entries a draw in
+    // a match -- the ring that stopped the copies became a cost of its
+    // own. A hash index answers Find, a free list and an LRU list answer
+    // Claim, and the newest place of each base is remembered for the
+    // partial-copy claim. `examined` counts entries looked at, so the
+    // host test can hold the old scan against this.
     template <uint32_t Places>
     struct ConstantRing
     {
@@ -282,23 +290,121 @@ namespace vk::renderer::detail::fetchcache
             bool valid = false;
         };
         Entry entries[Places];
+        uint64_t examined = 0;
 
-        void Clear() { for (Entry& entry : entries) entry = Entry{}; }
+    private:
+        std::unordered_map<uint64_t, std::vector<int>> byKey;
+        std::unordered_map<uint32_t, int> newestByBase;
+        int prevPlace[Places];
+        int nextPlace[Places];
+        int lruHead = -1, lruTail = -1;
+        int freeHead = -1;
+        bool ready = false;
+        uint64_t pinToken = 0;
+        uint32_t pinned = 0;
+
+        void NoteToken(uint64_t token)
+        {
+            if (token != pinToken) { pinToken = token; pinned = 0; }
+        }
+
+        static uint64_t Key(uint32_t base, uint64_t stamp)
+        {
+            uint64_t key = stamp + 0x9E3779B97F4A7C15ull * (base + 1);
+            key ^= key >> 33;
+            key *= 0xff51afd7ed558ccdull;
+            key ^= key >> 33;
+            return key;
+        }
+
+        void Ensure()
+        {
+            if (ready) return;
+            ready = true;
+            byKey.reserve(Places * 2);
+            for (int i = int(Places) - 1; i >= 0; i--)
+            {
+                entries[i] = Entry{};
+                prevPlace[i] = -1;
+                nextPlace[i] = freeHead;
+                freeHead = i;
+            }
+        }
+
+        void Unlink(int place)
+        {
+            const int prev = prevPlace[place], next = nextPlace[place];
+            if (prev >= 0) nextPlace[prev] = next; else lruHead = next;
+            if (next >= 0) prevPlace[next] = prev; else lruTail = prev;
+            prevPlace[place] = nextPlace[place] = -1;
+        }
+
+        void Touch(int place)
+        {
+            if (place == lruTail) return;
+            if (entries[place].valid && (prevPlace[place] >= 0 ||
+                                         nextPlace[place] >= 0 ||
+                                         place == lruHead))
+                Unlink(place);
+            prevPlace[place] = lruTail;
+            nextPlace[place] = -1;
+            if (lruTail >= 0) nextPlace[lruTail] = place;
+            else lruHead = place;
+            lruTail = place;
+        }
+
+        void Forget(int place)
+        {
+            const Entry& entry = entries[place];
+            if (!entry.valid) return;
+            const auto it = byKey.find(Key(entry.base, entry.stamp));
+            if (it != byKey.end())
+            {
+                auto& places = it->second;
+                places.erase(std::remove(places.begin(), places.end(), place),
+                             places.end());
+                if (places.empty()) byKey.erase(it);
+            }
+            const auto newest = newestByBase.find(entry.base);
+            if (newest != newestByBase.end() && newest->second == place)
+                newestByBase.erase(newest);
+        }
+
+    public:
+        void Clear()
+        {
+            ready = false;
+            examined = 0;
+            byKey.clear();
+            newestByBase.clear();
+            lruHead = lruTail = freeHead = -1;
+            pinToken = 0;
+            pinned = 0;
+            Ensure();
+        }
 
         // The place holding at least `count` vec4 of this window at this
         // stamp, pinned and touched; -1 on a miss.
         int Find(uint32_t base, uint64_t stamp, uint32_t count,
                  uint64_t token, uint64_t tick)
         {
-            for (uint32_t i = 0; i < Places; i++)
+            Ensure();
+            NoteToken(token);
+            const auto it = byKey.find(Key(base, stamp));
+            if (it == byKey.end()) return -1;
+            for (int place : it->second)
             {
-                Entry& entry = entries[i];
+                examined++;
+                Entry& entry = entries[place];
                 if (entry.valid && entry.base == base &&
                     entry.count >= count && entry.stamp == stamp)
                 {
+                    if (entry.pin != token) pinned++;
                     entry.pin = token;
                     entry.lastUse = tick;
-                    return int(i);
+                    Touch(place);
+                    newestByBase[base] = place;
+                    return place;
                 }
             }
             return -1;
@@ -328,32 +434,31 @@ namespace vk::renderer::detail::fetchcache
                             uint64_t token, uint64_t tick,
                             bool preferSameBase)
         {
-            int place = -1;
+            Ensure();
+            NoteToken(token);
             const auto staleSameBase = [&] {
-                for (uint32_t i = 0; i < Places; i++)
-                    if (entries[i].valid && entries[i].base == base &&
-                        entries[i].pin != token)
-                        return int(i);
-                return -1;
+                const auto it = newestByBase.find(base);
+                if (it == newestByBase.end()) return -1;
+                examined++;
+                const Entry& entry = entries[it->second];
+                return entry.valid && entry.base == base &&
+                               entry.pin != token
+                           ? it->second
+                           : -1;
             };
-            const auto invalid = [&] {
-                for (uint32_t i = 0; i < Places; i++)
-                    if (!entries[i].valid) return int(i);
-                return -1;
-            };
-            place = preferSameBase ? staleSameBase() : invalid();
+            const auto invalid = [&] { return freeHead; };
+            int place = preferSameBase ? staleSameBase() : invalid();
             if (place < 0) place = preferSameBase ? invalid() : staleSameBase();
-            if (place < 0)
+            if (place < 0 && pinned < Places)
             {
-                bool valid[Places];
-                uint64_t pins[Places], lastUse[Places];
-                for (uint32_t i = 0; i < Places; i++)
+                // Least recently used first; pinned places are the live
+                // submission's and sit at the recent end, so this walk
+                // normally stops at the head.
+                for (int at = lruHead; at >= 0; at = nextPlace[at])
                 {
-                    valid[i] = entries[i].valid;
-                    pins[i] = entries[i].pin;
-                    lastUse[i] = entries[i].lastUse;
+                    examined++;
+                    if (entries[at].pin != token) { place = at; break; }
                 }
-                place = PickVictim(valid, pins, lastUse, Places, token);
             }
             if (place < 0) return {};
             ClaimResult result;
@@ -365,7 +470,21 @@ namespace vk::renderer::detail::fetchcache
                 result.prevStamp = entries[place].stamp;
                 result.prevCount = entries[place].count;
             }
+            if (entries[place].valid)
+            {
+                Forget(place);
+                Unlink(place);
+            }
+            else
+            {
+                freeHead = nextPlace[place];
+                prevPlace[place] = nextPlace[place] = -1;
+            }
             entries[place] = { stamp, base, count, token, tick, true };
+            pinned++;
+            byKey[Key(base, stamp)].push_back(place);
+            newestByBase[base] = place;
+            Touch(place);
             return result;
         }
 

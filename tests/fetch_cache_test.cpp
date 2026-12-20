@@ -669,6 +669,39 @@ int main()
               "constant bytes copied");
     }
 
+    // ---- indexed rings, against the old linear scan -----------------------
+    //
+    // A full 512-place ring, then a match-shaped stream of hits, misses
+    // and claims. The old Find/Claim examined up to every place on each
+    // call; the index must examine a handful. LRU order is checked too:
+    // touching place 0 makes place 1 the next victim.
+    {
+        ConstantRing<kWindowPlaces> ring;
+        uint64_t tick = 0;
+        for (uint32_t i = 0; i < kWindowPlaces; i++)
+            ring.Claim(i % 2 ? 256 : 0, 1000 + i, 128, 1, ++tick);
+        Check(ring.Find(0, 1000, 128, 2, ++tick) == 0,
+              "indexed ring finds by base and stamp");
+        Check(ring.Claim(0, 9999, 128, 2, ++tick) == 1,
+              "indexed ring evicts the least recently used unpinned place");
+        ring.examined = 0;
+        uint32_t hits = 0;
+        for (uint32_t draw = 0; draw < 10000; draw++)
+        {
+            const uint32_t key = draw % 700;
+            if (ring.Find(key % 2 ? 256 : 0, 1000 + key, 128, 3, ++tick) >= 0)
+                hits++;
+            else
+                ring.Claim(key % 2 ? 256 : 0, 1000 + key, 128, 3, ++tick);
+        }
+        std::printf("ring index counterfactual over 10000 uses: examined "
+                    "old up to %llu, new %llu (hits %u)\n",
+                    (unsigned long long)10000 * kWindowPlaces,
+                    (unsigned long long)ring.examined, hits);
+        Check(ring.examined < 10000 * 4,
+              "indexed ring examines a handful of entries a use");
+    }
+
     // ---- signature benchmark ----------------------------------------------
     //
     // 12 MB is a match frame's vertex traffic. Printed, not asserted:
