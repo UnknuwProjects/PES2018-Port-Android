@@ -204,6 +204,7 @@ namespace vk::renderer::detail
         struct ArenaCounters
         {
             uint64_t constBytesCopied = 0, constHits = 0, constMisses = 0;
+            uint64_t constPartialSaved = 0, constTransient = 0;
             uint64_t fetchHits = 0, fetchRebuilds = 0, fetchCrossEpochHits = 0;
             uint64_t fetchWrittenRefusals = 0, fetchUntrackedRefusals = 0;
             uint64_t vertexPersistCopied = 0, vertexPersistReused = 0;
@@ -230,11 +231,14 @@ namespace vk::renderer::detail
             const uint64_t windows = c.constHits + c.constMisses;
             if (windows)
                 LOGI("perf: constants %.1f KB copied a frame over %llu frames, window cache "
-                     "%llu hits of %llu (%.0f%%); fetch block %llu rebuilds, %llu reuses",
+                     "%llu hits of %llu (%.0f%%), %.1f KB a frame left by partial copies, "
+                     "%llu transient; fetch block %llu rebuilds, %llu reuses",
                      double(c.constBytesCopied) / double(frames) / 1024.0,
                      (unsigned long long)frames,
                      (unsigned long long)c.constHits, (unsigned long long)windows,
                      100.0 * double(c.constHits) / double(windows),
+                     double(c.constPartialSaved) / double(frames) / 1024.0,
+                     (unsigned long long)c.constTransient,
                      (unsigned long long)c.fetchRebuilds,
                      (unsigned long long)c.fetchHits);
             if (c.vertexPersistCopied || c.vertexPersistReused)
@@ -255,6 +259,7 @@ namespace vk::renderer::detail
                      (unsigned long long)frames, g.arenaPeak / 1024,
                      (unsigned long long)g.arenaOverflows);
             c.constBytesCopied = c.constHits = c.constMisses = 0;
+            c.constPartialSaved = c.constTransient = 0;
             c.fetchHits = c.fetchRebuilds = c.fetchCrossEpochHits = 0;
             c.fetchWrittenRefusals = c.fetchUntrackedRefusals = 0;
             c.vertexPersistCopied = c.vertexPersistReused = 0;
@@ -313,15 +318,39 @@ namespace vk::renderer::detail
                 cache = { stamp, base, placeAt(place), true, count };
                 return placeAt(place);
             }
-            if (const int place = ring.Claim(base, stamp, count, token, Tick());
-                place >= 0)
+            // A miss claims this base's stale copy first when one is
+            // unpinned: the place already holds the older window, so
+            // only the vec4 written since it was taken cross again
+            // (fetch_cache.h ChangedRuns). The stamp moving is what
+            // made it a miss, and one changed matrix used to recopy the
+            // whole window -- bones, lights and all -- into
+            // write-combined arena memory on nearly every draw.
+            const auto claim = ring.ClaimEx(base, stamp, count, token,
+                                            Tick(), true);
+            if (claim.place >= 0)
             {
-                const uint32_t at = placeAt(place);
-                std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
-                g.arenaWritten[kArenaConstants] += bytes;
+                const uint32_t at = placeAt(claim.place);
+                uint32_t written = bytes;
+                if (claim.prevSameBase)
+                {
+                    written = 0;
+                    fetchcache::ChangedRuns(
+                        r.stamps, first, count, claim.prevStamp,
+                        claim.prevCount, 2,
+                        [&](uint32_t vec4, uint32_t run) {
+                            std::memcpy(g.arenaMapped + at + vec4 * 16,
+                                        &r.values[first + vec4 * 4],
+                                        run * 16);
+                            written += run * 16;
+                        });
+                    g_arenaCounters.constPartialSaved += bytes - written;
+                }
+                else
+                    std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
+                g.arenaWritten[kArenaConstants] += written;
                 cache = { stamp, base, at, true, count };
                 g_arenaCounters.constMisses++;
-                g_arenaCounters.constBytesCopied += bytes;
+                g_arenaCounters.constBytesCopied += written;
                 return at;
             }
         }
@@ -331,6 +360,7 @@ namespace vk::renderer::detail
         std::memcpy(g.arenaMapped + at, &r.values[first], bytes);
         cache = { stamp, base, at, true, count };
         g_arenaCounters.constMisses++;
+        g_arenaCounters.constTransient++;
         g_arenaCounters.constBytesCopied += bytes;
         return at;
     }

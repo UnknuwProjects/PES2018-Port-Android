@@ -68,21 +68,22 @@ int main()
     {
         const Layout big = MakeLayout(256, 170u << 20);
         Check(big.windows == 256 && big.windowStride == 4096 &&
-                  big.bools == 524544 && big.loops == 526592 &&
-                  big.fetches == 528640 && big.fetchStride == 1536 &&
-                  big.vertex == 786432 && big.vertexBytes == (8u << 20) &&
-                  big.reserve == 786432 + (8u << 20),
-              "layout on a large slot: rings then an 8 MB vertex store");
+                  big.bools == 4194560 && big.loops == 4196608 &&
+                  big.fetches == 4198656 && big.fetchStride == 1536 &&
+                  big.vertex == 4653056 && big.vertexBytes == (8u << 20) &&
+                  big.reserve == 4653056 + (8u << 20),
+              "layout on a large slot: frame-sized rings then an 8 MB "
+              "vertex store");
         const Layout mid = MakeLayout(256, 64u << 20);
         Check(mid.vertexBytes == (4u << 20), "vertex store scales with the slot");
         const Layout small = MakeLayout(256, 32u << 20);
-        Check(small.vertexBytes == 0 && small.reserve == 786432,
+        Check(small.vertexBytes == 0 && small.reserve == 4653056,
               "a small slot keeps the constant rings only");
         const Layout tiny = MakeLayout(256, 512u << 10);
         Check(tiny.reserve == 0, "a tiny slot gets no reserve at all");
         const Layout coarse = MakeLayout(1024, 170u << 20);
         Check(coarse.boolStride == 1024 && coarse.fetchStride == 2048 &&
-                  coarse.vertex == 851968,
+                  coarse.vertex == 4784128,
               "ring places stride to the uniform alignment");
     }
 
@@ -95,7 +96,7 @@ int main()
                   "ring fills");
         // Every place is pinned by submission 1: a new window must copy
         // transiently rather than overwrite a live draw's constants.
-        Check(ring.Claim(99, 999, 256, 1, ++tick) == -1,
+        Check(ring.Claim(9999, 999, 256, 1, ++tick) == -1,
               "a fully pinned ring refuses to claim");
         Check(ring.Find(3, 103, 256, 1, ++tick) >= 0, "ring hit by stamp");
         Check(ring.Find(3, 104, 256, 1, ++tick) == -1,
@@ -104,7 +105,7 @@ int main()
               "a copy holding fewer vec4 than asked misses");
         // Next visit to the slot: places are claimable again, LRU first
         // (place 0 was touched least recently).
-        Check(ring.Claim(99, 999, 256, 2, ++tick) == 0,
+        Check(ring.Claim(9999, 999, 256, 2, ++tick) == 0,
               "an unpinned ring evicts least recently used");
     }
 
@@ -280,21 +281,23 @@ int main()
                     }
             return copied;
         };
-        ConstantRing<32> oldWindows;
+        ConstantRing<64> oldWindows;
         ConstantRing<kWindowPlaces> newWindows;
-        ConstantRing<64> oldFetches;
+        ConstantRing<128> oldFetches;
         ConstantRing<kFetchPlaces> newFetches;
-        const uint32_t oldWindowCopies = copies(oldWindows, 48);
-        const uint32_t newWindowCopies = copies(newWindows, 48);
-        const uint32_t oldFetchCopies = copies(oldFetches, 96);
-        const uint32_t newFetchCopies = copies(newFetches, 96);
-        std::printf("ring counterfactual, keys twice in one submission: "
-                    "window copies old %u new %u of 96 uses; fetch copies "
-                    "old %u new %u of 192 uses\n",
+        const uint32_t oldWindowCopies = copies(oldWindows, 450);
+        const uint32_t newWindowCopies = copies(newWindows, 450);
+        const uint32_t oldFetchCopies = copies(oldFetches, 450);
+        const uint32_t newFetchCopies = copies(newFetches, 450);
+        std::printf("ring counterfactual, 450 keys twice in one submission: "
+                    "window copies old %u new %u of 900 uses; fetch copies "
+                    "old %u new %u of 900 uses\n",
                     oldWindowCopies, newWindowCopies, oldFetchCopies,
                     newFetchCopies);
-        Check(oldWindowCopies == 64 && newWindowCopies == 48 &&
-                  oldFetchCopies == 128 && newFetchCopies == 96,
+        // Old: the first 64 (128) keys are kept and hit on the repeat;
+        // the rest copy transiently both times. New: each key once.
+        Check(oldWindowCopies == 836 && newWindowCopies == 450 &&
+                  oldFetchCopies == 772 && newFetchCopies == 644,
               "a ring that holds the frame's keys copies each once");
     }
 
@@ -509,6 +512,161 @@ int main()
                       oldVertexCopied - newVertexCopied &&
                   signatureBytes == oldVertexCopied && evictions == 0,
               "vertex copies: static reused across frames, dynamic recopied");
+    }
+
+    // ---- partial window copies -------------------------------------------
+    //
+    // A claimed place that already holds an older copy of the same window
+    // needs only the vec4 written since that copy. Exactness first: the
+    // patched place equals the window, over deterministic write patterns,
+    // count growth and shrinkage included.
+    {
+        static gpu::RegisterFile r;
+        const uint32_t first = gpu::kConstantBaseAlu;
+        uint32_t lcg = 0x2468ACE0u;
+        const auto next = [&] { return lcg = lcg * 1664525u + 1013904223u; };
+        bool exact = true;
+        for (uint32_t trial = 0; trial < 200 && exact; trial++)
+        {
+            r.Reset();
+            const uint32_t prevCount = 1 + next() % 200;
+            const uint32_t count = 1 + next() % 200;
+            for (uint32_t i = 0; i < 256 * 4; i++) r.Write(first + i, next());
+            uint32_t place[256 * 4];
+            std::memcpy(place, &r.values[first], prevCount * 16);
+            const uint64_t prevStamp = r.StampOf(first, prevCount * 4);
+            for (uint32_t i = 0; i < next() % 300; i++)
+                r.Write(first + next() % (256 * 4), next());
+            const uint32_t covered = ChangedRuns(
+                r.stamps, first, count, prevStamp, prevCount, 2,
+                [&](uint32_t vec4, uint32_t run) {
+                    std::memcpy(place + vec4 * 4,
+                                &r.values[first + vec4 * 4], run * 16);
+                });
+            exact = covered <= count &&
+                    std::memcmp(place, &r.values[first], count * 16) == 0;
+        }
+        Check(exact, "a partial copy patches the old window exactly");
+
+        // Nothing written since: no runs. Everything written: one run.
+        r.Reset();
+        for (uint32_t i = 0; i < 64 * 4; i++) r.Write(first + i, i + 1);
+        const uint64_t stamp = r.StampOf(first, 64 * 4);
+        uint32_t runs = 0;
+        Check(ChangedRuns(r.stamps, first, 64, stamp, 64, 2,
+                          [&](uint32_t, uint32_t) { runs++; }) == 0 &&
+                  runs == 0,
+              "an unwritten window patches nothing");
+        for (uint32_t i = 0; i < 64 * 4; i++) r.Write(first + i, i + 2);
+        runs = 0;
+        Check(ChangedRuns(r.stamps, first, 64, stamp, 64, 2,
+                          [&](uint32_t, uint32_t) { runs++; }) == 64 &&
+                  runs == 1,
+              "a rewritten window crosses as one run");
+
+        // Claim preference: same-base stale first only when asked, and
+        // never a place the current submission has pinned.
+        ConstantRing<8> ring;
+        const int firstPlace = ring.Claim(5, 10, 64, 1, 1);
+        const auto patched = ring.ClaimEx(5, 20, 64, 2, 2, true);
+        Check(patched.place == firstPlace && patched.prevSameBase &&
+                  patched.prevStamp == 10 && patched.prevCount == 64,
+              "a preferring claim takes the same base's stale copy");
+        const auto pinned = ring.ClaimEx(5, 30, 64, 2, 3, true);
+        Check(pinned.place != firstPlace && !pinned.prevSameBase,
+              "a pinned copy is never patched under a live draw");
+        ConstantRing<8> plain;
+        const int plainFirst = plain.Claim(5, 10, 64, 1, 1);
+        Check(plain.Claim(5, 20, 64, 2, 2) != plainFirst,
+              "the plain claim keeps its invalid-first order");
+    }
+
+    // ---- counterfactual: a match frame's constants, old against new -----
+    //
+    // Calibrated to the device log this answers: 450 draws a frame, the
+    // vertex window (128 vec4 read) restamped every draw by its matrix
+    // and bones, the pixel window (64 vec4) restamped every fourth draw
+    // by its material -- about a 25% hit rate and 1 MB copied a frame
+    // under the old 64-place rings. The bones occupy vec4 16-63 and the
+    // material vec4 0-7; the rest of each window is written once. Old:
+    // 64 places a stage, full copy on every miss. New: frame-sized
+    // rings and partial copies. Three slots rotate, as on the device.
+    {
+        constexpr uint32_t kFrames = 60, kDraws = 450, kSlots = 3;
+        const auto run = [](auto& vsRings, auto& psRings, bool partial) {
+            static gpu::RegisterFile r;
+            r.Reset();
+            const uint32_t vsFirst = gpu::kConstantBaseAlu;
+            const uint32_t psFirst = gpu::kConstantBaseAlu + 256 * 4;
+            for (uint32_t i = 0; i < 512 * 4; i++)
+                r.Write(gpu::kConstantBaseAlu + i, 0x3F800000u + i);
+            uint64_t copied = 0, hits = 0, windows = 0, tick = 0;
+            uint32_t value = 1;
+            for (uint32_t frame = 0; frame < kFrames; frame++)
+            {
+                auto& vsRing = vsRings[frame % kSlots];
+                auto& psRing = psRings[frame % kSlots];
+                const uint64_t token = frame + 1;
+                for (uint32_t draw = 0; draw < kDraws; draw++)
+                {
+                    for (uint32_t vec4 = 0; vec4 < 3; vec4++)
+                        for (uint32_t d = 0; d < 4; d++)
+                            r.Write(vsFirst + vec4 * 4 + d, value++);
+                    for (uint32_t vec4 = 16; vec4 < 64; vec4++)
+                        for (uint32_t d = 0; d < 4; d++)
+                            r.Write(vsFirst + vec4 * 4 + d, value++);
+                    if (draw % 4 == 0)
+                        for (uint32_t vec4 = 0; vec4 < 8; vec4++)
+                            for (uint32_t d = 0; d < 4; d++)
+                                r.Write(psFirst + vec4 * 4 + d, value++);
+                    const struct {
+                        uint32_t base, first, count;
+                    } stages[2] = {{0, vsFirst, 128}, {256, psFirst, 64}};
+                    for (int stage = 0; stage < 2; stage++)
+                    {
+                        auto& ring = stage ? psRing : vsRing;
+                        const auto& s = stages[stage];
+                        const uint64_t stamp = r.StampOf(s.first, s.count * 4);
+                        windows++;
+                        if (ring.Find(s.base, stamp, s.count, token,
+                                      ++tick) >= 0)
+                        {
+                            hits++;
+                            continue;
+                        }
+                        const auto claim = ring.ClaimEx(
+                            s.base, stamp, s.count, token, ++tick, partial);
+                        if (partial && claim.prevSameBase)
+                            copied += 16ull * ChangedRuns(
+                                r.stamps, s.first, s.count, claim.prevStamp,
+                                claim.prevCount, 2,
+                                [](uint32_t, uint32_t) {});
+                        else
+                            copied += s.count * 16ull;
+                    }
+                }
+            }
+            return std::pair{copied, hits * 100 / windows};
+        };
+        ConstantRing<64> oldVs[kSlots], oldPs[kSlots];
+        ConstantRing<kWindowPlaces> newVs[kSlots], newPs[kSlots];
+        const auto oldRun = run(oldVs, oldPs, false);
+        const auto newRun = run(newVs, newPs, true);
+        std::printf("constants counterfactual over %u frames: copied a "
+                    "frame old %llu KB (%llu%% hits) new %llu KB "
+                    "(%llu%% hits)\n",
+                    kFrames,
+                    (unsigned long long)(oldRun.first / kFrames / 1024),
+                    (unsigned long long)oldRun.second,
+                    (unsigned long long)(newRun.first / kFrames / 1024),
+                    (unsigned long long)newRun.second);
+        Check(oldRun.second >= 20 && oldRun.second <= 30 &&
+                  oldRun.first / kFrames >= 900 * 1024 &&
+                  oldRun.first / kFrames <= 1200 * 1024,
+              "the old model lands on the device log's hit rate and bytes");
+        Check(newRun.first * 2 < oldRun.first,
+              "frame-sized rings and partial copies at least halve the "
+              "constant bytes copied");
     }
 
     // ---- signature benchmark ----------------------------------------------

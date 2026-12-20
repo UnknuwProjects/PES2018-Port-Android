@@ -171,12 +171,20 @@ namespace vk::renderer::detail::fetchcache
     // as before this economy existed).
     // A place a draw of the current submission references is pinned to it,
     // so the rings must hold a whole frame's distinct windows and fetch
-    // keys, not just the set that repeats across frames: at 32 and 64 a
-    // match frame of some 400 draws pinned both rings out part-way through
-    // and every later repeat recopied or rebuilt. Doubling costs under
-    // 400 KB more reserve a slot against a share of well over 64 MB.
-    inline constexpr uint32_t kWindowPlaces = 64;  // a stage
-    inline constexpr uint32_t kFetchPlaces = 128;
+    // keys, not just the set that repeats across frames. A match frame
+    // records 350-550 draws and the vertex window's stamp moves on nearly
+    // every one (a new matrix, new bones), so at 64 places a stage the
+    // ring pinned out a sixth of the way through the frame: every later
+    // window copied transiently, was kept nowhere, and its repeat missed
+    // again -- a 25% window hit rate and about 1 MB of constants copied a
+    // frame on the device log this sizing answers. The rings are sized to
+    // the frame instead: 512 places a stage, and 256 for fetch blocks
+    // (172 rebuilds a frame on the same log, and a fetch entry is the
+    // wider scan), about 4.4 MB more reserve a slot against a share of
+    // well over 64 MB. A place that survives the frame is also what the partial window copy
+    // below patches, so the sizing and the patch are one mechanism.
+    inline constexpr uint32_t kWindowPlaces = 512;  // a stage
+    inline constexpr uint32_t kFetchPlaces = 256;
     inline constexpr uint32_t kBoolPlaces = 8;
     inline constexpr uint32_t kLoopPlaces = 8;
     inline constexpr uint32_t kWindowBytes = 256 * 16;
@@ -296,19 +304,45 @@ namespace vk::renderer::detail::fetchcache
             return -1;
         }
 
-        // A place to copy into, pinned to this submission and marked with
-        // the new key; -1 when every place is pinned by a live draw.
-        // Prefers an invalid place, then this base's stale copy, then the
-        // least recently used unpinned place.
-        int Claim(uint32_t base, uint64_t stamp, uint32_t count,
-                  uint64_t token, uint64_t tick)
+        // What a claim displaced: the previous copy in the place, when it
+        // was a copy of this same window. Its stamp and vec4 count are
+        // what a partial copy patches against (ChangedRuns below).
+        struct ClaimResult
         {
             int place = -1;
-            for (uint32_t i = 0; i < Places && place < 0; i++)
-                if (!entries[i].valid) place = int(i);
-            for (uint32_t i = 0; i < Places && place < 0; i++)
-                if (entries[i].base == base && entries[i].pin != token)
-                    place = int(i);
+            uint64_t prevStamp = 0;
+            uint32_t prevCount = 0;
+            bool prevSameBase = false;
+        };
+
+        // A place to copy into, pinned to this submission and marked with
+        // the new key; place -1 when every place is pinned by a live draw.
+        // Prefers an invalid place, then this base's stale copy, then the
+        // least recently used unpinned place -- or, with preferSameBase,
+        // this base's stale copy first: its bytes are the previous window,
+        // so only the vec4 written since need cross into the arena again.
+        // The small bool/loop rings keep the invalid-first order: every
+        // entry there shares base 0, and preferring a same-base place
+        // would evict a copy a later draw may still hit.
+        ClaimResult ClaimEx(uint32_t base, uint64_t stamp, uint32_t count,
+                            uint64_t token, uint64_t tick,
+                            bool preferSameBase)
+        {
+            int place = -1;
+            const auto staleSameBase = [&] {
+                for (uint32_t i = 0; i < Places; i++)
+                    if (entries[i].valid && entries[i].base == base &&
+                        entries[i].pin != token)
+                        return int(i);
+                return -1;
+            };
+            const auto invalid = [&] {
+                for (uint32_t i = 0; i < Places; i++)
+                    if (!entries[i].valid) return int(i);
+                return -1;
+            };
+            place = preferSameBase ? staleSameBase() : invalid();
+            if (place < 0) place = preferSameBase ? invalid() : staleSameBase();
             if (place < 0)
             {
                 bool valid[Places];
@@ -321,11 +355,74 @@ namespace vk::renderer::detail::fetchcache
                 }
                 place = PickVictim(valid, pins, lastUse, Places, token);
             }
-            if (place < 0) return -1;
+            if (place < 0) return {};
+            ClaimResult result;
+            result.place = place;
+            result.prevSameBase =
+                entries[place].valid && entries[place].base == base;
+            if (result.prevSameBase)
+            {
+                result.prevStamp = entries[place].stamp;
+                result.prevCount = entries[place].count;
+            }
             entries[place] = { stamp, base, count, token, tick, true };
-            return place;
+            return result;
+        }
+
+        int Claim(uint32_t base, uint64_t stamp, uint32_t count,
+                  uint64_t token, uint64_t tick)
+        {
+            return ClaimEx(base, stamp, count, token, tick, false).place;
         }
     };
+
+    // The vec4 of a window that have to cross again when the place being
+    // copied into already holds an older copy of the same window, as runs
+    // of (first vec4, vec4 count) handed to `run`; returns the vec4 the
+    // runs cover. A vec4 is unchanged exactly when none of its four
+    // dwords was written after the old copy was taken: the stamp counter
+    // only grows, so a write after the copy carries a stamp past the
+    // copy's own, and one before it does not. Vec4 past the old copy's
+    // count were never in the place and always cross. Runs separated by
+    // at most `mergeGap` unchanged vec4 are joined -- rewriting those
+    // vec4 with the values they already hold is harmless, and the arena
+    // is write-combined memory where a run of small stores costs more
+    // than the bytes it saves.
+    template <typename Run>
+    inline uint32_t ChangedRuns(const uint64_t* stamps, uint32_t first,
+                                uint32_t count, uint64_t prevStamp,
+                                uint32_t prevCount, uint32_t mergeGap,
+                                Run&& run)
+    {
+        uint32_t covered = 0;
+        uint32_t at = 0;
+        while (at < count)
+        {
+            const auto changed = [&](uint32_t vec4) {
+                if (vec4 >= prevCount) return true;
+                const uint64_t* stamp = stamps + first + vec4 * 4;
+                return stamp[0] > prevStamp || stamp[1] > prevStamp ||
+                       stamp[2] > prevStamp || stamp[3] > prevStamp;
+            };
+            if (!changed(at)) { at++; continue; }
+            const uint32_t begin = at;
+            uint32_t end = at + 1;   // one past the last changed vec4
+            for (uint32_t gap = 0; end < count; end++)
+            {
+                if (changed(end)) { gap = 0; continue; }
+                if (++gap > mergeGap) break;
+            }
+            // `end` stopped mergeGap+1 unchanged vec4 past the last
+            // changed one, or at the window's end; the run ends at the
+            // last changed vec4 either way.
+            uint32_t stop = end;
+            while (stop > begin && !changed(stop - 1)) stop--;
+            run(begin, stop - begin);
+            covered += stop - begin;
+            at = end;
+        }
+        return covered;
+    }
 
     // ---- the persistent vertex store -------------------------------------
     //
