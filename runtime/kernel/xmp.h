@@ -34,9 +34,9 @@ namespace kernel::xmp
             (message == kGetPlaybackController && (!second || (second & 3))))
             return invalid;
 
-        // There is no Xbox system/custom-music player overriding the title:
-        // controller=0, locked=0, status=idle (0). Validate both pointers before
-        // either store so a rejected request cannot partially change its outputs.
+        // No system music player: idle (0), controller/locked 0.
+        // Validate both pointers before either store so a rejected
+        // request cannot partially change its outputs.
         *GuestPtr<be32>(first) = 0;
         if (message == kGetPlaybackController) *GuestPtr<be32>(second) = 0;
         return 0;

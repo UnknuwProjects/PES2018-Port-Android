@@ -1,8 +1,14 @@
 package com.pes2017.recomp
 
 import android.content.Context
+import com.pes2017.recomp.patch.CpkWriteEntry
+import com.pes2017.recomp.patch.CustomPatch
 import com.pes2017.recomp.patch.DpFileListParser
+import com.pes2017.recomp.patch.InstalledContentItem
+import com.pes2017.recomp.patch.InstalledPatchContents
 import com.pes2017.recomp.patch.PatchPlan
+import com.pes2017.recomp.patch.PatchScanControl
+import com.pes2017.recomp.patch.PatchScanProgress
 import com.pes2017.recomp.patch.PatchScanner
 import com.pes2017.recomp.patch.PatchSource
 import com.pes2017.recomp.patch.PatchesDashboard
@@ -47,6 +53,177 @@ object PatchesRepository {
         KEEP,
         FREE_OLD,
         NONE,
+    }
+
+    /**
+     * Builds the player's own patch component from loose files and
+     * installs it at the highest DpFileList priority. The installed
+     * pack and the disc are untouched; the previous list/component are
+     * backed up under patch-backups/custom-* first.
+     */
+    fun buildCustomPatch(
+        entries: List<CpkWriteEntry>,
+        context: Context? = appContext,
+    ): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        val built = try {
+            CustomPatch.install(root, dir, entries)
+        } catch (t: Throwable) {
+            return OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+        // Refresh the recorded identity so the folder is not called
+        // stale for a component the player just built on purpose.
+        val cpks = dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".cpk", true) }
+            ?: emptyList()
+        val meta = runCatching { PatchStateStore.read(root) }.getOrDefault(Properties())
+        val values = LinkedHashMap<String, String>()
+        if (meta.getProperty("patch.name") == null) {
+            values["patch.name"] = "Custom patch"
+            values["patch.source"] = "CUSTOM"
+            values["patch.sourceLabel"] = CustomPatch.NAME
+            values["patch.installedAt"] = System.currentTimeMillis().toString()
+        }
+        values["patch.cpks"] = cpks.size.toString()
+        values["patch.bytes"] = cpks.sumOf { it.length() }.toString()
+        values["patch.manifest"] = cpks
+            .map { "${it.name}:${it.length()}" }.sorted().joinToString("\n")
+        values["patch.dpBytes"] = built.dpBytes.size.toString()
+        values["patch.dpSha256"] = sha256(built.dpBytes)
+        val dpEntries = DpFileListParser.parse(built.dpBytes)
+        values["patch.contents"] = InstalledPatchContents.mergeRecord(
+            meta.getProperty("patch.contents"),
+            dpEntries,
+            cpks.map { it.name },
+        )
+        runCatching { PatchStateStore.update(root, values, emptySet()) }
+        EventLog.note(
+            ctx,
+            "patch.custom",
+            "files" to built.files.toString(),
+            "bytes" to built.bytes.toString(),
+            "cpkBytes" to built.cpkBytes.toString(),
+        )
+        PatchesDashboard.invalidate()
+        return OperationResult()
+    }
+
+    /** Exports the custom component to a shareable zip in Download. */
+    /** Folder holding the installed patch components, for previews. */
+    fun installedPatchDir(context: Context? = appContext): File? {
+        val ctx = context ?: return null
+        val root = gameRoot(ctx) ?: return null
+        return File(root, InstallSlot.PATCH.relativePath)
+    }
+
+    fun exportCustomPatch(context: Context? = appContext): Pair<OperationResult, File?> {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER) to null
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder") to null
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        val download = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS,
+        )
+        val target = File(download, "pes2018-custom-patch.zip")
+        return try {
+            OperationResult() to CustomPatch.export(dir, target)
+        } catch (t: Throwable) {
+            OperationResult(Failure.FAILED, t.message ?: t.toString()) to null
+        }
+    }
+
+    /** Imports a custom patch zip/CPK the player picked. */
+    fun importCustomPatch(
+        archive: File,
+        context: Context? = appContext,
+    ): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        return try {
+            val built = CustomPatch.importArchive(
+                root, dir, archive, File(ctx.cacheDir, "custom-patch-import"),
+            )
+            refreshCustomIdentity(root, dir, built.dpBytes)
+            PatchesDashboard.invalidate()
+            OperationResult()
+        } catch (t: Throwable) {
+            OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+    }
+
+    /** Restores the list/component from before the last custom build. */
+    fun undoCustomPatch(context: Context? = appContext): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        return try {
+            CustomPatch.undo(root, dir)
+            val dp = File(dir, "DpFileList.bin")
+            refreshCustomIdentity(
+                root, dir,
+                if (dp.isFile) dp.readBytes() else null,
+            )
+            PatchesDashboard.invalidate()
+            OperationResult()
+        } catch (t: Throwable) {
+            OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+    }
+
+    private fun refreshCustomIdentity(root: File, dir: File, dpBytes: ByteArray?) {
+        val cpks = dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".cpk", true) }
+            ?: emptyList()
+        val meta = runCatching { PatchStateStore.read(root) }.getOrDefault(Properties())
+        val values = LinkedHashMap<String, String>()
+        val remove = HashSet<String>()
+        if (meta.getProperty("patch.name") == null && cpks.isNotEmpty()) {
+            values["patch.name"] = "Custom patch"
+            values["patch.source"] = "CUSTOM"
+            values["patch.sourceLabel"] = CustomPatch.NAME
+            values["patch.installedAt"] = System.currentTimeMillis().toString()
+        }
+        values["patch.cpks"] = cpks.size.toString()
+        values["patch.bytes"] = cpks.sumOf { it.length() }.toString()
+        values["patch.manifest"] = cpks
+            .map { "${it.name}:${it.length()}" }.sorted().joinToString("\n")
+        if (dpBytes != null) {
+            values["patch.dpBytes"] = dpBytes.size.toString()
+            values["patch.dpSha256"] = sha256(dpBytes)
+            values["patch.contents"] = InstalledPatchContents.mergeRecord(
+                meta.getProperty("patch.contents"),
+                DpFileListParser.parse(dpBytes),
+                cpks.map { it.name },
+            )
+        } else {
+            remove += "patch.dpBytes"
+            remove += "patch.dpSha256"
+        }
+        runCatching { PatchStateStore.update(root, values, remove) }
     }
 
     /**
@@ -101,6 +278,18 @@ object PatchesRepository {
         /** What the install source was called ("ZIP", "folder"). */
         val sourceLabel: String = "",
         val layout: PatchLayout = PatchLayout.WITH_DP,
+        /**
+         * The installed components and whether the game loads each one,
+         * in list order. Empty when no CPKs are installed; see
+         * [contentsReadable] for a list that could not be read.
+         */
+        val contents: List<InstalledContentItem> = emptyList(),
+        /**
+         * False when a DpFileList is present but unreadable: the contents
+         * menu is refused then, because rebuilding the list from a guess
+         * could silently drop components.
+         */
+        val contentsReadable: Boolean = true,
     )
 
     data class EditedData(
@@ -219,7 +408,11 @@ object PatchesRepository {
         val configured = prefs.gameDirectory
         if (configured.isEmpty()) return null
         val game = File(configured)
-        if (!game.isDirectory || !File(game, GameFolder.XEX).isFile) return null
+        // A disc image is a real game too: its patch, saves and DLC live
+        // in the folder beside it, exactly as an extracted folder's do.
+        val isGame = IsoExtract.isIso(game) ||
+            (game.isDirectory && File(game, GameFolder.XEX).isFile)
+        if (!isGame) return null
         return game.parentFile ?: SaveBackup.savesDir(ctx, prefs).parentFile
     }
 
@@ -246,7 +439,7 @@ object PatchesRepository {
             systemUpdated = systemIsOurs(root, meta),
             hasGameFolder = true,
             root = root,
-            installing = PatchInstaller.busy(),
+            installing = patchGate(context) != PatchGate.READY,
             journalPending = journal || PatchInstaller.lockFile(root).isFile,
             systemSaveBytes = sizeOf(File(root, SYSTEM_SAVE)),
             patchLayout = patchLayout(patchDir),
@@ -259,12 +452,33 @@ object PatchesRepository {
         source: PatchSource,
         password: String? = null,
         backupBytes: Long = 0L,
+        onProgress: ((PatchScanProgress) -> Unit)? = null,
+        control: PatchScanControl? = null,
+        nameContents: Boolean = true,
     ): PatchPlan {
         val context = appContext ?: throw IllegalStateException(
             "PatchesRepository.init(context) was not called",
         )
         val scratch = File(context.cacheDir, "patch-scan")
-        return PatchScanner(scratch).scan(source, backupBytes)
+        val plan = PatchScanner(scratch, onProgress, control, nameContents = nameContents)
+            .scan(source, backupBytes)
+        // The contents verdicts, one line per component, so a scan that
+        // leaves components unknown is diagnosable from the log alone:
+        // category, sampled inner prefixes, or the sampling failure.
+        for (cpk in plan.cpks) {
+            val verdict = cpk.verdict
+            EventLog.note(
+                context,
+                "patch.contents",
+                "name" to cpk.innerName,
+                "category" to (verdict?.category?.name ?: "UNSAMPLED"),
+                "shares" to (verdict?.encode() ?: ""),
+                "unknown" to (verdict?.unknownPrefixes
+                    ?.joinToString(",") { "${it.first}:${it.second}" } ?: ""),
+                "diagnostic" to (cpk.diagnostic?.logText() ?: ""),
+            )
+        }
+        return plan
     }
 
     fun space(
@@ -292,11 +506,30 @@ object PatchesRepository {
         return total
     }
 
-    fun isInstalling(context: Context): Boolean {
-        val root = gameRoot(context)
-        if (root == null) return PatchInstaller.busy()
-        return PatchInstaller.pending(root)
+    /** Why Play is held, so the launcher can say the true thing. */
+    enum class PatchGate { READY, RUNNING, RECOVERING, NEEDS_ATTENTION }
+
+    fun patchGate(context: Context): PatchGate {
+        // The service scans before the installer takes its lock; that whole
+        // run holds Play, not only the swap at the end of it.
+        if (PatchInstallService.runningNow || PatchInstaller.busy()) {
+            return PatchGate.RUNNING
+        }
+        val root = gameRoot(context) ?: return PatchGate.READY
+        return when (PatchInstaller.pendingState(root)) {
+            PatchInstaller.Pending.NONE -> PatchGate.READY
+            PatchInstaller.Pending.LIVE -> PatchGate.RUNNING
+            PatchInstaller.Pending.STALE ->
+                if (lastRecoveryReport?.problems?.isNotEmpty() == true) {
+                    PatchGate.NEEDS_ATTENTION
+                } else {
+                    PatchGate.RECOVERING
+                }
+        }
     }
+
+    fun isInstalling(context: Context): Boolean =
+        patchGate(context) != PatchGate.READY
 
     /** Called from the Application on a background thread. */
     fun recover() {
@@ -308,7 +541,9 @@ object PatchesRepository {
         val report = synchronized(recoveryLock) {
             runCatching { PatchInstaller(root).recover() }.getOrNull()
         }
-        lastRecoveryReport = report
+        // A busy answer says nothing about the journal; keep the report
+        // that does. A clean pass clears an older problem verdict.
+        if (report != null && !report.busy) lastRecoveryReport = report
         // The installer wrote the same facts to recovery.properties in the game
         // root; the log line is what makes them findable without adb.
         if (report != null && (report.changed || report.problems.isNotEmpty())) {
@@ -332,6 +567,64 @@ object PatchesRepository {
     fun recoveryReport(): RecoveryReport? = lastRecoveryReport
 
     // ---- operations ------------------------------------------------------
+
+    /**
+     * Turns installed components on or off without reinstalling: the files
+     * stay, only the DpFileList is rebuilt to name the enabled ones, in
+     * their original order. Everything off removes the list and the game
+     * loads none of the patch; the recorded order brings it all back.
+     */
+    fun setPatchContents(
+        enabledNames: Set<String>,
+        context: Context? = appContext,
+    ): OperationResult {
+        val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
+        if (SaveBackup.gameRunning(ctx)) {
+            return OperationResult(Failure.GAME_RUNNING, "quit the game first")
+        }
+        if (patchGate(ctx) != PatchGate.READY) {
+            return OperationResult(Failure.BUSY, "another patch operation is running")
+        }
+        val root = gameRoot(ctx)
+            ?: return OperationResult(Failure.NO_GAME_FOLDER, "no game folder")
+        val dir = File(root, InstallSlot.PATCH.relativePath)
+        if (!dir.isDirectory) {
+            return OperationResult(Failure.FAILED, "no patch is installed")
+        }
+        val meta = runCatching { PatchStateStore.read(root) }.getOrDefault(Properties())
+        val applied = try {
+            InstalledPatchContents.apply(
+                dir,
+                enabledNames,
+                meta.getProperty("patch.contents"),
+            )
+        } catch (t: Throwable) {
+            return OperationResult(Failure.FAILED, t.message ?: t.toString())
+        }
+        // The list is part of the install's identity: record the new one
+        // (or its absence) so the next read does not call this folder
+        // stale for a change the player just asked for.
+        val values = LinkedHashMap<String, String>()
+        values["patch.contents"] = applied.record
+        val remove = HashSet<String>()
+        if (applied.dpBytes != null) {
+            values["patch.dpBytes"] = applied.dpBytes.size.toString()
+            values["patch.dpSha256"] = sha256(applied.dpBytes)
+        } else {
+            remove += "patch.dpBytes"
+            remove += "patch.dpSha256"
+        }
+        runCatching { PatchStateStore.update(root, values, remove) }
+        EventLog.note(
+            ctx,
+            "patch.contents",
+            "enabled" to applied.enabled.toString(),
+            "total" to applied.total.toString(),
+            "droppedMissing" to applied.droppedMissing.size.toString(),
+        )
+        PatchesDashboard.invalidate()
+        return OperationResult()
+    }
 
     fun removePatch(context: Context? = appContext): OperationResult {
         val ctx = context ?: return OperationResult(Failure.NO_GAME_FOLDER)
@@ -418,6 +711,8 @@ object PatchesRepository {
     // so the temp-dir tests drive it directly.
 
     private data class PatchContent(
+        val contents: List<InstalledContentItem>,
+        val contentsReadable: Boolean,
         val layout: PatchLayout,
         val cpks: Int,
         val bytes: Long,
@@ -465,7 +760,7 @@ object PatchesRepository {
      * is judged.
      */
     fun inspectPatch(dir: File, meta: Properties = Properties()): PatchData? {
-        val content = scanPatch(dir)
+        val content = scanPatch(dir, meta.getProperty("patch.contents"))
         if (content.layout == PatchLayout.ABSENT || content.layout == PatchLayout.EMPTY) {
             return null
         }
@@ -525,6 +820,8 @@ object PatchesRepository {
             dpSha256 = content.dpSha256,
             sourceLabel = sourceLabel,
             layout = content.layout,
+            contents = content.contents,
+            contentsReadable = content.contentsReadable,
         )
     }
 
@@ -580,7 +877,7 @@ object PatchesRepository {
         )
     }
 
-    private fun scanPatch(dir: File): PatchContent {
+    private fun scanPatch(dir: File, contentsRecord: String? = null): PatchContent {
         val layout = patchLayout(dir)
         val files = if (dir.isDirectory) {
             dir.listFiles()?.filter { it.isFile } ?: emptyList()
@@ -601,10 +898,16 @@ object PatchesRepository {
         // and every CPK is at least a header with the right magic. A CPK cut
         // short keeps its "CPK " magic, which is why size is checked against
         // the recorded manifest below instead of trusting the four bytes.
-        var structural = layout == PatchLayout.WITH_DP &&
-            dpData != null && entries != null && entries.isNotEmpty()
-        if (structural) {
-            structural = entries!!.all { record ->
+        val contents = InstalledPatchContents.read(dir, contentsRecord)
+        // Everything turned off is a state the player chose, not damage:
+        // no list, every CPK still here and named in the recorded order.
+        val allOff = layout == PatchLayout.NO_DP && contents != null &&
+            contents.isNotEmpty() && contents.none { it.enabled } &&
+            contentsRecord != null
+        var structural = (layout == PatchLayout.WITH_DP &&
+            dpData != null && entries != null && entries.isNotEmpty()) || allOff
+        if (structural && entries != null) {
+            structural = entries.all { record ->
                 sizes.containsKey(record.name.lowercase(Locale.US))
             }
         }
@@ -615,6 +918,8 @@ object PatchesRepository {
         }
 
         return PatchContent(
+            contents = contents ?: emptyList(),
+            contentsReadable = contents != null,
             layout = layout,
             cpks = cpks.size,
             bytes = cpks.sumOf { it.length() },
@@ -803,7 +1108,7 @@ object PatchesRepository {
         BackupPolicy.NONE -> InstallBackupPolicy.NONE
     }
 
-    private const val MAX_DP_FILE_BYTES = 64 * 1024
+    private const val MAX_DP_FILE_BYTES = 1024 * 1024
     private const val INF_PREFIX_BYTES = 384
     private const val MIN_CPK_BYTES = 16L
     private const val DP_FILE_LIST = "DpFileList.bin"

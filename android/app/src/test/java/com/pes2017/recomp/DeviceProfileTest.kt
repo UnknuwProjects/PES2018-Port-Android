@@ -176,15 +176,22 @@ class DeviceProfileTest {
             }
             // The shared bundle, stated once in DeviceProfile.
             assertEquals(1.0f, p.resolutionScale)
-            assertEquals(0, p.textureBudgetMB)
+            assertTrue(p.textureBudgetMB in 384..1920)
+            assertEquals(0, p.textureBudgetMB % 128)
             assertTrue(p.perfHint)
             assertTrue(p.prefer60Hz)
             assertTrue(p.testingCrowdReduced)
             assertTrue(p.cpuAffinity)
             assertTrue(p.displayPacing)
-            assertFalse(p.force60Fps)
+            // Every preset locks its own limit: 30 on the weakest
+            // and Mali Medium, 60 above. All but Maxed also take the
+            // two allocation-only switches; Maxed adapts nothing.
+            val maxed = p === all.last()
+            assertTrue(p.lockFps)
+            assertTrue(p.fpsLimit == 30 || p.fpsLimit == 60)
+            assertEquals(!maxed, p.bindless)
+            assertEquals(!maxed, p.uploadTrim)
             // Unproven experiments are off in every preset.
-            assertFalse(p.bindless)
             assertFalse(p.hudFit)
             assertFalse(p.guestCpu)
             assertFalse(p.leanBarriers)
@@ -192,8 +199,26 @@ class DeviceProfileTest {
             assertFalse(p.deepQueue)
             assertFalse(p.ambientCull)
             assertFalse(p.constTrim)
-            assertFalse(p.uploadTrim)
         }
+    }
+
+    /** The FPS slider runs 30..165, then unlimited; frame generation pairs only with 30. */
+    @Test
+    fun fpsSliderReachesPast120ToUnlimited() {
+        assertEquals(30, DeviceProfile.fpsForSlider(0))
+        assertEquals(60, DeviceProfile.fpsForSlider(30))
+        assertEquals(120, DeviceProfile.fpsForSlider(90))
+        assertEquals(144, DeviceProfile.fpsForSlider(114))
+        assertEquals(165, DeviceProfile.fpsForSlider(135))
+        assertEquals(DeviceProfile.FPS_UNLIMITED, DeviceProfile.fpsForSlider(136))
+        for (fps in listOf(30, 60, 90, 120, 144, 165, 0)) {
+            assertEquals(fps, DeviceProfile.fpsForSlider(DeviceProfile.sliderForFps(fps)))
+        }
+        assertEquals(0, DeviceProfile.validFpsLimit(0))
+        assertEquals(165, DeviceProfile.validFpsLimit(240))
+        assertEquals(30 to true, DeviceProfile.effectiveFrameRate(30, true))
+        assertEquals(120 to false, DeviceProfile.effectiveFrameRate(120, true))
+        assertEquals(0 to false, DeviceProfile.effectiveFrameRate(0, true))
     }
 
     /** Potato and Low keep the picture sharp: FSR at its sharpest, quality switches on. */
@@ -214,17 +239,15 @@ class DeviceProfileTest {
     }
 
     /**
-     * Force 60 means the game's own 60: limit 60, frame generation
-     * off, whatever the preset paired. Off hands the stored pairing
-     * back exactly.
+     * The picked limit is the rate: frame generation only pairs
+     * with 30, and 45/60 are real frames it must not swallow.
      */
     @Test
-    fun force60MeansTheGamesOwnFrames() {
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 30, true))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 45, false))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(true, 60, false))
-        assertEquals(30 to true, DeviceProfile.effectiveFrameRate(false, 30, true))
-        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(false, 45, false))
-        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(false, 60, false))
+    fun pickedLimitIsTheRate() {
+        assertEquals(30 to true, DeviceProfile.effectiveFrameRate(30, true))
+        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(45, false))
+        assertEquals(45 to false, DeviceProfile.effectiveFrameRate(45, true))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(60, true))
+        assertEquals(60 to false, DeviceProfile.effectiveFrameRate(60, false))
     }
 }

@@ -47,8 +47,8 @@ class BackupSidecarTest {
 
         // The install itself records the identity a later read verifies.
         val installed = read(File(f.root, "patch-state.properties"))
-        assertEquals(f.plan.dpFileList.size.toString(), installed.getProperty("patch.dpBytes"))
-        assertEquals(f.plan.dpFileList.sha256, installed.getProperty("patch.dpSha256"))
+        assertEquals(f.plan.dpFileList!!.size.toString(), installed.getProperty("patch.dpBytes"))
+        assertEquals(f.plan.dpFileList!!.sha256, installed.getProperty("patch.dpSha256"))
         assertTrue(
             installed.getProperty("patch.manifest").orEmpty().contains("FL 1.cpk:"),
         )

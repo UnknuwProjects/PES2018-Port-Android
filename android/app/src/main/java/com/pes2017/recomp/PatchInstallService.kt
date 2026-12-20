@@ -18,6 +18,8 @@ import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.ContextCompat
 import com.pes2017.recomp.patch.PatchPlan
+import com.pes2017.recomp.patch.PatchScanControl
+import com.pes2017.recomp.patch.PatchScanFailure
 import com.pes2017.recomp.patch.PatchSource
 import com.pes2017.recomp.patch.PatchSourceException
 import com.pes2017.recomp.patch.PatchScanException
@@ -141,6 +143,10 @@ class PatchInstallService : Service() {
     @Volatile
     private var lastFile = ""
 
+    /** The re-scan inside an install, so the cancel action reaches it too. */
+    @Volatile
+    private var scanControl: PatchScanControl? = null
+
     /**
      * The exact counters from the last progress value. The terminal record must
      * repeat them: a run stopped at the 85% staging cap has real bytes behind
@@ -195,7 +201,16 @@ class PatchInstallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
             cancelled.set(true)
-            if (running) notify(getString(R.string.patch_install_stopping), lastNotificationPercent, true)
+            scanControl?.cancel()
+            if (running) {
+                notify(getString(R.string.patch_install_stopping), lastNotificationPercent, true)
+            } else if (!working) {
+                // Nothing behind this cancel: do not stay started, and take
+                // any stale progress entry out of the shade with us.
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                cancelNotification()
+                runCatching { stopSelf() }
+            }
             return START_NOT_STICKY
         }
         if (running) {
@@ -251,6 +266,10 @@ class PatchInstallService : Service() {
             patch = intent.getBooleanExtra(EXTRA_PATCH, true),
             editedData = intent.getBooleanExtra(EXTRA_EDIT, true),
             system = intent.getBooleanExtra(EXTRA_SYSTEM, false),
+            // Absent means every component; present (even empty) is the
+            // exact set the summary screen ticked.
+            cpkNames = intent.getStringArrayListExtra(EXTRA_CPKS)?.toSet(),
+            moveSource = intent.getBooleanExtra(EXTRA_MOVE, false),
         )
         val policy = runCatching {
             PatchesRepository.BackupPolicy.valueOf(
@@ -292,7 +311,8 @@ class PatchInstallService : Service() {
         startForegroundCompat(buildNotification(getString(R.string.patch_install_phase_preparing), 0, true))
         acquireWakeLock()
         publish(start)
-        executor.execute { work(spec, selection, policy) }
+        val fastScan = intent.getBooleanExtra(EXTRA_FAST_SCAN, false)
+        executor.execute { work(spec, selection, policy, fastScan) }
         return START_NOT_STICKY
     }
 
@@ -300,6 +320,7 @@ class PatchInstallService : Service() {
         spec: PatchSourceSpec,
         selection: InstallSelection,
         policy: PatchesRepository.BackupPolicy,
+        fastScan: Boolean = false,
     ) {
         // The start marker is written before anything is scanned: a kill during
         // the scan must not look like a run that never began, and a heartbeat
@@ -307,6 +328,10 @@ class PatchInstallService : Service() {
         // comes after the scan, where the plan's size is known.
         PatchInstallLiveStore.clear(runRoot)
         writeRunning(InstallPhase.PREPARING, 0, "")
+        // Move deletes the source archive, so it is only honoured for a
+        // complete install: a partial component selection leaves the
+        // uninstalled components inside that archive.
+        var moveAllowed = selection.moveSource
         try {
             var source: PatchSource? = null
             val result = try {
@@ -327,15 +352,57 @@ class PatchInstallService : Service() {
                             ),
                         )
                     source = spec.open(this)
-                    val scanning = InstallProgress(InstallPhase.SCANNING, 0, spec.displayName)
+                    val scanning = InstallProgress(InstallPhase.SCANNING, -1, spec.displayName)
                     onProgress(scanning)
-                    publish(Snapshot(scanning, null, true))
-                    val plan = PatchesRepository.scan(
-                        source,
-                        spec.password,
-                        PatchesRepository.backupBytes(selection),
-                    )
+                    publish(Snapshot(scanning, null, true)) {
+                        updateNotification(scanning)
+                    }
+                    // Move is only honoured for one archive file. The fast
+                    // path could not know the part count before opening the
+                    // source, so it is settled here, before anything moves.
+                    if (!spec.moveEligible(source.partCount)) moveAllowed = false
+                    val control = PatchScanControl()
+                    scanControl = control
+                    if (cancelled.get()) control.cancel()
+                    val plan = try {
+                        PatchesRepository.scan(
+                            source,
+                            spec.password,
+                            PatchesRepository.backupBytes(selection),
+                            onProgress = { tick ->
+                                // One value for the screen and the
+                                // notification: the percent outside the
+                                // launcher is the percent on it.
+                                // The scan percent is per entry and
+                                // resets on every file, while staging is
+                                // an overall 0-85: showing the entry
+                                // percent here made the bar jump back to
+                                // 0 after scanning. Indeterminate on both
+                                // screen and notification until staging
+                                // knows the whole work total.
+                                val value = InstallProgress(
+                                    InstallPhase.SCANNING,
+                                    -1,
+                                    tick.entryName,
+                                    tick.bytesRead,
+                                    0L,
+                                )
+                                onProgress(value)
+                                publish(Snapshot(value, null, true)) {
+                                    updateNotification(value)
+                                }
+                            },
+                            control = control,
+                            // Fast means no category naming, never less
+                            // validation: packages, saves, lists, space,
+                            // backup and rollback all still run.
+                            nameContents = !fastScan,
+                        )
+                    } finally {
+                        scanControl = null
+                    }
                     rememberPlan(plan)
+                    if (selection.isPartialComponents(plan)) moveAllowed = false
                     val filtered = selection.availableIn(plan)
                     EventLog.note(
                         this,
@@ -387,14 +454,19 @@ class PatchInstallService : Service() {
                                 // writes must be the last word in the file, so
                                 // it comes after the running marker.
                                 if (value.phase == InstallPhase.CLEANING) markCommitted()
-                                publish(Snapshot(value, null, true))
-                                updateNotification(value)
+                                publish(Snapshot(value, null, true)) {
+                                    updateNotification(value)
+                                }
                             },
                         )
                     }
                 }
             } catch (e: PatchScanException) {
-                InstallResult.Failed(InstallFailure.SOURCE, e.message ?: e.toString())
+                if (e.failure == PatchScanFailure.CANCELLED) {
+                    InstallResult.Cancelled(restored = true, detail = e.message.orEmpty())
+                } else {
+                    InstallResult.Failed(InstallFailure.SOURCE, e.message ?: e.toString())
+                }
             } catch (e: PatchSourceException) {
                 InstallResult.Failed(InstallFailure.SOURCE, e.message ?: e.toString())
             } catch (t: Throwable) {
@@ -402,7 +474,27 @@ class PatchInstallService : Service() {
             } finally {
                 runCatching { source?.close() }
             }
-            finish(result)
+            // The move half of copy/move, and only here: the install has
+            // committed and been verified, the source is closed, and a
+            // failure or cancel above never reaches this line with a
+            // Success. A refused delete does not undo the install; it is
+            // reported on the result instead.
+            val finalResult = if (result is InstallResult.Success && selection.moveSource) {
+                val deleted = moveAllowed && spec.deleteSource(this)
+                EventLog.note(
+                    this,
+                    if (deleted) "install.source_deleted" else "install.source_kept",
+                    "id" to installId.orEmpty(),
+                    "source" to spec.displayName,
+                )
+                result.copy(
+                    sourceMoved = deleted,
+                    sourceDeleteFailed = !deleted,
+                )
+            } else {
+                result
+            }
+            finish(finalResult)
         } finally {
             working = false
         }
@@ -435,16 +527,14 @@ class PatchInstallService : Service() {
         PatchInstallLiveStore.clear(runRoot)
         PatchesRepository.unpinRoot()
         releaseWakeLock()
-        val text = when (result) {
-            is InstallResult.Success -> getString(R.string.patch_install_done)
-            is InstallResult.Cancelled -> getString(R.string.patch_import_result_cancelled)
-            is InstallResult.Failed -> getString(R.string.patch_import_result_failed)
-        }
-        runCatching { notify(text, 100, false) }
+        // The progress notification goes away the moment the install
+        // finishes; the result itself is on the screen and in the
+        // terminal record, not lingering in the shade.
         if (!destroyed) {
-            // DETACH keeps the result notification after the service goes away;
-            // REMOVE deleted it in the same frame it was posted.
-            runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        }
+        cancelNotification()
+        if (!destroyed) {
             runCatching { stopSelf() }
         }
     }
@@ -484,6 +574,7 @@ class PatchInstallService : Service() {
         // If the worker already reported, running is false and this is a no-op.
         // Otherwise publish what the files say, never the last percentage.
         publishStop(getString(R.string.patch_install_stopped_unexpectedly))
+        cancelNotification()
         cancelled.set(true)
         running = false
         runningNow = false
@@ -529,7 +620,6 @@ class PatchInstallService : Service() {
             )
             writeTerminal(record)
             logResult(record)
-            runCatching { notify(getString(R.string.patch_install_done), 100, false) }
         } else {
             // A stopped run must read as stopped: no progress, no result that
             // claims the slots were replaced.
@@ -545,15 +635,15 @@ class PatchInstallService : Service() {
             )
             writeTerminal(record)
             logResult(record)
-            runCatching { notify(message, 100, false) }
         }
         // After the terminal record, never before: a death in between must leave
         // the record, not only a deleted heartbeat.
         PatchInstallLiveStore.clear(runRoot)
-        runCatching { stopForeground(STOP_FOREGROUND_DETACH) }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        cancelNotification()
     }
 
-    private fun publish(value: Snapshot) {
+    private fun publish(value: Snapshot, after: (() -> Unit)? = null) {
         value.progress?.let { lastPhase = it.phase }
         snapshot = value
         lastSnapshot = value
@@ -561,6 +651,9 @@ class PatchInstallService : Service() {
             listeners.forEach { listener ->
                 runCatching { listener(value) }
             }
+            // Same main-thread step as the screen update, so the
+            // notification never shows a tick the screen has not.
+            runCatching { after?.invoke() }
         }
     }
 
@@ -588,7 +681,16 @@ class PatchInstallService : Service() {
             is InstallResult.Success -> recordOf(
                 PatchInstallResultStore.State.SUCCESS,
                 phase,
-                getString(R.string.patch_install_done),
+                listOfNotNull(
+                    getString(R.string.patch_install_done),
+                    when {
+                        result.sourceMoved ->
+                            getString(R.string.patch_import_source_moved)
+                        result.sourceDeleteFailed ->
+                            getString(R.string.patch_import_source_kept)
+                        else -> null
+                    },
+                ).joinToString(" "),
                 result.slots,
                 result.bytes,
             )
@@ -705,8 +807,8 @@ class PatchInstallService : Service() {
         sourceKind = plan.sourceKind.name
         planCpks = plan.cpks.size
         planBytes = plan.stagingBytes
-        dpBytes = plan.dpFileList.size
-        dpEntries = plan.dpFileList.entries.size
+        dpBytes = plan.dpFileList?.size ?: 0
+        dpEntries = plan.dpFileList?.entries?.size ?: 0
     }
 
     /**
@@ -853,6 +955,7 @@ class PatchInstallService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(getString(R.string.patch_install_notification_title))
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
             .setOngoing(busy)
@@ -869,7 +972,7 @@ class PatchInstallService : Service() {
                 .addAction(
                     Notification.Action.Builder(
                         Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
-                        getString(R.string.patch_import_stop),
+                        getString(R.string.cancel),
                         stop,
                     ).build(),
                 )
@@ -880,22 +983,17 @@ class PatchInstallService : Service() {
 
     private fun updateNotification(progress: InstallProgress) {
         if (!running) return
-        if (progress.phase != InstallPhase.STAGING &&
-            progress.phase != InstallPhase.VERIFYING &&
-            progress.phase != InstallPhase.SWAPPING
-        ) {
-            return
-        }
         val detail = progress.detail.trim()
         val file = detail.substringAfterLast('/').substringAfterLast('\\')
-        val text = if (file.isEmpty()) {
-            getString(
+        val text = when {
+            progress.percent < 0 && file.isEmpty() -> phaseLabel(progress.phase)
+            progress.percent < 0 -> "${phaseLabel(progress.phase)}\n$file"
+            file.isEmpty() -> getString(
                 R.string.patch_install_notification_progress_no_file,
                 phaseLabel(progress.phase),
                 progress.percent,
             )
-        } else {
-            getString(
+            else -> getString(
                 R.string.patch_install_notification_progress,
                 phaseLabel(progress.phase),
                 progress.percent,
@@ -911,6 +1009,11 @@ class PatchInstallService : Service() {
     private fun notify(text: String, percent: Int, busy: Boolean) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         runCatching { manager.notify(NOTIFICATION_ID, buildNotification(text, percent, busy)) }
+    }
+
+    private fun cancelNotification() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { manager.cancel(NOTIFICATION_ID) }
     }
 
     private fun phaseLabel(phase: InstallPhase): String = getString(
@@ -943,7 +1046,9 @@ class PatchInstallService : Service() {
 
     companion object {
         private const val CHANNEL = "pes17-patch-install"
-        private const val NOTIFICATION_ID = 0x5041
+        // Separate from the scan service so each service can remove its
+        // own finished notification without touching the other's progress.
+        internal const val NOTIFICATION_ID = 0x5042
         private const val WAKE_LOCK = "pes17:patch-install"
 
         /** A heartbeat at most once a second, and at least once every five. */
@@ -956,6 +1061,9 @@ class PatchInstallService : Service() {
         private const val EXTRA_EDIT = "patch_install.edit"
         private const val EXTRA_SYSTEM = "patch_install.system"
         private const val EXTRA_POLICY = "patch_install.policy"
+        private const val EXTRA_CPKS = "patch_install.cpks"
+        private const val EXTRA_MOVE = "patch_install.move"
+        private const val EXTRA_FAST_SCAN = "patch_install.fast_scan"
 
         @Volatile
         var runningNow: Boolean = false
@@ -970,6 +1078,7 @@ class PatchInstallService : Service() {
             spec: PatchSourceSpec,
             selection: InstallSelection,
             policy: PatchesRepository.BackupPolicy,
+            fastScan: Boolean = false,
         ) {
             val intent = spec.put(
                 Intent(context, PatchInstallService::class.java).setAction(ACTION_START),
@@ -978,6 +1087,11 @@ class PatchInstallService : Service() {
             intent.putExtra(EXTRA_EDIT, selection.editedData)
             intent.putExtra(EXTRA_SYSTEM, selection.system)
             intent.putExtra(EXTRA_POLICY, policy.name)
+            selection.cpkNames?.let {
+                intent.putStringArrayListExtra(EXTRA_CPKS, ArrayList(it))
+            }
+            intent.putExtra(EXTRA_MOVE, selection.moveSource)
+            intent.putExtra(EXTRA_FAST_SCAN, fastScan)
             ContextCompat.startForegroundService(context, intent)
         }
 

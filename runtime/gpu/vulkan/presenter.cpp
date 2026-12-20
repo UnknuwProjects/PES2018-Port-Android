@@ -732,9 +732,9 @@ namespace
     void Waiter();
 
     // The guest's blank follows the display when the display runs at the
-    // console's 60 Hz and the device can say when a present reaches it. A
-    // display at another rate cannot show 60 frames a second evenly anyway,
-    // and the title keeps its own 60.
+    // console's 60 Hz and the device can say when a present reaches it.
+    // Above a 60 limit (or unlimited) it runs at the chosen rate capped
+    // by the display's refresh instead (GuestBlankPeriod).
     void FollowTheDisplay()
     {
         double hz = 0;
@@ -800,8 +800,8 @@ namespace
             LOGI("vulkan: the display runs at %.4f Hz; the guest's blank follows it", hz);
         }
         else
-            LOGI("vulkan: the display runs at %.3f Hz, not 60; the guest's blank keeps its own"
-                 " clock", hz);
+            LOGI("vulkan: the display runs at %.3f Hz; the guest's blank follows it only "
+                 "above a 60 fps limit, and keeps its own 60 Hz clock at or under it", hz);
         g.waiter = std::thread(Waiter);
     }
 
@@ -853,8 +853,7 @@ namespace
         g.shownPeriodNs.store(int64_t(g.periodNs), std::memory_order_relaxed);
         g.buffered += (behind - g.buffered) / 16.0;
         g.behindCount[std::min<uint64_t>(uint64_t(behind), 3)]++;
-        if (!g.nominalNs) return;
-        const double stretch = g.buffered > 1.5 ? kNudge : 0.0;
+        const double stretch = g.nominalNs && g.buffered > 1.5 ? kNudge : 0.0;
         (stretch > 0 ? g.stretched : g.shownOnTime)++;
         g.guestPeriodNs.store(uint64_t(g.periodNs * (1.0 + stretch)), std::memory_order_relaxed);
         g.guestPeriodAt.store(at, std::memory_order_relaxed);
@@ -1981,7 +1980,24 @@ uint64_t vk::GuestBlankPeriod()
     // yet): there is no display clock to follow.
     if (!period || Nanoseconds() - g.guestPeriodAt.load(std::memory_order_relaxed) > 500'000'000)
         return 0;
-    return period;
+    const uint32_t limit = frame_rate::Limit();
+    if (limit != 0 && limit <= frame_rate::kConsole)
+        // At or under 60 only a 60 Hz display is followed; another rate
+        // keeps the title's own 60 Hz blank.
+        return g.nominalNs ? period : 0;
+    // Above 60 (or unlimited): the blank runs at the chosen rate, never
+    // faster than the display can show. The title's flip retires one
+    // frame a blank, so this is what lets it draw past 60 at all.
+    uint64_t display = uint64_t(g.shownPeriodNs.load(std::memory_order_relaxed));
+#ifdef PES17_ANDROID
+    // The mode can switch after the presenter started (the panel asking
+    // for 120 Hz live); the app reports the new rate on the surface.
+    if (const double hz = android::RefreshHz(); hz > 20.0)
+        display = uint64_t(1e9 / hz);
+#endif
+    if (!limit) return display ? display : period;
+    const uint64_t wanted = 1'000'000'000ull / limit;
+    return display ? std::max(wanted, display) : wanted;
 }
 
 // The window thread has to stop before anything that owns an image it might be

@@ -448,17 +448,17 @@
                         android:text="@string/fps_limit_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/force60"
+                        android:id="@+id/lock_fps"
                         style="@style/SettingSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/force_60" />
+                        android:text="@string/lock_fps" />
 
                     <TextView
                         style="@style/SettingHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/force_60_hint" />
+                        android:text="@string/lock_fps_hint" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/prefer60"
@@ -728,6 +728,32 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/load_scale_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/gpu_dynres"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_gpu_dynres" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_gpu_dynres_hint" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/dynres_quality"
+                        style="@style/SettingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality" />
+
+                    <TextView
+                        style="@style/SettingHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/testing_dynres_quality_hint" />
 
                 </LinearLayout>
 
@@ -1034,6 +1060,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/settings_install_hint" />
+
 
                     <Button
                         android:id="@+id/change_folder"

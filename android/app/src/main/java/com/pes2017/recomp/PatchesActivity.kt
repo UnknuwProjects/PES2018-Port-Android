@@ -4,10 +4,22 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.documentfile.provider.DocumentFile
+import com.pes2017.recomp.patch.CpkWriteEntry
+import com.pes2017.recomp.patch.CpkWriter
+import com.pes2017.recomp.patch.CpkThumbnail
+import com.pes2017.recomp.patch.CpkThumbnails
+import com.pes2017.recomp.patch.CustomPatchTemplates
+import com.pes2017.recomp.patch.InstalledContentItem
+import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContentVerdict
+import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchFormat
 import com.pes2017.recomp.patch.PatchesDashboard
 import java.io.File
@@ -40,6 +52,28 @@ class PatchesActivity : LocalizedActivity() {
     private lateinit var patchReplace: Button
     private lateinit var patchRestore: Button
     private lateinit var patchRemove: Button
+    private lateinit var contentsHeading: TextView
+    private lateinit var contentsHint: TextView
+    private lateinit var contentsUnreadable: TextView
+    private lateinit var contentsKeepStock: Button
+    private lateinit var contentsGroup: LinearLayout
+    private lateinit var contentsActions: View
+    private lateinit var contentsApply: Button
+
+    /** One switch per installed CPK, keyed by file name. */
+    private val contentSwitches = LinkedHashMap<String, SwitchCompat>()
+    private val contentCategories = HashMap<String, PatchContentCategory>()
+    private val contentVerdicts = HashMap<String, PatchContentVerdict?>()
+    private val contentCategorySwitches =
+        HashMap<PatchContentCategory, SwitchCompat>()
+    private var syncingContents = false
+
+    /**
+     * The contents signature last drawn. A refresh that reads the same
+     * folder must not rebuild the switches and throw away toggles the
+     * player has not applied yet.
+     */
+    private var contentsSignature: String? = null
 
     private lateinit var editBadge: TextView
     private lateinit var editName: TextView
@@ -76,6 +110,161 @@ class PatchesActivity : LocalizedActivity() {
         refresh()
     }
 
+    /** Folder of loose DDS/BIN files for the player's own patch. */
+    private val customPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        if (SaveBackup.gameRunning(this)) {
+            message(getString(R.string.patches_game_running))
+            return@registerForActivityResult
+        }
+        thread(name = "custom-patch-scan", isDaemon = true) {
+            val entries = try {
+                val root = DocumentFile.fromTreeUri(this, uri)
+                    ?: throw IllegalStateException("folder cannot be read")
+                val found = ArrayList<CpkWriteEntry>()
+                fun walk(dir: DocumentFile, prefix: String) {
+                    for (child in dir.listFiles()) {
+                        val name = child.name ?: continue
+                        val path = if (prefix.isEmpty()) name else "$prefix/$name"
+                        when {
+                            child.isDirectory -> walk(child, path)
+                            child.isFile -> found.add(
+                                CpkWriteEntry(path, child.length()) {
+                                    contentResolver.openInputStream(child.uri)
+                                        ?: throw IllegalStateException(
+                                            "cannot open $path",
+                                        )
+                                },
+                            )
+                        }
+                    }
+                }
+                walk(root, "")
+                // A folder picked at common/ itself still works.
+                val rooted = if (
+                    found.isNotEmpty() &&
+                    found.none { it.path.startsWith("common/", true) }
+                ) {
+                    found.map { it.copy(path = "common/" + it.path) }
+                } else {
+                    found
+                }
+                CpkWriter.validate(rooted)
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        message(t.message ?: t.toString())
+                    }
+                }
+                return@thread
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val previewThumbs = entries
+                    .filter {
+                        it.size <= CpkThumbnails.MAX_IMAGE_BYTES &&
+                            (it.path.endsWith(".dds", true) ||
+                                it.path.endsWith(".png", true) ||
+                                it.path.endsWith(".jpg", true))
+                    }
+                    .take(CpkThumbnails.MAX_THUMBNAILS)
+                    .mapNotNull { entry ->
+                        runCatching {
+                            CpkThumbnail(
+                                entry.path,
+                                entry.open().use { it.readBytes() },
+                            )
+                        }.getOrNull()
+                    }
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.patches_custom_title)
+                    .apply {
+                        PatchThumbnailBitmaps.strip(
+                            this@PatchesActivity, previewThumbs,
+                        )?.let { setView(it) }
+                    }
+                    .setMessage(
+                        getString(
+                            R.string.patches_custom_body,
+                            entries.size,
+                            PatchFormat.formatBytes(entries.sumOf { it.size }),
+                        ) + "\n\n" + CustomPatchTemplates.preview(entries)
+                            .joinToString("\n") { (category, count, bytes) ->
+                                "$category · $count · " +
+                                    PatchFormat.formatBytes(bytes)
+                            } + "\n\n" +
+                            entries.take(8).joinToString("\n") { it.path } +
+                            if (entries.size > 8) "\n…" else "",
+                    )
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.patches_custom_build) { _, _ ->
+                        runOperation(
+                            message = getString(R.string.patches_working),
+                            action = {
+                                PatchesRepository.buildCustomPatch(entries, this)
+                            },
+                            onSuccess = {
+                                contentsSignature = null
+                                refresh()
+                                Toast.makeText(
+                                    this,
+                                    R.string.patches_custom_done,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        )
+                    }
+                    .show()
+            }
+        }
+    }
+
+    /** A custom patch zip/CPK exported by this screen. */
+    private val customImportPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        if (SaveBackup.gameRunning(this)) {
+            message(getString(R.string.patches_game_running))
+            return@registerForActivityResult
+        }
+        thread(name = "custom-patch-import", isDaemon = true) {
+            val staged = try {
+                val name = DocumentFile.fromSingleUri(this, uri)?.name
+                    ?: "custom-patch.zip"
+                val out = File(cacheDir, "custom-patch-import/$name")
+                out.parentFile?.mkdirs()
+                contentResolver.openInputStream(uri)?.use { input ->
+                    out.outputStream().use { input.copyTo(it) }
+                } ?: throw IllegalStateException("cannot open the picked file")
+                out
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        message(t.message ?: t.toString())
+                    }
+                }
+                return@thread
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                runOperation(
+                    message = getString(R.string.patches_working),
+                    action = { PatchesRepository.importCustomPatch(staged, this) },
+                    onSuccess = {
+                        contentsSignature = null
+                        refresh()
+                        Toast.makeText(
+                            this, R.string.patches_custom_done, Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_patches)
@@ -101,6 +290,98 @@ class PatchesActivity : LocalizedActivity() {
         patchReplace = findViewById(R.id.patch_replace)
         patchRestore = findViewById(R.id.patch_restore)
         patchRemove = findViewById(R.id.patch_remove)
+        contentsHeading = findViewById(R.id.patch_contents_heading)
+        contentsHint = findViewById(R.id.patch_contents_hint)
+        contentsUnreadable = findViewById(R.id.patch_contents_unreadable)
+        contentsKeepStock = findViewById(R.id.patch_contents_keep_stock)
+        contentsGroup = findViewById(R.id.patch_contents_group)
+        contentsActions = findViewById(R.id.patch_contents_actions)
+        contentsApply = findViewById(R.id.patch_contents_apply)
+        contentsKeepStock.setOnClickListener {
+            setContentsChecked { name ->
+                PatchContents.keepStockOff(
+                    contentCategories[name] ?: PatchContentCategory.OTHER,
+                    contentVerdicts[name],
+                )
+            }
+        }
+        findViewById<Button>(R.id.patch_contents_all_on).setOnClickListener {
+            setContentsChecked { false }
+        }
+        contentsApply.setOnClickListener { applyContents() }
+        findViewById<Button>(R.id.patch_custom_build).setOnClickListener {
+            if (SaveBackup.gameRunning(this)) {
+                message(getString(R.string.patches_game_running))
+            } else {
+                customPicker.launch(null)
+            }
+        }
+
+
+        findViewById<Button>(R.id.patch_custom_templates).setOnClickListener {
+            val text = CustomPatchTemplates.all.joinToString("\n\n") { template ->
+                template.id.uppercase() + "\n" + template.folder + "\n" +
+                    template.examples.joinToString("\n") + "\n" + template.note
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.patches_custom_templates)
+                .setMessage(text)
+                .setPositiveButton(R.string.close, null)
+                .show()
+        }
+        findViewById<Button>(R.id.patch_custom_import).setOnClickListener {
+            if (SaveBackup.gameRunning(this)) {
+                message(getString(R.string.patches_game_running))
+            } else {
+                customImportPicker.launch(arrayOf("*/*"))
+            }
+        }
+        findViewById<Button>(R.id.patch_custom_export).setOnClickListener {
+            thread(name = "custom-patch-export", isDaemon = true) {
+                val (result, file) = PatchesRepository.exportCustomPatch(this)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (!handle(result) || file == null) return@runOnUiThread
+                    Toast.makeText(
+                        this, file.path, Toast.LENGTH_LONG,
+                    ).show()
+                    // Stage in cache for the share sheet; the Download
+                    // copy stays where the player can find it.
+                    val staged = File(cacheDir, "diagnostics-share/" + file.name)
+                    runCatching {
+                        staged.parentFile?.mkdirs()
+                        file.copyTo(staged, overwrite = true)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this, packageName + ".diagnostics", staged,
+                        )
+                        startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/zip"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                },
+                                getString(R.string.patches_custom_export),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        findViewById<Button>(R.id.patch_custom_undo).setOnClickListener {
+            if (SaveBackup.gameRunning(this)) {
+                message(getString(R.string.patches_game_running))
+            } else {
+                runOperation(
+                    message = getString(R.string.patches_working),
+                    action = { PatchesRepository.undoCustomPatch(this) },
+                    onSuccess = {
+                        contentsSignature = null
+                        refresh()
+                    },
+                )
+            }
+        }
 
         editBadge = findViewById(R.id.edit_badge)
         editName = findViewById(R.id.edit_name)
@@ -165,8 +446,8 @@ class PatchesActivity : LocalizedActivity() {
         lastState = state
         val path = prefs.gameDirectory
         val hasGame = path.isNotEmpty() && File(path, "default.xex").isFile
-        // The game can be the disc image itself: a real game, but one with
-        // no folder of loose files for a patch to be installed into.
+        // The game can be the disc image itself: patches install beside
+        // it, in the same folder its saves and DLC already use.
         val isImage = path.isNotEmpty() && File(path).isFile
 
         headerStatus.setText(
@@ -180,7 +461,7 @@ class PatchesActivity : LocalizedActivity() {
             },
         )
         headerStatus.setTextColor(getColor(if (hasGame || isImage) R.color.pes_blue else R.color.pes_red))
-        selectFolder.visibility = if (hasGame) View.GONE else View.VISIBLE
+        selectFolder.visibility = if (hasGame || isImage) View.GONE else View.VISIBLE
         headerGame.text = when {
             isImage -> getString(R.string.patches_header_iso_body, path)
             hasGame -> getString(R.string.patches_header_game, path)
@@ -240,6 +521,183 @@ class PatchesActivity : LocalizedActivity() {
         }
         patchRestore.isEnabled = state.patchBackup != null
         patchRestore.alpha = if (state.patchBackup != null) 1f else 0.45f
+        refreshContents(patch)
+    }
+
+    // ---- installed contents ------------------------------------------------
+    //
+    // The same category/file switches as the install summary, for the patch
+    // already installed. Off only rebuilds the DpFileList so the game stops
+    // loading that component; the file stays, and on restores it. No new
+    // screen: it lives in the PATCH card, under the patch it changes.
+
+    private fun refreshContents(patch: PatchesRepository.PatchData?) {
+        val items = patch?.contents ?: emptyList()
+        val unreadable = patch != null && !patch.contentsReadable
+        contentsUnreadable.visibility = if (unreadable) View.VISIBLE else View.GONE
+        val show = items.isNotEmpty()
+        val visibility = if (show) View.VISIBLE else View.GONE
+        contentsHeading.visibility = visibility
+        contentsHint.visibility = visibility
+        contentsGroup.visibility = visibility
+        contentsActions.visibility = visibility
+        contentsKeepStock.visibility = if (
+            show && items.any { PatchContents.keepStockOff(it.category, it.verdict) }
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        if (!show) {
+            contentsSignature = null
+            contentSwitches.clear()
+            contentCategories.clear()
+            contentVerdicts.clear()
+            contentCategorySwitches.clear()
+            contentsGroup.removeAllViews()
+            return
+        }
+        contentsHeading.text = getString(R.string.patch_import_contents) +
+            " · " + getString(
+                R.string.patches_contents_summary,
+                items.count { it.enabled },
+                items.size,
+            )
+        val signature = items.joinToString("|") {
+            "${it.name}:${it.size}:${it.enabled}:${it.category}"
+        }
+        if (signature == contentsSignature) return
+        contentsSignature = signature
+        buildContents(items)
+    }
+
+    private fun buildContents(items: List<InstalledContentItem>) {
+        contentsGroup.removeAllViews()
+        contentSwitches.clear()
+        contentCategories.clear()
+        contentVerdicts.clear()
+        contentCategorySwitches.clear()
+        val grouped = items.groupBy { it.category }
+        for (category in PatchContentCategory.values()) {
+            val group = grouped[category] ?: continue
+            val categorySwitch = SwitchCompat(this).apply {
+                text = getString(
+                    R.string.patch_import_category_toggle,
+                    PatchCategoryText.label(this@PatchesActivity, category),
+                    group.size,
+                    PatchFormat.formatBytes(group.sumOf { it.size }),
+                )
+                isChecked = group.all { it.enabled }
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setPadding((10 * resources.displayMetrics.density).toInt(), 0, 0, 0)
+            }
+            contentCategorySwitches[category] = categorySwitch
+            contentsGroup.addView(categorySwitch)
+            contentsGroup.addView(
+                PatchCategoryText.explanationView(this, category),
+            )
+            val itemSwitches = group.map { item ->
+                val switch = SwitchCompat(this).apply {
+                    text = getString(
+                        R.string.patch_import_component_toggle,
+                        item.name,
+                        PatchFormat.formatBytes(item.size),
+                    ) + PatchCategoryText.composition(this@PatchesActivity, item.category, item.verdict)
+                    isChecked = item.enabled
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                    setPadding((28 * resources.displayMetrics.density).toInt(), 0, 0, 0)
+                    setOnCheckedChangeListener { _, _ ->
+                        if (!syncingContents) {
+                            syncingContents = true
+                            categorySwitch.isChecked = group.all {
+                                contentSwitches[it.name]?.isChecked == true
+                            }
+                            syncingContents = false
+                            syncContentsApply()
+                        }
+                    }
+                }
+                contentSwitches[item.name] = switch
+                contentCategories[item.name] = category
+                contentVerdicts[item.name] = item.verdict
+                contentsGroup.addView(switch)
+                switch
+            }
+            categorySwitch.setOnCheckedChangeListener { _, checked ->
+                if (!syncingContents) {
+                    syncingContents = true
+                    // Menu and music are bound to the core components;
+                    // moving the category moves them too, or nothing
+                    // visibly changes in the game.
+                    contentSwitches.forEach { (name, switch) ->
+                        val itemCategory = contentCategories[name]
+                        if (itemCategory != null &&
+                            PatchContents.togglesWith(category, itemCategory)
+                        ) {
+                            switch.isChecked = checked
+                        }
+                    }
+                    contentCategorySwitches.forEach { (other, switch) ->
+                        switch.isChecked = contentSwitches.entries
+                            .filter { contentCategories[it.key] == other }
+                            .all { it.value.isChecked }
+                    }
+                    syncingContents = false
+                    syncContentsApply()
+                }
+            }
+        }
+        syncContentsApply()
+    }
+
+    /** Turns off every component [off] accepts by name; on for the rest. */
+    private fun setContentsChecked(off: (String) -> Boolean) {
+        syncingContents = true
+        contentSwitches.forEach { (name, switch) ->
+            switch.isChecked = !off(name)
+        }
+        // Category switches follow their files.
+        contentCategorySwitches.forEach { (category, switch) ->
+            switch.isChecked = contentSwitches.entries
+                .filter { contentCategories[it.key] == category }
+                .all { it.value.isChecked }
+        }
+        syncingContents = false
+        syncContentsApply()
+    }
+
+    /** APPLY only when the switches differ from what is installed. */
+    private fun syncContentsApply() {
+        val installed = lastState?.patch?.contents ?: return
+        val changed = installed.any { item ->
+            contentSwitches[item.name]?.isChecked != item.enabled
+        }
+        contentsApply.isEnabled = changed
+        contentsApply.alpha = if (changed) 1f else 0.45f
+    }
+
+    private fun applyContents() {
+        if (SaveBackup.gameRunning(this)) {
+            message(getString(R.string.patches_game_running))
+            return
+        }
+        val enabled = contentSwitches
+            .filter { it.value.isChecked }
+            .keys
+            .toSet()
+        runOperation(
+            message = getString(R.string.patches_working),
+            action = { PatchesRepository.setPatchContents(enabled, this) },
+            onSuccess = {
+                contentsSignature = null
+                refresh()
+                Toast.makeText(
+                    this,
+                    R.string.patches_contents_applied,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+        )
     }
 
     private fun refreshEdited(state: PatchesRepository.State) {

@@ -126,12 +126,12 @@ class PatchInstallerTest {
         val f = fixture()
         val edit = f.plan.saves.first { it.slot == SaveSlot.EDIT }
         assertTrue(f.plan.duplicates.isNotEmpty())
-        assertTrue(edit.sourcePath.contains("/E000", ignoreCase = true))
+        assertTrue(edit.sourcePath.contains("/0000000000000000/"))
         // Change the copy the scanner did not choose. If the installer read
         // it, the save hash would no longer match the plan.
         val other = File(
             f.source,
-            "Content/0000000000000000/4A3007D3/00000001/EDIT00000000",
+            "Content/E00039D75217C032/4A3007D3/00000001/EDIT00000000",
         )
         other.writeBytes(ByteArray(other.length().toInt()))
 
@@ -263,6 +263,20 @@ class PatchInstallerTest {
             )
             assertFalse(File(f.root, ".patch-install.lock").exists())
         }
+    }
+
+    @Test
+    fun staleLockIsRecoveryNotALiveOperation() {
+        val f = fixture()
+        assertEquals(PatchInstaller.Pending.NONE, PatchInstaller.pendingState(f.root))
+        File(f.root, ".patch-install.lock").writeText("started=1\n")
+        // No process holds the lock: this is recovery waiting to run, and
+        // the launcher must not call it an operation still running.
+        assertEquals(PatchInstaller.Pending.STALE, PatchInstaller.pendingState(f.root))
+        assertTrue(PatchInstaller.pending(f.root))
+        PatchInstaller(f.root, freeSpace = { Long.MAX_VALUE }).recover()
+        assertEquals(PatchInstaller.Pending.NONE, PatchInstaller.pendingState(f.root))
+        assertFalse(PatchInstaller.pending(f.root))
     }
 
     @Test

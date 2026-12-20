@@ -1,6 +1,8 @@
 package com.pes2017.recomp
 
+import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -10,8 +12,11 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.os.Build
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.FrameLayout
 import android.widget.RadioButton
@@ -82,6 +87,9 @@ class PausePanel(
         /** A colour-grade slider moved; the picture follows at once. */
         fun panelColorGradeChanged()
 
+        /** A volume slider moved; the sound follows at once. */
+        fun panelVolumeChanged()
+
         /** Play a macro, or stop the one playing (developer tools). */
         fun panelMacroPressed()
 
@@ -98,7 +106,8 @@ class PausePanel(
         const val TAB_CONTROLS = 2
         const val TAB_DRIVER = 3
         const val TAB_CHEATS = 4
-        const val TAB_COUNT = 5
+        const val TAB_REPORT = 5
+        const val TAB_COUNT = 6
 
         private val NAV_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -159,12 +168,27 @@ class PausePanel(
     private lateinit var stagedSwitches: Map<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>
     private lateinit var widescreenSwitch: SwitchCompat
     private lateinit var fillSwitch: SwitchCompat
-    private lateinit var force60Switch: SwitchCompat
+    private lateinit var lockFpsSwitch: SwitchCompat
 
     // Live colour-grade widgets (Graphics page): stored and pushed to
     // the presenter the moment a slider moves, never staged.
     private lateinit var gradeBars: List<SeekBar>
     private lateinit var gradeLabels: List<TextView>
+    // The bug-report page: a description, the preview, and the send button.
+    private lateinit var reportNote: EditText
+    private lateinit var reportPreview: TextView
+    private lateinit var reportSend: Button
+    private lateinit var reportShare: Button
+    private var reportZip: File? = null
+    private var reportZipNote = ""
+    private lateinit var reportForm: Button
+    private lateinit var reportDiscord: Button
+    private lateinit var reportStatus: TextView
+    private lateinit var reportProgress: ProgressBar
+    private var reportBusy = false
+
+    private lateinit var volumeBars: List<SeekBar>
+    private lateinit var volumeLabels: List<TextView>
 
     /** The crowd levels on the Graphics page, in CrowdMode's order. */
     private val crowdIds = listOf(
@@ -282,15 +306,18 @@ class PausePanel(
         listOf(
             R.id.panel_tab_btn_graphics, R.id.panel_tab_btn_performance, R.id.panel_tab_btn_controls,
             R.id.panel_tab_btn_driver, R.id.panel_tab_btn_cheats,
+            R.id.panel_tab_btn_report,
         ).forEach { tabButtons.add(panel.findViewById(it)) }
         listOf(
             R.id.panel_page_graphics, R.id.panel_page_performance, R.id.panel_page_controls,
             R.id.panel_page_driver, R.id.panel_page_cheats,
+            R.id.panel_page_report,
         ).forEach { tabPages.add(panel.findViewById(it)) }
         tabButtons.forEachIndexed { index, button -> button.setOnClickListener { selectTab(index) } }
 
         bindStaged(panel)
         bindLive(panel)
+        bindReport(panel)
         prepareFocus(panel)
         return panel
     }
@@ -357,7 +384,7 @@ class PausePanel(
         }
         bindBar(sceneBar) { values.scene = ResolutionLabels.scenePercentForStep(it); sceneLabel.text = sceneLabelText(); touched() }
         bindBar(sharpBar) { values.fsrSharpness = it / 10f; sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness); touched() }
-        bindBar(fpsBar) { values.fps = 30 + it * 5; fpsLabel.text = activity.getString(R.string.qg_fps, values.fps); touched() }
+        bindBar(fpsBar) { values.fps = DeviceProfile.fpsForSlider(it); fpsLabel.text = fpsLabelText(); touched() }
         bindBar(textureBar) {
             values.textureBudgetMB = if (it == 0) 0 else it * 128
             textureLabel.text = textureText(it); touched()
@@ -377,7 +404,7 @@ class PausePanel(
         stagedSwitches.forEach { (switch, set) ->
             switch.setOnCheckedChangeListener { _, on -> if (!quiet) { set(values, on); touched() } }
         }
-        // Display shape and force 60 are no preset's business: the first
+        // Display shape and lock FPS are no preset's business: the first
         // is how the picture meets the screen, the second rides on every
         // preset. Staging either refreshes the footer only.
         widescreenSwitch = panel.findViewById(R.id.panel_widescreen)
@@ -388,9 +415,9 @@ class PausePanel(
         fillSwitch.setOnCheckedChangeListener { _, on ->
             if (!quiet) { values.fillScreen = on; refreshFooter() }
         }
-        force60Switch = panel.findViewById(R.id.panel_force60)
-        force60Switch.setOnCheckedChangeListener { _, on ->
-            if (!quiet) { values.force60Fps = on; refreshFooter() }
+        lockFpsSwitch = panel.findViewById(R.id.panel_lock_fps)
+        lockFpsSwitch.setOnCheckedChangeListener { _, on ->
+            if (!quiet) { values.lockFps = on; refreshFooter() }
         }
 
         // The crowd's three levels, on the Graphics page. A preset sets it,
@@ -537,7 +564,7 @@ class PausePanel(
         values.resolutionScale = p.resolutionScale; values.crowd = p.crowd
         values.msaa = p.multisampling; values.fsr = p.fsr
         values.fsrSharpness = p.fsrSharpness; values.fps = p.fpsLimit
-        values.frameGeneration = p.frameGeneration; values.force60Fps = p.force60Fps
+        values.frameGeneration = p.frameGeneration; values.lockFps = p.lockFps
         values.lowMemory = p.lowMemory; values.heat = p.heatScale
         values.loadScale = p.loadScale; values.prewarm = p.prewarmAllShaders
         values.perfHint = p.perfHint; values.textureBudgetMB = p.textureBudgetMB
@@ -579,6 +606,7 @@ class PausePanel(
         return activity.getString(R.string.qg_scale, values.scale, size.width, size.height)
     }
 
+
     private fun sceneLabelText(): String {
         val size = ResolutionLabels.scene(values.scale, values.scene)
         val label = if (ResolutionLabels.sceneApplies(values.scale)) {
@@ -601,6 +629,10 @@ class PausePanel(
         refreshFooter()
     }
 
+    private fun fpsLabelText(): String =
+        if (values.fps == DeviceProfile.FPS_UNLIMITED) activity.getString(R.string.qg_fps_unlimited)
+        else activity.getString(R.string.qg_fps, values.fps)
+
     /** Push the staged values into every staged widget, quietly. */
     private fun refreshStaged() {
         quiet = true
@@ -614,8 +646,8 @@ class PausePanel(
         sceneLabel.text = sceneLabelText()
         sharpBar.progress = (values.fsrSharpness * 10f).roundToInt()
         sharpLabel.text = activity.getString(R.string.fsr_sharp, values.fsrSharpness)
-        fpsBar.progress = (values.fps - 30) / 5
-        fpsLabel.text = activity.getString(R.string.qg_fps, values.fps)
+        fpsBar.progress = DeviceProfile.sliderForFps(values.fps)
+        fpsLabel.text = fpsLabelText()
         textureBar.progress = if (values.textureBudgetMB <= 0) 0 else (values.textureBudgetMB / 128).coerceIn(1, 15)
         textureLabel.text = textureText(textureBar.progress)
         ballBar.progress = (values.ballScale - 100) / 10
@@ -628,7 +660,7 @@ class PausePanel(
         stagedSwitches.keys.zip(byField).forEach { (switch, on) -> switch.isChecked = on }
         widescreenSwitch.isChecked = values.widescreen
         fillSwitch.isChecked = values.fillScreen
-        force60Switch.isChecked = values.force60Fps
+        lockFpsSwitch.isChecked = values.lockFps
         crowdGroup.check(crowdIds[values.crowd.ordinal])
         testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
         testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
@@ -676,7 +708,7 @@ class PausePanel(
             values.resolutionScale == p.resolutionScale && values.crowd == p.crowd &&
             values.msaa == p.multisampling && values.fsr == p.fsr &&
             values.fsrSharpness == p.fsrSharpness && values.fps == p.fpsLimit &&
-            values.frameGeneration == p.frameGeneration && values.force60Fps == p.force60Fps &&
+            values.frameGeneration == p.frameGeneration && values.lockFps == p.lockFps &&
             values.lowMemory == p.lowMemory && values.heat == p.heatScale &&
             values.loadScale == p.loadScale && values.prewarm == p.prewarmAllShaders &&
             values.perfHint == p.perfHint && values.textureBudgetMB == p.textureBudgetMB &&
@@ -750,6 +782,7 @@ class PausePanel(
         panel.findViewById<Button>(R.id.panel_gamepad_mapping).setOnClickListener { host.panelOpenGamepadMapping() }
 
         bindGrade(panel)
+        bindVolume(panel)
     }
 
     // ---- colour grade (live, Graphics page) --------------------------------
@@ -835,6 +868,38 @@ class PausePanel(
         quiet = wasQuiet
     }
 
+    // ---- volume (live, Graphics page) --------------------------------------
+    //
+    // Master only, stored and pushed as it moves. Separate music and
+    // effects sliders were dropped: on device they did not change what
+    // the player hears, so all game sound follows the master.
+
+    private fun bindVolume(panel: View) {
+        volumeBars = listOf(panel.findViewById(R.id.panel_volume_master))
+        volumeLabels = listOf(panel.findViewById(R.id.panel_volume_master_label))
+        bindBar(volumeBars[0]) { progress ->
+            prefs.volumeMaster = progress
+            volumeLabels[0].text =
+                activity.getString(R.string.volume_master, prefs.volumeMaster)
+            host.panelVolumeChanged()
+        }
+        panel.findViewById<Button>(R.id.panel_volume_reset).setOnClickListener {
+            prefs.resetVolume()
+            refreshVolume()
+            host.panelVolumeChanged()
+        }
+        refreshVolume()
+    }
+
+    private fun refreshVolume() {
+        val wasQuiet = quiet
+        quiet = true
+        volumeBars[0].progress = prefs.volumeMaster
+        volumeLabels[0].text =
+            activity.getString(R.string.volume_master, prefs.volumeMaster)
+        quiet = wasQuiet
+    }
+
     /** Live widgets read the stored values again each time the panel opens. */
     private fun refreshLive(panel: View) {
         quiet = true
@@ -851,6 +916,7 @@ class PausePanel(
         macro.setText(if (Macro.playing) R.string.macro_stop_play else R.string.macro_play)
         quiet = false
         refreshGrade()
+        refreshVolume()
 
         // The driver in use, named the way the driver screen names it.
         val current = panel.findViewById<TextView>(R.id.panel_driver_current)
@@ -928,8 +994,117 @@ class PausePanel(
         isOpen = false
     }
 
+
+    // ---- report a bug -------------------------------------------------------
+    //
+    // The zip is the launcher's diagnostics export, made here so a bug
+    // seen in a match is reported from the match, logs still warm. It
+    // leaves through the system share sheet -- the chat, mail or drive
+    // app the player already has -- through the report form, for a
+    // player with none of those: the form's file upload asks for the
+    // Google account the phone already carries -- or in the Discord
+    // bug channel, for a player already there.
+
+    private fun bindReport(panel: View) {
+        reportNote = panel.findViewById(R.id.panel_report_note)
+        reportPreview = panel.findViewById(R.id.panel_report_preview_text)
+        reportSend = panel.findViewById(R.id.panel_report_send)
+        reportShare = panel.findViewById(R.id.panel_report_share)
+        reportForm = panel.findViewById(R.id.panel_report_form)
+        reportDiscord = panel.findViewById(R.id.panel_report_discord)
+        reportStatus = panel.findViewById(R.id.panel_report_status)
+        reportProgress = panel.findViewById(R.id.panel_report_progress)
+        reportSend.setOnClickListener { makeReport() }
+        reportShare.setOnClickListener { shareReport() }
+        reportForm.setOnClickListener { openReportLink(BugReport.FORM_URL) }
+        reportDiscord.setOnClickListener { openReportLink(BugReport.DISCORD_URL) }
+    }
+
+    /** A report door in its app or the browser; the zip attaches there. */
+    private fun openReportLink(url: String) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Throwable) {
+            // A phone with nothing to open it: the share sheet above
+            // still sends the zip.
+            reportStatus.text = url
+        }
+    }
+
+    /** A friendly local summary; the raw diagnostics stay inside the zip. */
+    private fun refreshReportPreview() {
+        val game = prefs.gameDirectory.takeIf { it.isNotBlank() }?.let { File(it) }
+        val source = when {
+            game == null -> activity.getString(R.string.panel_report_game_none)
+            game.isFile && game.name.endsWith(".iso", ignoreCase = true) ->
+                activity.getString(R.string.panel_report_game_iso, game.name)
+            game.isDirectory -> activity.getString(R.string.panel_report_game_folder, game.name)
+            else -> activity.getString(R.string.panel_report_game_missing, game.name)
+        }
+        reportPreview.text = activity.getString(
+            R.string.panel_report_preview_text,
+            "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
+            source,
+            Diagnostics.destination(activity).absolutePath,
+        )
+    }
+
+    private fun makeReport() {
+        if (reportBusy) return
+        reportBusy = true
+        reportSend.isEnabled = false
+        reportShare.isEnabled = false
+        reportProgress.visibility = View.VISIBLE
+        reportProgress.progress = 0
+        val destination = Diagnostics.destination(activity).absolutePath
+        reportStatus.text = activity.getString(R.string.panel_report_making, destination)
+        val note = BugReport.cleanNote(reportNote.text.toString())
+        Diagnostics.export(activity, note, onProgress = { stage ->
+            reportProgress.progress = stage.percent
+            reportStatus.text = activity.getString(
+                R.string.panel_report_progress,
+                Diagnostics.stageLabel(activity, stage),
+                stage.percent,
+                destination,
+            )
+        }) { done ->
+            reportBusy = false
+            reportSend.isEnabled = true
+            val zip = done.zip
+            if (zip == null) {
+                reportProgress.visibility = View.GONE
+                reportStatus.text = activity.getString(
+                    R.string.diagnostics_export_failed,
+                    done.error ?: activity.getString(R.string.unknown_reason),
+                )
+                return@export
+            }
+            reportProgress.visibility = View.GONE
+            reportZip = zip
+            reportZipNote = note
+            reportShare.isEnabled = true
+            val size = android.text.format.Formatter.formatFileSize(activity, done.bytes)
+            reportStatus.text = activity.getString(
+                R.string.panel_report_ready,
+                zip.name,
+                size,
+                zip.absolutePath,
+            )
+            refreshReportPreview()
+        }
+    }
+
+    private fun shareReport() {
+        val zip = reportZip?.takeIf { it.isFile } ?: return
+        val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+        Diagnostics.share(activity, zip, BugReport.shareText(reportZipNote, version, device))
+    }
+
     private fun selectTab(index: Int, focusPage: Boolean = false) {
         tab = index
+        if (index == TAB_REPORT) refreshReportPreview()
         tabPages.forEachIndexed { i, page -> page.visibility = if (i == index) View.VISIBLE else View.GONE }
         tabButtons.forEachIndexed { i, button ->
             if (i == index) {

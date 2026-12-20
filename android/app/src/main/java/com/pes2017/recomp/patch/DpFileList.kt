@@ -48,15 +48,12 @@ object DpFileListParser {
                     StfsErrorKind.MALFORMED,
                 )
             }
-            if (unknown0 != UNKNOWN0 || unknown1 != UNKNOWN1) {
-                throw StfsException(
-                    "DpFileList record ${entries.size} has fields " +
-                        "$unknown0/$unknown1, expected $UNKNOWN0/$UNKNOWN1",
-                    StfsErrorKind.MALFORMED,
-                )
-            }
+            // unknown0/unknown1 are 100/101 in every list seen; a generator
+            // writing other constants still produces a readable list.
             val nameBytes = bytes.copyOfRange(offset + 16, offset + RECORD_SIZE)
-            val name = String(nameBytes, Charsets.ISO_8859_1).substringBefore('\u0000')
+            val rawName = String(nameBytes, Charsets.ISO_8859_1)
+                .substringBefore('\u0000')
+            val name = rawName.trim().substringAfterLast('/').substringAfterLast('\\')
             if (name.isEmpty()) {
                 throw StfsException(
                     "DpFileList record ${entries.size} has an empty name",
@@ -85,5 +82,35 @@ object DpFileListParser {
             throw StfsException("DpFileList.bin has no records", StfsErrorKind.MALFORMED)
         }
         return entries
+    }
+
+    /**
+     * The inverse of [parse]: one 48-byte record per entry, in order, with
+     * each record's priority and constants kept. Used when the player
+     * installs only some of a patch's CPKs: the list that lands must name
+     * exactly the CPKs that land, or the game is sent looking for files
+     * that were left behind.
+     */
+    fun serialize(entries: List<DpFileListEntry>): ByteArray {
+        // One zero record after the last entry, as the lists packs ship
+        // are padded: the reader stops there instead of at the file end.
+        val out = ByteArray((entries.size + 1) * RECORD_SIZE)
+        entries.forEachIndexed { index, entry ->
+            val offset = index * RECORD_SIZE
+            putBe32(out, offset, MAGIC)
+            putBe32(out, offset + 4, entry.priority.toLong() and 0xFFFFFFFFL)
+            putBe32(out, offset + 8, entry.unknown0.toLong() and 0xFFFFFFFFL)
+            putBe32(out, offset + 12, entry.unknown1.toLong() and 0xFFFFFFFFL)
+            val name = entry.name.toByteArray(Charsets.ISO_8859_1)
+            name.copyInto(out, offset + 16, 0, minOf(name.size, 31))
+        }
+        return out
+    }
+
+    private fun putBe32(bytes: ByteArray, offset: Int, value: Long) {
+        bytes[offset] = (value ushr 24).toByte()
+        bytes[offset + 1] = (value ushr 16).toByte()
+        bytes[offset + 2] = (value ushr 8).toByte()
+        bytes[offset + 3] = value.toByte()
     }
 }

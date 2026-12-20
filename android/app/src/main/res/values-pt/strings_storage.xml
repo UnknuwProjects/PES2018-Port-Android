@@ -12,7 +12,7 @@
     <string name="settings_row_title">%1$s — %2$s</string>
 
     <string name="settings_change_folder">Mudar a pasta do jogo</string>
-    <string name="settings_install_hint">Copia os arquivos do jogo da sua própria imagem de disco ou de uma pasta extraída para dentro do app. São necessários cerca de 7 GB de espaço livre.</string>
+    <string name="settings_install_hint">Instala ou extrai a sua própria imagem de disco ou pasta extraída em um só lugar: ao lado da ISO (recomendado) ou no armazenamento do app, e se a ISO é apagada depois. São necessários cerca de 7 GB de espaço livre.</string>
 
     <string name="patch_summary_none">Nenhum — instale em PATCHES</string>
     <string name="patch_summary_hand">Encontrado na pasta do jogo</string>

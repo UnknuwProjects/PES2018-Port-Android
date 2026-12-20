@@ -59,6 +59,60 @@ propia copia; mira *Qué necesitas*.
   detección de funciones de la CPU que fallaba en algunos teléfonos ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) y
   etiquetas de diálogo que se renderizaban invisibles.
 
+## Cómo corre en teléfonos reales (10 de diciembre de 2026)
+
+Cada número de aquí viene de un registro de dispositivo que sí hemos
+leído, con los ajustes que ese registro guardó, no de capturas ni
+suposiciones. Los ajustes difieren entre resultados y los teléfonos se
+calientan en un partido largo, así que lee cada número junto a su
+configuración. Un teléfono reportado sin registro aún no aparece: envía
+uno desde el menú **Reporte de errores** del juego y podrá añadirse aquí
+con números reales.
+
+<table>
+<thead><tr><th>⚽ Teléfono</th><th>Driver y configuración</th><th>Partido</th><th>Sensación</th></tr></thead>
+<tbody>
+<tr><td><strong>Móvil de prueba · Adreno 830</strong></td><td>Turnip · personalizado: interno 2x, escena 100%, MSAA activado</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver y ajustes no registrados</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>el teléfono del desarrollador: un teléfono, tres configuraciones</sub></td><td>Driver de serie · escena 50% fija, partido largo</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td>MaliSX2 · preajuste Medio, límite 30 + generación de fotogramas</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Jugable</td></tr>
+<tr><td>Driver de serie · escena 63% + resolución dinámica, límite 30 + generación de fotogramas, público desactivado</td><td align="center"><img alt="mediana de 27 FPS, fotogramas reales" src="https://img.shields.io/badge/FPS-27_mediana-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>fotogramas reales</sub></td><td align="center">🟡 Jugable</td></tr>
+</tbody>
+</table>
+
+La generación de fotogramas inserta fotogramas creados entre los reales,
+así que un límite de 30 con generación se siente más suave que el conteo
+de fotogramas reales por sí solo. Los resultados de arriba dicen cuál es
+cuál.
+
+### Preajustes de calidad, del más ligero al más pesado
+
+Un preajuste fija todos los ajustes de rendimiento y gráficos a la vez;
+cambiar cualquiera después lo convierte en Personalizado.
+
+- `█████░░░░░` **Mínimo** — escena 50%, público desactivado, objetivo 30 FPS + generación de fotogramas
+- `██████░░░░` **Bajo** — escena 60%, público desactivado, objetivo 30 FPS + generación de fotogramas
+- `███████░░░` **Medio** — escena 75% (60% en Mali), público reducido, objetivo 60 FPS (30 + generación de fotogramas en Mali)
+- `████████░░` **Alto** — escena 85% (70% en Mali), público completo, objetivo 60 FPS
+- `██████████` **Máximo** — escena 100%, resolución interna hasta 4x, público completo, objetivo 60 FPS
+
+### Problemas conocidos
+
+- En teléfonos anchos la vista 3D se ensancha con la pantalla, pero el HUD
+  16:9 todavía se estira con ella: el radar y las barras se ven más anchos
+  que en el original.
+- El guardado automático de la Liga Master debe activarse en los Detailed
+  Settings del juego y vincularse primero con un guardado manual; las
+  repeticiones en la Liga Master aún no se pueden saltar.
+- Los escudos de clubes con licencia no vienen incluidos. Instala un parche
+  de escudos o de edición desde el menú Patch si los quieres.
+- Con MaliSX2 activo, el MSAA permanece desactivado: ese controlador no lo
+  soporta.
+- Algunos componentes de parche solo reciben su categoría después de
+  instalarse; antes se muestran honestamente como no reconocidos.
+- Los teléfonos antiguos sin ARMv8.2 necesitan el APK `-compat` de la
+  versión publicada.
+
 ## Qué necesitas
 
 - Un teléfono **Android arm64**, se recomienda Android 10 o más reciente,

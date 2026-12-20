@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace replay_skip
 {
@@ -47,6 +48,48 @@ namespace replay_skip
     inline bool InjectDemoSkip(bool assistOn, uint32_t mode, bool pressEdge)
     {
         return assistOn && mode == 2 && pressEdge;
+    }
+
+    // Which competition the match belongs to, for the log-only trigger
+    // census: Exhibition replays skip on device, Master League replays
+    // are reported stuck, and the census exists to name where their
+    // trigger paths part. The context follows the procedure names the
+    // title passes its flow hook: Exhibition/* and ML/* (or any name
+    // carrying MasterLeague) set it, Match/* and Common/* are the
+    // match itself and keep it, TopMenu/* clears it so the next
+    // competition is not mislabelled, and known non-ML competitions
+    // read as Other. Anything unrecognised keeps the current context;
+    // the census logs every context change with the procedure name,
+    // so a prefix this misses names itself in the first log.
+    enum class Context : uint32_t { Unknown = 0, Exhibition, MasterLeague, Other };
+    inline constexpr uint32_t kContexts = 4;
+
+    inline const char* ContextName(Context context)
+    {
+        switch (context)
+        {
+        case Context::Exhibition: return "exhibition";
+        case Context::MasterLeague: return "master-league";
+        case Context::Other: return "other";
+        default: return "unknown";
+        }
+    }
+
+    inline Context ContextForProcedure(std::string_view name, Context current)
+    {
+        auto starts = [&](std::string_view prefix) {
+            return name.size() >= prefix.size() &&
+                   name.compare(0, prefix.size(), prefix) == 0;
+        };
+        if (starts("Exhibition/")) return Context::Exhibition;
+        if (starts("ML/") || name.find("MasterLeague") != std::string_view::npos)
+            return Context::MasterLeague;
+        if (starts("TopMenu/") || starts("Intro/")) return Context::Unknown;
+        if (starts("Compe/") || starts("League/") || starts("LeagueCup/") ||
+            starts("MyClub/") || starts("CoopMatch/") || starts("BAL/") ||
+            starts("BecomeLegend/"))
+            return Context::Other;
+        return current;
     }
 
     // Rising-edge detector for the skip buttons. Feed it the merged

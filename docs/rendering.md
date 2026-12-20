@@ -308,28 +308,25 @@ present wait is missing, or nothing has been shown for half a second.
 
 ### More than 60 frames a second
 
-`PES17_FPS_LIMIT` (`runtime/frame_rate.h`) at anything but 60 takes the title off
-the blank. Three things hold it at 60, and each is released its own way:
+The app slider runs 30 to 165, then unlimited (`PES17_FPS_LIMIT`, 0 for
+unlimited). Under 60 the swap is paced host-side (`frame_rate::PaceSwap`).
+At 60 the title keeps the console pacing: its flip request carries a
+present interval of one blank in play (two in cutscenes and loading), and
+D3D's flip handler retires one frame a blank.
 
-- **D3D's present interval.** The title's present puts the device's
-  `D3DRS_PRESENTINTERVAL` in the flip request, and D3D's flip handler queues
-  the frame for the next blank. `T_D3D_Present`'s hook sets the state to
-  `D3DPRESENT_INTERVAL_IMMEDIATE` first, and the handler then retires the frame
-  when the command processor reaches the swap
-  ([d3d9-seam.md](d3d9-seam.md#the-flip-handshake)).
-- **The title's limiter.** `Com_Frame` sleeps until `1000 / com_maxfps` whole
-  milliseconds have passed since the last frame; `com_maxfps` is 60 unless
-  set. The hook queues `com_maxfps <limit>` on the title's console, and
-  `r_vsync 0`: with `r_vsync` on, the title takes a frame's length from the
-  blanks it counted between swaps instead of from its clock.
-- **The window.** It still presents one frame a blank, without tearing, but
-  the newest: frames finished before it and not yet shown are let go. Nothing
-  waits behind the frame on screen, so the guest's blank is never lengthened.
+Above 60 that blank is the cap, so the guest blank itself runs at the
+chosen rate, capped by the display's refresh (`vk::GuestBlankPeriod`):
+120 on a 120 Hz screen retires a frame every 8.3 ms, 165 on a 60 Hz
+screen still retires at 60, and unlimited follows the display. The app
+asks Android for the matching refresh mode, at the current resolution.
+The window still presents FIFO, one frame a blank, newest first, so
+nothing is ever shown faster than the screen. Dynamic resolution and
+Lock FPS aim at the chosen rate (165 for unlimited).
 
-The guest's blank itself stays the display's; only the retiring of frames
-leaves it. The simulation's speed does not change: a route walked at 93 frames
-a second takes the time it takes at 60. `PES17_STUTTERS`, which counts blanks
-without a new frame, is off in this mode.
+Not yet proven on a phone: whether the title's simulation speed stays
+put when its blank runs past 60. The device verdict is a match at 90 or
+120 on a screen that refreshes that fast, watching the match clock and
+animation speed against 60, with the log's display line and swap count.
 
 ## Occlusion queries
 

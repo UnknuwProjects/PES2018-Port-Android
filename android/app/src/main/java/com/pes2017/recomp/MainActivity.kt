@@ -1,6 +1,7 @@
 package com.pes2017.recomp
 
 import android.app.DownloadManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.os.Environment
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -54,6 +56,23 @@ class MainActivity : LocalizedActivity() {
     private var detectedSource: GameSource? = null
     private var detectedSources: List<GameSource> = emptyList()
     private var nativeReady = false
+    private var patchGate = PatchesRepository.PatchGate.READY
+    private var startingGame = false
+    private val patchGateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var patchGatePolling = false
+    private val patchGatePoll = object : Runnable {
+        override fun run() {
+            patchGatePolling = false
+            if (isFinishing || isDestroyed) return
+            refresh()
+            refreshDetail()
+            if (patchGate != PatchesRepository.PatchGate.READY &&
+                patchGate != PatchesRepository.PatchGate.NEEDS_ATTENTION
+            ) {
+                schedulePatchGatePoll()
+            }
+        }
+    }
     private var hasAutoLaunched = false
 
     /** The match asked to be started again with new settings (QuickGraphics). */
@@ -81,6 +100,9 @@ class MainActivity : LocalizedActivity() {
      */
     private var exporting = false
 
+    /** Play straight from the ISO once GameFolderActivity has verified it. */
+    private var startAfterFolderPick = false
+
     /**
      * Choosing the game folder lives in GameFolderActivity: the picker, the
      * all-files permission and the check of default.xex. It comes back having
@@ -89,12 +111,15 @@ class MainActivity : LocalizedActivity() {
     private val folderPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        val start = startAfterFolderPick
+        startAfterFolderPick = false
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
         val path = result.data?.getStringExtra(GameFolderActivity.EXTRA_PATH)
         if (!path.isNullOrEmpty()) {
             showDetail(getString(R.string.folder_title), getString(R.string.folder_set, path))
         }
         refresh()
+        if (start && !path.isNullOrEmpty()) startGame()
     }
 
     private val downloadDone = object : BroadcastReceiver() {
@@ -121,6 +146,7 @@ class MainActivity : LocalizedActivity() {
             pendingDownloadName = savedInstanceState.getString(STATE_DOWNLOAD_NAME) ?: ""
             hasAutoLaunched = savedInstanceState.getBoolean(STATE_AUTO_LAUNCHED, false)
         }
+        cleanupOldUpdateApks()
         relaunchRequested = QuickGraphics.takeRelaunch(intent, prefs)
         // The performance preset this phone starts from, once (DeviceProfile).
         try { DeviceProfile.ensurePreset(this, prefs) } catch (_: Throwable) {}
@@ -166,8 +192,9 @@ class MainActivity : LocalizedActivity() {
                         .putExtra(GameFolderActivity.EXTRA_START_PATH, detectedSource!!.file.absolutePath),
                 )
             } else if (detectedSource != null) {
-                // A disc image (or a folder to copy from) the launcher found:
-                // the installer opens on it and starts by itself.
+                // A disc image the launcher found: playing it as it is and
+                // extracting it are both first-class choices. Never start
+                // copying gigabytes without the player picking that.
                 installGame()
             } else {
                 // Nothing to play yet: the natural next step is choosing the folder.
@@ -189,10 +216,13 @@ class MainActivity : LocalizedActivity() {
             showDetail(getString(R.string.entry_settings), getString(R.string.settings_hint))
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        findViewById<Button>(R.id.log).setOnClickListener {
+        findViewById<Button>(R.id.report_bug).setOnClickListener {
             select(it as Button)
-            showDetail(getString(R.string.view_log), "")
-            showLog()
+            showDetail(
+                getString(R.string.panel_report_title),
+                getString(R.string.panel_report_included),
+            )
+            showBugReport()
         }
         quitButton.setOnClickListener {
             select(quitButton)
@@ -294,11 +324,17 @@ class MainActivity : LocalizedActivity() {
     override fun onResume() {
         super.onResume()
         recoverPatchesIfIdle()
+        dismissStaleProgressNotifications()
         refresh()
         refreshDetail()
+        schedulePatchGatePoll()
         // The download can finish while this activity is not listening (a
         // killed process loses the broadcast): ask the manager directly.
         reconcilePendingDownload()
+        // Back from the installer: if the update went in, its APK is a
+        // leftover now and goes; if it was cancelled, it is still newer
+        // than the installed build and stays.
+        cleanupOldUpdateApks()
         // Back from the "install unknown apps" screen: the download the player
         // already asked for starts now, with the hash to verify it against.
         val waiting = pendingUpdateUrl
@@ -306,6 +342,29 @@ class MainActivity : LocalizedActivity() {
             pendingUpdateUrl = null
             startUpdateDownload(waiting, pendingUpdateTag, pendingUpdateSha)
         }
+    }
+
+    // A progress notification with no work behind it is stale (the service
+    // was stopped or the process died under it): opening the launcher
+    // clears it instead of leaving it in the shade over the game. A bug
+    // zip still writing in the game's process reposts at its next stage.
+    private fun dismissStaleProgressNotifications() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!PatchScanService.runningNow) {
+            runCatching { manager.cancel(PatchScanService.NOTIFICATION_ID) }
+        }
+        if (!PatchInstallService.runningNow) {
+            runCatching { manager.cancel(PatchInstallService.NOTIFICATION_ID) }
+        }
+        if (!Diagnostics.running) {
+            runCatching { manager.cancel(Diagnostics.NOTIFICATION_ID) }
+        }
+    }
+
+    override fun onPause() {
+        patchGateHandler.removeCallbacks(patchGatePoll)
+        patchGatePolling = false
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -325,7 +384,28 @@ class MainActivity : LocalizedActivity() {
      * KICK OFF's detail is the menu's own status line.
      */
     private fun refreshDetail() {
-        if (selectedEntry === play) showDetail(getString(R.string.play), status.text.toString())
+        if (selectedEntry !== play) return
+        // The status line already carries the gate verdict; the detail
+        // panel says what happens next instead of repeating it verbatim.
+        val detail = when (patchGate) {
+            PatchesRepository.PatchGate.RUNNING ->
+                getString(R.string.patch_import_busy_detail)
+            PatchesRepository.PatchGate.RECOVERING ->
+                getString(R.string.patch_recovering_detail)
+            PatchesRepository.PatchGate.NEEDS_ATTENTION ->
+                getString(R.string.patch_needs_attention_detail)
+            PatchesRepository.PatchGate.READY -> status.text.toString()
+        }
+        showDetail(getString(R.string.play), detail)
+    }
+
+    private fun schedulePatchGatePoll() {
+        if (patchGatePolling || isFinishing || isDestroyed) return
+        if (patchGate == PatchesRepository.PatchGate.READY ||
+            patchGate == PatchesRepository.PatchGate.NEEDS_ATTENTION
+        ) return
+        patchGatePolling = true
+        patchGateHandler.postDelayed(patchGatePoll, 1_000)
     }
 
     /**
@@ -338,6 +418,17 @@ class MainActivity : LocalizedActivity() {
         val context = applicationContext
         thread(name = "patch-recover", isDaemon = true) {
             runCatching { PatchesRepository.recover(context) }
+            // Recovery is what clears a stale lock/journal, and it runs
+            // after refresh() has already disabled Play for it. Without
+            // this redraw the button stayed dead until the player left
+            // and came back, with nothing actually running.
+            patchGateHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    refresh()
+                    refreshDetail()
+                    schedulePatchGatePoll()
+                }
+            }
         }
     }
 
@@ -366,6 +457,7 @@ class MainActivity : LocalizedActivity() {
 
     private fun refresh() {
         if (!nativeReady) {
+            patchGate = PatchesRepository.PatchGate.READY
             status.text = getString(
                 R.string.status_library_missing,
                 NativeBridge.loadError() ?: getString(R.string.unknown_reason),
@@ -394,15 +486,21 @@ class MainActivity : LocalizedActivity() {
         val installed = gameDirectory.isNotEmpty() && safely(false) {
             NativeBridge.nativeGameInstalled(gameDirectory)
         }
-        val installing = PatchesRepository.isInstalling(this)
+        patchGate = PatchesRepository.patchGate(this)
+        val installing = patchGate != PatchesRepository.PatchGate.READY
 
         if (installed) {
             play.isEnabled = !installing
             play.text = getString(R.string.play)
-            status.text = if (installing) {
-                getString(R.string.patch_import_busy)
-            } else {
-                getString(if (autoFound) R.string.status_ready_auto else R.string.status_ready, gameDirectory)
+            status.text = when (patchGate) {
+                PatchesRepository.PatchGate.RUNNING ->
+                    getString(R.string.patch_import_busy)
+                PatchesRepository.PatchGate.RECOVERING ->
+                    getString(R.string.patch_recovering)
+                PatchesRepository.PatchGate.NEEDS_ATTENTION ->
+                    getString(R.string.patch_needs_attention)
+                PatchesRepository.PatchGate.READY ->
+                    getString(if (autoFound) R.string.status_ready_auto else R.string.status_ready, gameDirectory)
             }
             directLaunchSwitch.visibility = android.view.View.GONE
 
@@ -437,7 +535,7 @@ class MainActivity : LocalizedActivity() {
                 )
             } else if (chosen != null) {
                 play.isEnabled = true
-                play.text = getString(if (chosen.isFolder) R.string.play else R.string.install_and_play)
+                play.text = getString(if (chosen.isFolder) R.string.play else R.string.setup_and_play)
                 val more = if (detectedSources.size > 1) {
                     "\n" + getString(R.string.status_more_sources, detectedSources.size - 1)
                 } else {
@@ -464,9 +562,10 @@ class MainActivity : LocalizedActivity() {
     private fun filesDirParent(): String = (getExternalFilesDir(null) ?: filesDir).absolutePath
 
     /**
-     * INSTALL GAME, from KICK OFF: the source the launcher found. When the phone
-     * offers more than one, [chooseSource] asks which. The installer opens on
-     * the source and starts by itself; on the way back, onResume redraws the menu.
+     * First setup, from KICK OFF: the source the launcher found. When the
+     * phone offers more than one, [chooseSource] asks which; a disc image
+     * then asks how it should be used, because reading the ISO in place
+     * needs no 7 GB extract at all.
      */
     private fun installGame() {
         showDetail(getString(R.string.install_game), getString(R.string.install_hint))
@@ -478,8 +577,41 @@ class MainActivity : LocalizedActivity() {
         if (source == null) {
             startActivity(Intent(this, InstallActivity::class.java))
         } else {
-            installFrom(source)
+            useSource(source)
         }
+    }
+
+    /** A found source: a folder plays in place; an ISO offers both ways. */
+    private fun useSource(source: GameSource) {
+        if (source.isFolder) {
+            folderPicker.launch(
+                Intent(this, GameFolderActivity::class.java)
+                    .putExtra(GameFolderActivity.EXTRA_START_PATH, source.file.absolutePath),
+            )
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(source.file.name)
+            .setItems(
+                arrayOf(
+                    getString(R.string.play_direct_iso),
+                    getString(R.string.install_extract_iso),
+                ),
+            ) { _, which ->
+                if (which == 0) {
+                    // Verified where it sits by GameFolderActivity (the
+                    // executable hash inside the image); then straight in.
+                    startAfterFolderPick = true
+                    folderPicker.launch(
+                        Intent(this, GameFolderActivity::class.java)
+                            .putExtra(GameFolderActivity.EXTRA_START_PATH, source.file.absolutePath),
+                    )
+                } else {
+                    installFrom(source)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /** The installer, already pointed at the source and starting by itself. */
@@ -488,11 +620,12 @@ class MainActivity : LocalizedActivity() {
             Intent(this, InstallActivity::class.java).apply {
                 putExtra(InstallActivity.EXTRA_INITIAL_PATH, source.file.absolutePath)
                 putExtra(InstallActivity.EXTRA_AUTO_START, true)
+                putExtra(InstallActivity.EXTRA_EXTRACT, true)
             },
         )
     }
 
-    /** Pick which disc image or folder to install from, or go and look for another. */
+    /** Pick which disc image or folder to use, or go and look for another. */
     private fun chooseSource() {
         val names = detectedSources.map {
             "${it.file.name}  (${it.kind}, ${android.text.format.Formatter.formatFileSize(this, it.bytes)})"
@@ -504,7 +637,7 @@ class MainActivity : LocalizedActivity() {
                     val chosen = detectedSources[which]
                     prefs.lastSource = chosen.file.absolutePath
                     detectedSource = chosen
-                    installFrom(chosen)
+                    useSource(chosen)
                 } else {
                     startActivity(Intent(this, InstallActivity::class.java))
                 }
@@ -568,17 +701,41 @@ class MainActivity : LocalizedActivity() {
 
     private fun startGame() {
         if (!nativeReady) return
-        if (PatchesRepository.isInstalling(this)) {
-            message(getString(R.string.patch_import_busy))
+        patchGate = PatchesRepository.patchGate(this)
+        if (patchGate != PatchesRepository.PatchGate.READY) {
+            message(
+                getString(
+                    when (patchGate) {
+                        PatchesRepository.PatchGate.RECOVERING -> R.string.patch_recovering
+                        PatchesRepository.PatchGate.NEEDS_ATTENTION ->
+                            R.string.patch_needs_attention
+                        else -> R.string.patch_import_busy
+                    },
+                ),
+            )
+            refresh()
+            refreshDetail()
+            schedulePatchGatePoll()
             return
         }
         // A copy of the saves before every run (SaveBackup), taken before the
-        // game's process exists, so nothing is writing them while they are read.
+        // game's process exists, so nothing is writing them while they are
+        // read. It runs off the main thread and the game starts when it
+        // finishes (or after 3 s, whichever comes first): joining it here
+        // froze the launcher for 2.6 s on the device.
+        if (startingGame) return
+        startingGame = true
         val context = applicationContext
         thread(name = "save-backup", isDaemon = true) {
-            try { SaveBackup.automatic(context, prefs) } catch (_: Throwable) {}
-        }.join(3000)
-        GameActivity.start(this)
+            val backup = thread(name = "save-backup-zip", isDaemon = true) {
+                try { SaveBackup.automatic(context, prefs) } catch (_: Throwable) {}
+            }
+            backup.join(3000)
+            runOnUiThread {
+                startingGame = false
+                if (!isFinishing && !isDestroyed) GameActivity.start(this)
+            }
+        }
     }
 
     private fun showDetail(title: String, text: String) {
@@ -906,6 +1063,7 @@ class MainActivity : LocalizedActivity() {
         false
     }
 
+    @Suppress("DEPRECATION")
     private fun startUpdateDownload(apkUrl: String, tag: String, sha256: String) {
         if (!isReleaseDownload(apkUrl)) {
             openPage(RELEASES_PAGE)
@@ -913,19 +1071,27 @@ class MainActivity : LocalizedActivity() {
         }
         try {
             val name = "PES2018-recomp-" + sanitizedTag(tag) + ".apk"
-            // The manager refuses a destination that exists, so a retry of the
-            // same version first drops the file the last attempt left.
-            try {
-                File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name).delete()
-            } catch (_: Throwable) {
+            // A fresh download replaces every older update file, in the
+            // public Download folder and in the app folder older builds
+            // used. The manager also refuses a destination that exists,
+            // so a retry of the same version needs this anyway.
+            for (dir in updateApkDirs()) {
+                dir.listFiles()?.forEach { file ->
+                    if (UpdateApkFiles.shouldDeleteBeforeDownload(file.name)) {
+                        runCatching { file.delete() }
+                    }
+                }
             }
+            removeLegacyUpdateDirIfEmpty()
             val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             val request = DownloadManager.Request(Uri.parse(apkUrl))
                 .setTitle(getString(R.string.update_notification_title))
                 .setDescription(getString(R.string.update_notification_desc))
                 .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                // The public Download folder, where the player can see the
+                // file and delete it, not the app's hidden files folder.
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                 .setAllowedOverMetered(true)
             pendingInstallId = manager.enqueue(request)
             pendingUpdateSha = sha256
@@ -1035,9 +1201,61 @@ class MainActivity : LocalizedActivity() {
         } catch (_: Throwable) {
         }
         if (pendingDownloadName.isEmpty()) return
-        try {
-            File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), pendingDownloadName).delete()
-        } catch (_: Throwable) {
+        for (dir in updateApkDirs()) {
+            runCatching { File(dir, pendingDownloadName).delete() }
+        }
+        removeLegacyUpdateDirIfEmpty()
+    }
+
+    /** Where update APKs live: public Download, and the old app folder. */
+    @Suppress("DEPRECATION")
+    private fun updateApkDirs(): List<File> = listOfNotNull(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        legacyUpdateDir(),
+    )
+
+    /**
+     * The app folder older builds downloaded into, named without creating
+     * it: getExternalFilesDir(DIRECTORY_DOWNLOADS) would make the folder
+     * again on every sweep, and the point is that it goes away.
+     */
+    private fun legacyUpdateDir(): File? =
+        getExternalFilesDir(null)?.let { File(it, Environment.DIRECTORY_DOWNLOADS) }
+
+    /** The old app Download folder, once nothing is left in it. */
+    private fun removeLegacyUpdateDirIfEmpty() {
+        val dir = legacyUpdateDir() ?: return
+        if (dir.isDirectory && dir.listFiles().isNullOrEmpty()) {
+            runCatching { dir.delete() }
+        }
+    }
+
+    /**
+     * On opening, drop update APKs the installed build has caught up with,
+     * from the public Download folder and from the app folder older builds
+     * downloaded into. A file newer than the installed build is still
+     * waiting for its install and is kept, as is the download in flight.
+     */
+    private fun cleanupOldUpdateApks() {
+        val pending = pendingDownloadName
+        thread(name = "update-cleanup", isDaemon = true) {
+            try {
+                val info = packageManager.getPackageInfo(packageName, 0)
+                val installed = info.versionName ?: ""
+                for (dir in updateApkDirs()) {
+                    dir.listFiles()?.forEach { file ->
+                        if (UpdateApkFiles.shouldDeleteOnOpen(
+                                file.name, file.lastModified(), installed,
+                                info.lastUpdateTime, pending,
+                            )
+                        ) {
+                            runCatching { file.delete() }
+                        }
+                    }
+                }
+                removeLegacyUpdateDirIfEmpty()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -1053,6 +1271,10 @@ class MainActivity : LocalizedActivity() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(intent)
+            // The installer has it now. Clearing the name lets the sweep on
+            // the next resume delete the file once this build is the
+            // installed one, and keep it if the install was cancelled.
+            pendingDownloadName = ""
         } catch (_: Throwable) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.update_failed)
@@ -1096,10 +1318,129 @@ class MainActivity : LocalizedActivity() {
     }
 
     /**
-     * The log screen: a summary of it, with the whole thing one button away
-     * (LogSummary says what is kept and what is only counted). Share sends the
-     * whole log as text, scrubbed; the report is the diagnostics export, which
-     * carries every file rather than 60 KB of each.
+     * Report a bug from the launcher, the pause panel's flow without
+     * the match: one zip of the logs, settings and device facts,
+     * sent through the share sheet, attached in the report form, or
+     * attached in the Discord bug channel. A bug that keeps the game
+     * from starting is reported from here, where the logs still are.
+     */
+    private fun showBugReport() {
+        val note = EditText(this).apply {
+            hint = getString(R.string.diagnostics_note_hint)
+            setText(lastCrashLine())
+            maxLines = 3
+        }
+        val status = TextView(this).apply {
+            text = getString(R.string.panel_report_form_hint)
+            textSize = 12f
+        }
+        val send = Button(this).apply { text = getString(R.string.panel_report_send) }
+        val share = Button(this).apply {
+            text = getString(R.string.panel_report_share)
+            isEnabled = false
+        }
+        val form = Button(this).apply { text = getString(R.string.panel_report_form) }
+        val discord = Button(this).apply { text = getString(R.string.panel_report_discord) }
+        val viewLog = Button(this).apply { text = getString(R.string.view_log) }
+        val progress = ProgressBar(
+            this, null, android.R.attr.progressBarStyleHorizontal,
+        ).apply {
+            max = 100
+            visibility = android.view.View.GONE
+        }
+        var reportZip: java.io.File? = null
+        var reportNote = ""
+        share.setOnClickListener {
+            val zip = reportZip?.takeIf { it.isFile } ?: return@setOnClickListener
+            val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            val device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
+            Diagnostics.share(this, zip, BugReport.shareText(reportNote, version, device))
+        }
+        fun openReportLink(url: String) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Throwable) {
+                // Nothing to open it with: the address itself, to copy.
+                status.text = url
+            }
+        }
+        form.setOnClickListener { openReportLink(BugReport.FORM_URL) }
+        discord.setOnClickListener { openReportLink(BugReport.DISCORD_URL) }
+        viewLog.setOnClickListener { showLog() }
+        send.setOnClickListener {
+            if (exporting) return@setOnClickListener
+            exporting = true
+            send.isEnabled = false
+            share.isEnabled = false
+            progress.visibility = android.view.View.VISIBLE
+            progress.progress = 0
+            val destination = Diagnostics.destination(this).absolutePath
+            status.text = getString(R.string.panel_report_making, destination)
+            val text = BugReport.cleanNote(note.text.toString())
+            Diagnostics.export(this, text, onProgress = { stage ->
+                progress.progress = stage.percent
+                status.text = getString(
+                    R.string.panel_report_progress,
+                    Diagnostics.stageLabel(this, stage),
+                    stage.percent,
+                    destination,
+                )
+            }) { done ->
+                runOnUiThread {
+                    exporting = false
+                    send.isEnabled = true
+                    val zip = done.zip
+                    if (zip == null) {
+                        progress.visibility = android.view.View.GONE
+                        status.text = getString(
+                            R.string.diagnostics_export_failed,
+                            done.error ?: getString(R.string.unknown_reason),
+                        )
+                        return@runOnUiThread
+                    }
+                    progress.visibility = android.view.View.GONE
+                    reportZip = zip
+                    reportNote = text
+                    share.isEnabled = true
+                    val size = android.text.format.Formatter.formatFileSize(this, done.bytes)
+                    status.text = getString(
+                        R.string.panel_report_ready,
+                        zip.name,
+                        size,
+                        zip.absolutePath,
+                    )
+                }
+            }
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 8)
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.panel_report_included) + "\n\n" +
+                    getString(R.string.panel_report_privacy)
+                textSize = 13f
+            })
+            addView(note)
+            addView(send)
+            addView(share)
+            addView(form)
+            addView(discord)
+            addView(viewLog)
+            addView(progress)
+            addView(status)
+        }
+        val scroll = ScrollView(this).apply { addView(column) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.panel_report_title)
+            .setView(scroll)
+            .setPositiveButton(R.string.close, null)
+            .show()
+    }
+
+    /**
+     * The log summary inside the bug report: what went wrong, with the whole
+     * log one button away. Making and sending the report stays in the bug
+     * report itself, so this only reads.
      */
     private fun showLog() {
         val session = if (nativeReady) safely("") { NativeBridge.nativeLogTail() } else ""
@@ -1115,46 +1456,18 @@ class MainActivity : LocalizedActivity() {
 
     private fun showLogText(text: String, textSize: Float) {
         val body = TextView(this)
-        body.setPadding(0, 24, 0, 24)
+        body.setPadding(32, 24, 32, 24)
         body.textSize = textSize
         body.setTextIsSelectable(true)
         body.text = text
         val scroll = ScrollView(this)
         scroll.addView(body)
-        // The report is filed under one line: what went wrong, starting from the
-        // last crash so a bug report is never an empty subject.
-        val note = EditText(this).apply {
-            hint = getString(R.string.diagnostics_note_hint)
-            setText(lastCrashLine())
-            maxLines = 1
-        }
-        // The log takes a share of the screen and the note sits under it, so both
-        // fit a landscape phone as well as a portrait one. A height in pixels
-        // rather than a weight, because a dialog's content is measured with a
-        // wrap_content window and a weighted child can come out with nothing.
-        val tall = (resources.displayMetrics.heightPixels * 0.55f).toInt()
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 0, 32, 0)
-            addView(scroll, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, tall))
-            addView(note, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        val dialog = AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle(R.string.view_log)
-            .setView(column)
+            .setView(scroll)
             .setPositiveButton(R.string.close, null)
             .setNegativeButton(R.string.log_everything) { _, _ -> showWholeLog() }
-            .setNeutralButton(R.string.diagnostics_export, null)
-            .create()
-        // The third button exports instead of sharing (the builder's callback
-        // cannot hold the button it must disable while the zip is written).
-        dialog.setOnShowListener {
-            val export = dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
-            export.setOnClickListener { exportReport(note.text.toString(), export) }
-        }
-        dialog.show()
+            .show()
     }
 
     /** The first line of the last crash, which is where the note field starts. */

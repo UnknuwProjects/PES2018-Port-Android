@@ -249,6 +249,7 @@ bool android::input::Poll(uint32_t user, Pad& out)
     return any;
 }
 
+
 uint16_t android::input::Buttons(uint32_t user)
 {
     if (user >= 4) return 0;

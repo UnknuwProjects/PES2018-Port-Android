@@ -376,6 +376,90 @@ namespace
               "quality: recovery is bounded by the cooldown and the shorter probe");
     }
 
+    void TargetRate()
+    {
+        // The budget follows the FPS limit the player picked.
+        Check(Controller::BudgetMsForFps(30) > 25.9 && Controller::BudgetMsForFps(30) < 26.1,
+              "target: 30 fps budgets 26.0 ms of passes");
+        Check(Controller::BudgetMsForFps(45) > 17.3 && Controller::BudgetMsForFps(45) < 17.4,
+              "target: 45 fps budgets 17.3 ms of passes");
+        Check(Controller::BudgetMsForFps(60) > 12.9 && Controller::BudgetMsForFps(60) < 13.1,
+              "target: 60 fps budgets 13.0 ms of passes");
+        Check(Controller::BudgetMsForFps(120) > 6.4 && Controller::BudgetMsForFps(120) < 6.6,
+              "target: 120 fps budgets 6.5 ms of passes");
+        Check(Controller::BudgetMsForFps(165) > 4.6 && Controller::BudgetMsForFps(165) < 4.8,
+              "target: 165 fps budgets 4.7 ms of passes");
+        // Quality-first's raised floor stands at every target, lock
+        // included: full range above 30 blurred the picture to 6/16
+        // on device without locking a CPU-bound frame.
+        Check(Controller::FloorForTarget(12, true, 30, true) == 9, "target: quality floor stands at 30");
+        Check(Controller::FloorForTarget(12, true, 45, true) == 9, "target: quality floor stands at 45");
+        Check(Controller::FloorForTarget(12, true, 60, true) == 9, "target: quality floor stands at 60");
+        Check(Controller::FloorForTarget(12, false, 30, true) == 9, "target: raised floor stands without quality-first");
+        Check(Controller::FloorForTarget(16, false, 60, true) == 13, "target: a full ceiling never falls to 6/16");
+        Check(Controller::FloorForTarget(12, true, 45, false) == 9,
+              "target: lock off keeps the quality floor at 45");
+
+        // A match costing 34 ms at 12/16, retargeted 30 -> 45: the
+        // scale goes straight to the quality floor in one decision,
+        // not one sixteenth a minute, and no further -- past 9/16
+        // the rate slips instead of the picture collapsing.
+        // Cost follows the scale in the feed.
+        Controller c;
+        c.Configure(12, Controller::FloorForTarget(12, true, 30, true),
+                    Controller::BudgetMsForFps(30));
+        c.SetRules(true, false);
+        c.SetGpuMs(true);
+        c.SetQualityFirst(true);
+        c.SetLock(true);
+        c.SetFloor(Controller::FloorForTarget(12, true, 45, true));
+        c.Retarget(Controller::BudgetMsForFps(45));
+        int frames = 0;
+        while (c.Current() > 9 && frames < 500)
+        {
+            const double r = double(c.Current()) / 12.0;
+            c.Note(34.0 * r * r);
+            frames++;
+        }
+        Check(c.Current() == 9, "target: 45 fps stops at the quality floor");
+        Check(frames <= Controller::kLockOverFrames + 5,
+              "target: and reaches it in one decision, not a walk");
+    }
+
+    void SurfaceScale()
+    {
+        using vk::dynscale::ScaleForSurface;
+        using vk::dynscale::SurfacePixelsWide;
+        // The frame drawn multisampled: a 640 pitch at 4x is 1280 pixels.
+        Check(SurfacePixelsWide(640, 2) == 1280, "surface: 640 at 4x is 1280 pixels");
+        Check(SurfacePixelsWide(1280, 1) == 1280, "surface: 2x stacks, width stands");
+        Check(ScaleForSurface(640, 2, 0.4375f, 1) == 0.4375f,
+              "surface: the 4x frame follows the scene scale");
+        Check(ScaleForSurface(1280, 0, 0.4375f, 1) == 0.4375f,
+              "surface: the 1x frame follows the scene scale");
+        Check(ScaleForSurface(640, 0, 0.4375f, 1) == 1.0f,
+              "surface: a 640-wide effect buffer keeps its size");
+        Check(ScaleForSurface(1040, 0, 0.4375f, 1) == 1.0f,
+              "surface: under full-frame keeps its size");
+        Check(ScaleForSurface(640, 2, 0.4375f, 2) == 1.0f,
+              "surface: inert above internal scale 1");
+
+        // The replay's cut right side, at the logged 7/16: the colour
+        // surface at scale 1 was 640 host pixels, its depth surface at
+        // 7/16 was 560, and the pass opened over the smaller -- 87.5% of
+        // the picture, black beyond. At the scene scale both ways the
+        // render area is the whole colour image.
+        const float scene = 7.0f / 16.0f;
+        const uint32_t oldColourHost = 640;
+        const uint32_t depthHost = uint32_t(1280 * scene);
+        Check(depthHost == 560 && depthHost * 8 == oldColourHost * 7,
+              "surface: the old pairing clipped at 87.5%");
+        const uint32_t colourHost =
+            uint32_t(640 * ScaleForSurface(640, 2, scene, 1));
+        Check(colourHost == 280 && colourHost < depthHost,
+              "surface: the fixed pairing opens over the whole colour image");
+    }
+
     void Bounds()
     {
         Controller c;
@@ -401,6 +485,8 @@ int main()
     Rules();
     GpuMs();
     QualityFirst();
+    TargetRate();
+    SurfaceScale();
     Bounds();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

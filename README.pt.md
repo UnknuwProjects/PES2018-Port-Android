@@ -60,6 +60,57 @@ sua própria cópia; veja *O que você precisa*.
   CPU que errava em alguns celulares ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)) e os rótulos de diálogo que
   apareciam invisíveis.
 
+## Como roda em celulares reais (10 de dezembro de 2026)
+
+Cada número aqui vem de um log de aparelho que nós realmente lemos, com os
+ajustes que esse log registrou — não de capturas de tela nem de chutes. Os
+ajustes mudam de um resultado para outro e os celulares esquentam numa
+partida longa, então leia cada número junto com a configuração dele. Um
+celular relatado sem log ainda não entra na lista: envie um pelo menu
+**Reportar bug** do jogo e ele pode ser adicionado aqui com números reais.
+
+<table>
+<thead><tr><th>⚽ Celular</th><th>Driver e configuração</th><th>Partida</th><th>Sensação</th></tr></thead>
+<tbody>
+<tr><td><strong>Celular de teste · Adreno 830</strong></td><td>Turnip · personalizado: interno 2x, cena 100%, MSAA ligado</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver e ajustes não registrados</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>o celular do desenvolvedor: um celular, três configurações</sub></td><td>Driver de fábrica · cena 50% fixa, partida longa</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Fluido</td></tr>
+<tr><td>MaliSX2 · predefinição Média, limite 30 + geração de quadros</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Jogável</td></tr>
+<tr><td>Driver de fábrica · cena 63% + resolução dinâmica, limite 30 + geração de quadros, torcida desligada</td><td align="center"><img alt="mediana de 27 FPS, quadros reais" src="https://img.shields.io/badge/FPS-27_mediana-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>quadros reais</sub></td><td align="center">🟡 Jogável</td></tr>
+</tbody>
+</table>
+
+A geração de quadros insere quadros criados entre os reais, então um
+limite de 30 com geração parece mais suave do que a contagem de quadros
+reais sozinha. Os resultados acima dizem qual número é qual.
+
+### Predefinições de qualidade, da mais leve à mais pesada
+
+Uma predefinição ajusta todas as opções de desempenho e gráficos de uma
+vez; mudar qualquer uma depois a transforma em Personalizada.
+
+- `█████░░░░░` **Mínimo** — cena 50%, torcida desligada, meta 30 FPS + geração de quadros
+- `██████░░░░` **Baixa** — cena 60%, torcida desligada, meta 30 FPS + geração de quadros
+- `███████░░░` **Média** — cena 75% (60% em Mali), torcida reduzida, meta 60 FPS (30 + geração de quadros em Mali)
+- `████████░░` **Alta** — cena 85% (70% em Mali), torcida completa, meta 60 FPS
+- `██████████` **Máximo** — cena 100%, resolução interna até 4x, torcida completa, meta 60 FPS
+
+### Problemas conhecidos
+
+- Em celulares largos a visão 3D alarga com o formato da tela, mas o HUD
+  16:9 ainda estica junto — o radar e as barras ficam mais largos que no
+  original.
+- O salvamento automático da Liga Master precisa ser ligado nos Detailed
+  Settings do jogo e vinculado antes com um salvamento manual; os replays
+  na Liga Master ainda não podem ser pulados.
+- Escudos de clubes licenciados não vêm incluídos. Instale um patch de
+  escudos ou de edição pelo menu Patch se quiser.
+- Com o MaliSX2 ativo, o MSAA fica desligado — esse driver não o suporta.
+- Alguns componentes de patch só recebem o nome da categoria depois de
+  instalados; antes aparecem honestamente como não reconhecidos.
+- Celulares antigos sem ARMv8.2 precisam do APK `-compat` da versão
+  publicada.
+
 ## O que você precisa
 
 - Um celular **Android arm64**, recomendado Android 10 ou mais recente, com

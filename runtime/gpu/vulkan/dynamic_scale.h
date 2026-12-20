@@ -38,10 +38,34 @@
 // The scale is counted in sixteenths of 1280x720, as the renderer rounds it:
 // 16 is 1280x720, 12 is 960x540, 8 is 640x360.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace vk::dynscale
 {
+    // How many pixels wide a surface is, from its pitch and the title's
+    // sample count (0 = 1x, 1 = 2x stacked, 2 = 4x two by two): the frame
+    // drawn multisampled is a 640 pitch at 4x, and it is the same 1280
+    // pixels as the 1x surface beside it.
+    inline constexpr uint32_t SurfacePixelsWide(uint32_t pitch, uint32_t samples)
+    {
+        return pitch << (samples >= 2 ? 1u : 0u);
+    }
+
+    // The scene scale a surface is drawn at: full-frame surfaces only, so
+    // the shadow maps, effect buffers and kit compositions keep their
+    // sizes. Judged by pixels, not pitch -- the 640-pitch 4x frame kept
+    // scale 1 while its depth surface followed the scene scale down, and
+    // once that fell under half, the pass's render area (the smaller of
+    // the two host images) cut the picture's right side off black.
+    inline constexpr float ScaleForSurface(uint32_t pitch, uint32_t samples,
+                                           float sceneScale, uint32_t internalScale)
+    {
+        return (internalScale == 1 && SurfacePixelsWide(pitch, samples) >= 1152)
+                   ? sceneScale
+                   : 1.0f;
+    }
+
     class Controller
     {
     public:
@@ -77,6 +101,13 @@ namespace vk::dynscale
         static constexpr int kBadLimit = 90;         // nonsense timings in a row before it gives up
         // Quality-first (above): longer to step down, sooner back up.
         static constexpr int kQualityOverFrames = 75;
+        // Lock FPS is a promise about a rate, so it answers sooner:
+        // a shorter overrun, a faster average and a shorter pause
+        // after each step than the gentle rule, or a 45 target is
+        // reached a minute into the match instead of at kickoff.
+        static constexpr int kLockOverFrames = 20;
+        static constexpr int kLockCooldown = 60;
+        static constexpr double kLockEmaAlpha = 0.15;
         static constexpr int kQualityUpFrames = 120;
         static constexpr int kQualityProbeFrames = 450;
 
@@ -89,6 +120,29 @@ namespace vk::dynscale
         static constexpr int QualityFloor(int ceiling)
         {
             return std::max(6, std::clamp(ceiling, 4, 16) - 3);
+        }
+
+        // The passes' share of one frame at the rate the player picked
+        // in Performance (30/45/60): the rest of the period is CPU,
+        // submission and presentation, which the scale cannot shrink.
+        static constexpr double BudgetMsForFps(int fps)
+        {
+            return 1000.0 / double(std::clamp(fps, 15, 240)) * 0.78;
+        }
+
+        // The floor under a chosen target rate. The raised floor stands
+        // at every target, Lock FPS and quality-first or not: giving the
+        // full range back dropped a 69% picture to 6/16 (480x270) on
+        // device while the frame stayed CPU-bound at 20-26 fps, and a
+        // 100% picture to 6/16 under the High preset, whose quality-first
+        // is off -- blur with no lock to show for it either time. Lock
+        // still answers sooner inside the range; past the floor the rate
+        // slips instead of the picture collapsing. Quality-first now only
+        // decides how patiently the scale moves inside the range.
+        static constexpr int FloorForTarget(int ceiling, bool qualityFirst, int fps, bool lock)
+        {
+            (void)qualityFirst; (void)fps; (void)lock;
+            return QualityFloor(ceiling);
         }
 
         // `ceiling` is the scale the player chose, `floor` the least it may fall to,
@@ -129,6 +183,17 @@ namespace vk::dynscale
             current_ = std::clamp(current_, floor_, ceiling_);
         }
         void SetBudget(double budgetMs) { budget_ = std::max(budgetMs, 1.0); }
+        // The player moved the FPS limit: the old target's cooldown,
+        // counters and learned floor say nothing about the new one, so
+        // steering restarts at once instead of after the old pause.
+        void Retarget(double budgetMs)
+        {
+            if (std::abs(budgetMs - budget_) < 0.01) return;
+            budget_ = std::max(budgetMs, 1.0);
+            over_ = 0; calmFrames_ = 0; cooldownFrames_ = 0; cooldown_ = 0;
+            calm_ = 0; learned_ = ceiling_;
+            ResetWindow();
+        }
         void SetCurrent(int current) { current_ = std::clamp(current, floor_, ceiling_); }
 
         // The two rules are separate choices: `heat` takes the picture down as the phone's thermal
@@ -145,6 +210,11 @@ namespace vk::dynscale
         // Quality-first (above): only the GPU-ms rule's patience changes here;
         // the raised floor arrives through Configure's `floor`.
         void SetQualityFirst(bool on) { qualityFirst_ = on; }
+        // Lock FPS (PES17_LOCK_FPS): the budget is the chosen limit's
+        // and the scale may move in one decision to the step that
+        // fits it. Off, steps stay gentle whatever the target.
+        void SetLock(bool on) { lock_ = on; }
+        bool Lock() const { return lock_; }
         bool QualityFirst() const { return qualityFirst_; }
         // The timing gave up (kBadLimit nonsense samples): the scale is back at
         // the player's and Note() moves nothing for the rest of the session.
@@ -302,7 +372,7 @@ namespace vk::dynscale
                 return changed;
             }
             bad_ = 0;
-            ema_ = ema_ < 0.0 ? ms : ema_ + kEmaAlpha * (ms - ema_);
+            ema_ = ema_ < 0.0 ? ms : ema_ + (lock_ ? kLockEmaAlpha : kEmaAlpha) * (ms - ema_);
 
             // What this scale has taught the session: a scale the GPU rule stepped
             // down to and then fitted at for a while is the learned floor, and a
@@ -329,11 +399,17 @@ namespace vk::dynscale
                 // average's tail stays over the budget for a while on frames
                 // that already fit, and that tail is not an overrun.
                 if (ms <= budget_) { over_ = 0; return changed; }
-                if (++over_ < (qualityFirst_ ? kQualityOverFrames : kOverFrames) || current_ <= floor_) return changed;
+                if (++over_ < (lock_ ? kLockOverFrames : qualityFirst_ ? kQualityOverFrames : kOverFrames) || current_ <= floor_) return changed;
                 over_ = 0;
                 int target = current_;
                 while (target > floor_ && Cost(ema_, target, current_) > budget_ * 0.92) target--;
-                target = std::clamp(target, std::max(floor_, current_ - kDownStep), current_ - 1);
+                // Far over the budget -- a 45/60 target on a match that
+                // costs twice its period -- one sixteenth at a time
+                // never locks; go straight to the step that fits, as
+                // the window rule's sudden rule does. Near the budget
+                // the gentle single step stands.
+                const int most = lock_ && ema_ > budget_ * 1.9 ? current_ - floor_ : kDownStep;
+                target = std::clamp(target, std::max(floor_, current_ - most), current_ - 1);
                 Move(target);
                 gpuDroveDown_ = true;
                 return true;
@@ -372,7 +448,7 @@ namespace vk::dynscale
         {
             current_ = std::clamp(to, floor_, ceiling_);
             cooldown_ = kCooldownWindows;
-            cooldownFrames_ = kDownCooldown;
+            cooldownFrames_ = lock_ ? kLockCooldown : kDownCooldown;
             calm_ = 0;
             over_ = 0; calmFrames_ = 0; fitFrames_ = 0;
             ResetWindow();
@@ -390,7 +466,7 @@ namespace vk::dynscale
         double fastSum_ = 0;
         int fastFrames_ = 0, fastHold_ = 0;
         bool urgent_ = false;
-        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false, qualityFirst_ = false;
+        bool gpuMs_ = false, failed_ = false, gpuDroveDown_ = false, qualityFirst_ = false, lock_ = false;
         double ema_ = -1.0;
         int over_ = 0, calmFrames_ = 0, cooldownFrames_ = 0, fitFrames_ = 0, bad_ = 0;
         int learned_ = 12;

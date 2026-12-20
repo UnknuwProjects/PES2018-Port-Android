@@ -1,14 +1,21 @@
 package com.pes2017.recomp
 
+import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.pes2017.recomp.DiagnosticsReport.Entry
 import com.pes2017.recomp.DiagnosticsReport.Status
@@ -45,13 +52,46 @@ import java.util.zip.ZipOutputStream
  * A second tap while the first export is writing is refused rather than
  * started: two streams writing two zips in one folder is how the file the
  * share sheet opens is the half-written one.
+ *
+ * The progress also goes to a system notification, written in the same
+ * main-thread step as the screen's bar so the two percentages cannot
+ * drift apart, and cancelled the moment the export finishes or fails:
+ * the ready screen never sits beside a leftover progress entry.
  */
 object Diagnostics {
 
     /** What the caller gets back, on the main thread: the zip, its size, or why not. */
     data class Done(val zip: File?, val bytes: Long, val error: String?)
 
+    /** Export stages in order, with the percent the panel bar shows. */
+    enum class Stage(val percent: Int) {
+        PREPARING(5), GATHERING(15), LOGS(35), CRASHES(50), STATE(60),
+        LOGCAT(75), REPORT(88), FINISHING(96), DONE(100),
+    }
+
+    /** The stage's name for the progress line, panel and launcher alike. */
+    fun stageLabel(context: Context, stage: Stage): String =
+        context.getString(
+            when (stage) {
+                Stage.PREPARING -> R.string.panel_report_stage_preparing
+                Stage.GATHERING -> R.string.panel_report_stage_gathering
+                Stage.LOGS -> R.string.panel_report_stage_logs
+                Stage.CRASHES -> R.string.panel_report_stage_crashes
+                Stage.STATE -> R.string.panel_report_stage_state
+                Stage.LOGCAT -> R.string.panel_report_stage_logcat
+                Stage.REPORT -> R.string.panel_report_stage_report
+                Stage.FINISHING -> R.string.panel_report_stage_finishing
+                Stage.DONE -> R.string.panel_report_stage_done
+            },
+        )
+
     private const val TAG = "PES17.Diagnostics"
+    private const val CHANNEL = "pes17-bug-report"
+
+    // Next to the patch scan/install ids, so each progress entry can be
+    // removed without touching another's.
+    internal const val NOTIFICATION_ID = 0x5043
+    private const val REQUEST_NOTIFICATIONS = 72
     private const val DIR = "diagnostics"
     private const val LAST_EXPORT = "last-export.txt"
 
@@ -85,6 +125,9 @@ object Diagnostics {
     private const val TELEMETRY_REPORT_BYTES = 128 * 1024
     private const val TELEMETRY_REPORT_ROWS = 200
 
+    /** A recorded cache is a few hundred KB; this cap only refuses junk. */
+    private const val SHADER_CACHE_BYTES = 16 * 1024 * 1024
+
     /** Two zips' worth of headroom before the first byte is written. */
     private const val MIN_FREE = 2L * 1024 * 1024
 
@@ -92,6 +135,9 @@ object Diagnostics {
     private const val TEN_MINUTES = 10 * 60 * 1000L
 
     private val busy = AtomicBoolean(false)
+
+    /** Whether an export is writing in this process right now. */
+    val running: Boolean get() = busy.get()
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "diagnostics-export").apply { isDaemon = true }
@@ -110,19 +156,24 @@ object Diagnostics {
      * `filesDir/last-export.txt` instead, so the next screen can say what
      * happened ([lastExport]).
      */
-    fun export(activity: Activity, note: String, onDone: (Done) -> Unit) {
+    fun export(activity: Activity, note: String, onProgress: (Stage) -> Unit = {}, onDone: (Done) -> Unit) {
         if (!busy.compareAndSet(false, true)) {
+            // The running export owns the notification; this refusal must
+            // not take it out of the shade.
             deliver(
                 activity,
                 onDone,
                 Done(null, 0, activity.applicationContext.getString(R.string.diagnostics_running)),
+                dismissNotification = false,
             )
             return
         }
+        requestNotificationPermission(activity)
+        showProgressNotification(activity, Stage.PREPARING, 0)
         val context = activity.applicationContext
         worker.execute {
             val result = try {
-                build(context, note)
+                build(context, note) { stage -> deliverProgress(activity, onProgress, stage) }
             } catch (t: Throwable) {
                 Log.e(TAG, "export failed", t)
                 Done(null, 0, failure(context, t))
@@ -147,8 +198,13 @@ object Diagnostics {
         }
     }
 
-    /** The zip the system share sheet sends, through this app's own provider. */
-    fun share(context: Context, zip: File): Boolean = try {
+    /**
+     * The zip the system share sheet sends, through this app's own provider.
+     * [text] rides along as the message, so a chat or inbox receiving the
+     * zip reads what it is before opening it; no account of ours is
+     * involved either way -- the player picks the app they already have.
+     */
+    fun share(context: Context, zip: File, text: String? = null): Boolean = try {
         // The export lives beside the game, at a path FileProvider cannot
         // name ahead of time, so it is staged in the cache for sharing.
         val staged = try {
@@ -160,6 +216,7 @@ object Diagnostics {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.diagnostics_share_subject))
+            if (!text.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, text)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(send, context.getString(R.string.diagnostics_share_title))
@@ -188,7 +245,8 @@ object Diagnostics {
 
     // ---- writing the zip ----------------------------------------------------
 
-    private fun build(context: Context, note: String): Done {
+    private fun build(context: Context, note: String, progress: (Stage) -> Unit): Done {
+        progress(Stage.PREPARING)
         val dir = directory(context)
             ?: return Done(null, 0, context.getString(R.string.diagnostics_no_folder))
         deleteTemporaries(dir)
@@ -201,6 +259,7 @@ object Diagnostics {
         val now = System.currentTimeMillis()
         val entries = ArrayList<Entry>()
 
+        progress(Stage.GATHERING)
         val facts = try {
             gather(context, note, now)
         } catch (t: Throwable) {
@@ -212,10 +271,15 @@ object Diagnostics {
 
         try {
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temp), LogTail.CHUNK)).use { zip ->
+                progress(Stage.LOGS)
                 copyLogs(context, zip, entries)
+                progress(Stage.CRASHES)
                 copyCrashes(context, zip, entries)
+                progress(Stage.STATE)
                 copyState(context, zip, entries, now)
+                progress(Stage.LOGCAT)
                 copyLogcat(context, zip, entries, now)
+                progress(Stage.REPORT)
                 val report = DiagnosticsReport.report(facts.copy(entries = entries.toList()))
                 writeText(zip, entries, "report.txt", report, now) { Scrub.text(context, it) }
                 // The manifest is the file list, so it is written last and its
@@ -232,6 +296,7 @@ object Diagnostics {
             return Done(null, 0, failure(context, t))
         }
 
+        progress(Stage.FINISHING)
         if (target.exists()) runCatching { target.delete() }
         if (!temp.renameTo(target)) {
             runCatching { temp.delete() }
@@ -242,15 +307,49 @@ object Diagnostics {
             )
         }
         prune(dir, target)
+        progress(Stage.DONE)
         return Done(target, runCatching { target.length() }.getOrDefault(0L), null)
     }
 
+    /**
+     * Where the next zip will be saved: the public Download folder,
+     * where the player attaching it in a form or Discord looks first
+     * and the file picker opens. The logs folder beside the game is
+     * the fallback when Download is not writable.
+     */
+    fun destination(context: Context): File {
+        val download = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_DOWNLOADS,
+        )
+        return if (download != null &&
+            (download.isDirectory || download.mkdirs()) &&
+            download.canWrite()
+        ) {
+            download
+        } else {
+            SharedStorage.logsDir(context)
+        }
+    }
+
     private fun directory(context: Context): File? {
-        // Beside the game, with the logs it was made from: an export the
-        // player means to send later must survive an uninstall. Exports
-        // from the app's own folders are migrated across.
-        val dir = File(SharedStorage.logsDir(context), DIR)
+        // Older exports migrate across from the logs folder and the
+        // diagnostics subfolders earlier builds used.
+        val dir = destination(context)
         if (!dir.isDirectory && !dir.mkdirs()) return null
+        val logs = SharedStorage.logsDir(context)
+        if (logs.absolutePath != dir.absolutePath) {
+            // Only our own earlier exports move; the logs themselves
+            // stay where the game writes them.
+            runCatching {
+                logs.listFiles { file ->
+                    file.isFile && BugReport.isDiagnosticsZip(file.name)
+                }?.forEach { zip ->
+                    val target = File(dir, zip.name)
+                    if (!target.exists()) zip.renameTo(target)
+                }
+            }
+        }
+        SharedStorage.migrateDirContents(File(dir, DIR), dir)
         context.getExternalFilesDir(null)?.let {
             SharedStorage.migrateDirContents(File(it, DIR), dir)
         }
@@ -279,7 +378,7 @@ object Diagnostics {
         // Only one export runs at a time, so any .tmp here is from a process
         // that died mid-write.
         runCatching {
-            dir.listFiles { file -> file.isFile && file.name.endsWith(".zip.tmp") }
+            dir.listFiles { file -> file.isFile && BugReport.isDiagnosticsZip(file.name.removeSuffix(".tmp")) && file.name.endsWith(".zip.tmp") }
                 ?.forEach { it.delete() }
         }
     }
@@ -287,7 +386,7 @@ object Diagnostics {
     private fun prune(dir: File, keep: File) {
         val now = System.currentTimeMillis()
         val zips = runCatching {
-            dir.listFiles { file -> file.isFile && file.name.endsWith(".zip") }
+            dir.listFiles { file -> file.isFile && BugReport.isDiagnosticsZip(file.name) }
         }.getOrNull()?.sortedByDescending { it.lastModified() } ?: return
         zips.forEachIndexed { index, file ->
             if (file.absolutePath == keep.absolutePath) return@forEachIndexed
@@ -545,8 +644,64 @@ object Diagnostics {
             }
             copyTailEntry(context, zip, entries, "state/$zipName", file, TAIL_BYTES)
         }
+        // The settings as stored, so a report can be reproduced with the
+        // same switches; BugReport leaves secret-looking keys out and the
+        // scrub takes the paths out of what remains.
+        val stored = runCatching {
+            context.getSharedPreferences("pes17", Context.MODE_PRIVATE).all
+        }.getOrDefault(emptyMap())
+        writeText(zip, entries, "state/settings.txt", BugReport.settingsText(stored), now) {
+            Scrub.text(context, it)
+        }
         writeText(zip, entries, "state/folders.txt", foldersText(context, root), now) { Scrub.text(context, it) }
         writeText(zip, entries, "state/threads.txt", threadsText(), now) { Scrub.text(context, it) }
+        copyShaderCache(context, zip, entries)
+    }
+
+    /**
+     * The player's recorded shader cache, whole: every report then carries
+     * the pipelines that phone actually needed, and the bundled seed grows
+     * from them (tools/update_shader_seed.sh unions this entry in). It is
+     * SPIR-V and pipeline recipes only -- nothing about the player -- so it
+     * is copied as bytes, not scrubbed as text. Capped well past any real
+     * cache; a bigger file is not one this runtime wrote.
+     */
+    private fun copyShaderCache(context: Context, zip: ZipOutputStream, entries: MutableList<Entry>) {
+        val zipPath = "cache/shader_cache.bin"
+        val file = firstFile(
+            runCatching { File(SharedStorage.cacheDir(context), "shader_cache.bin") }.getOrNull(),
+            context.getExternalFilesDir(null)?.let { File(it, "shader_cache.bin") },
+            File(context.filesDir, "shader_cache.bin"),
+        )
+        if (file == null || !file.isFile) {
+            entries += Entry(zipPath, 0, 0, Status.MISSING)
+            return
+        }
+        val mtime = runCatching { file.lastModified() }.getOrDefault(0L)
+        val length = runCatching { file.length() }.getOrDefault(0L)
+        if (length > SHADER_CACHE_BYTES) {
+            entries += Entry(zipPath, 0, mtime, Status.ERROR, "too large to be a shader cache")
+            return
+        }
+        try {
+            zip.putNextEntry(ZipEntry(zipPath).also { if (mtime > 0) it.time = mtime })
+            var written = 0L
+            file.inputStream().use { input ->
+                val buffer = ByteArray(LogTail.CHUNK)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n <= 0) break
+                    zip.write(buffer, 0, n)
+                    written += n
+                }
+            }
+            zip.closeEntry()
+            entries += Entry(zipPath, written, mtime, if (written > 0) Status.PRESENT else Status.EMPTY)
+        } catch (t: Throwable) {
+            if (runCatching { zip.closeEntry() }.isFailure) throw t
+            Log.w(TAG, "could not add $zipPath", t)
+            entries += Entry(zipPath, 0, mtime, Status.ERROR)
+        }
     }
 
     private fun copyTailEntry(
@@ -825,7 +980,7 @@ object Diagnostics {
             gameTail = if (gameLog == null) emptyList() else LogTail.tailLines(gameLog, TAIL_BYTES, 40),
             ui = DiagnosticsReport.lastUi(events, 20),
             androidReport = exitReport,
-            storage = storageLines(internal, external, game),
+            storage = storageLines(internal, external, game, context.cacheDir),
             dashboard = dashboard,
             dashboardNote = dashboardNote,
             telemetry = telemetryLines(context, internal, external),
@@ -929,7 +1084,9 @@ object Diagnostics {
 
     private fun folderStatus(game: File?): String = runCatching {
         when {
-            game == null -> "missing (no folder chosen)"
+            game == null -> "missing (no game chosen)"
+            game.isFile && game.name.endsWith(".iso", ignoreCase = true) ->
+                if (game.canRead()) "ok (disc image)" else "missing (disc image not readable; all-files access is off)"
             !game.isDirectory -> "missing (the chosen folder is not there)"
             !File(game, GameFolder.XEX).isFile -> "missing (no ${GameFolder.XEX})"
             !game.canRead() -> "missing (not readable; all-files access is off)"
@@ -942,12 +1099,39 @@ object Diagnostics {
      * dashboard does once, and an export that walks it again would be slow on
      * exactly the phone that is already struggling.
      */
-    private fun storageLines(internal: File, external: File?, game: File?): List<Pair<String, String>> {
-        val out = ArrayList<Pair<String, String>>(4)
+    private fun storageLines(
+        internal: File,
+        external: File?,
+        game: File?,
+        cache: File?,
+    ): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>(12)
         stat(out, "app internal", internal)
         stat(out, "app external", external)
         stat(out, "game volume", game?.parentFile)
+        // The app cache is invisible to file managers, and an orphaned
+        // import copy there can hold gigabytes; name its largest parts
+        // so a storage question can be answered from the zip alone.
+        cache?.listFiles()
+            ?.map { it.name to dirSize(it) }
+            ?.filter { it.second > 0 }
+            ?.sortedByDescending { it.second }
+            ?.take(8)
+            ?.forEach { (name, bytes) ->
+                out += "app cache/$name" to DiagnosticsReport.size(bytes)
+            }
         return out
+    }
+
+    private fun dirSize(file: File): Long {
+        if (file.isFile) return file.length()
+        var total = 0L
+        var seen = 0
+        file.walkTopDown().forEach {
+            if (it.isFile) total += it.length()
+            if (++seen > 20_000) return total
+        }
+        return total
     }
 
     private fun stat(out: MutableList<Pair<String, String>>, label: String, dir: File?) {
@@ -1099,9 +1283,107 @@ object Diagnostics {
         }
     }
 
-    /** The caller is gone: leave the answer where the next screen will look. */
-    private fun deliver(activity: Activity, onDone: (Done) -> Unit, result: Done) {
+    /**
+     * The zip's progress in the shade, for a player who steps away while
+     * it writes. Low importance and alert-once: it is a progress bar, not
+     * news. Tapping it returns to the screen that started the export.
+     */
+    private fun showProgressNotification(activity: Activity, stage: Stage, percent: Int) {
+        runCatching {
+            val manager =
+                activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL,
+                    activity.getString(R.string.panel_report_channel),
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
+            )
+            val open = PendingIntent.getActivity(
+                activity,
+                4,
+                Intent(activity, activity.javaClass)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val text = activity.getString(
+                R.string.panel_report_notification_progress,
+                stageLabel(activity, stage),
+                percent,
+            )
+            manager.notify(
+                NOTIFICATION_ID,
+                Notification.Builder(activity, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle(activity.getString(R.string.panel_report_notification_title))
+                    .setContentText(text)
+                    .setStyle(Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(open)
+                    .setProgress(100, percent.coerceIn(0, 100), false)
+                    .setOnlyAlertOnce(true)
+                    .setOngoing(true)
+                    .setShowWhen(false)
+                    .build(),
+            )
+        }
+    }
+
+    private fun dismissProgressNotification(context: Context) {
+        runCatching {
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    /**
+     * Android 13 and later show no notification without this grant. Asked
+     * when the player first makes a zip, like the patch importer asks;
+     * the export runs either way, and a grant mid-export lets the next
+     * stage's update appear.
+     */
+    private fun requestNotificationPermission(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                activity.requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIFICATIONS,
+                )
+            }
+        }
+    }
+
+    private fun deliverProgress(activity: Activity, onProgress: (Stage) -> Unit, stage: Stage) {
         val run = Runnable {
+            // Screen first, notification in the same main-thread step:
+            // neither can show a stage the other has not. The finished
+            // stage removes the notification instead of posting 100% --
+            // done means gone, the same moment the bar goes.
+            if (!activity.isFinishing && !activity.isDestroyed) runCatching { onProgress(stage) }
+            if (stage == Stage.DONE) {
+                dismissProgressNotification(activity)
+            } else {
+                showProgressNotification(activity, stage, stage.percent)
+            }
+        }
+        val handler = mainHandler
+        if (handler == null) run.run() else handler.post(run)
+    }
+
+    /** The caller is gone: leave the answer where the next screen will look. */
+    private fun deliver(
+        activity: Activity,
+        onDone: (Done) -> Unit,
+        result: Done,
+        dismissNotification: Boolean = true,
+    ) {
+        val run = Runnable {
+            // Before the result reaches any screen, success or failure:
+            // no finished export leaves a progress entry behind.
+            if (dismissNotification) dismissProgressNotification(activity)
             if (activity.isFinishing || activity.isDestroyed) {
                 remember(activity, result)
             } else {

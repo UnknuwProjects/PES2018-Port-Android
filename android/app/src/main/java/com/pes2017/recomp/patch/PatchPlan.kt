@@ -19,6 +19,7 @@ enum class PatchScanFailure {
     MISSING_PART,
     UNSUPPORTED,
     IO,
+    CANCELLED,
 }
 
 class PatchScanException(
@@ -44,6 +45,16 @@ data class PlannedCpk(
     val variant: Int,
     val priority: Int?,
     val listed: Boolean,
+    /** True when the source entry is the CPK itself, not an STFS wrapper. */
+    val loose: Boolean = false,
+    /**
+     * What the CPK's inner files say it is, sampled from its table of
+     * contents during the scan. Null when the table could not be sampled;
+     * the contents menu then falls back to the file name.
+     */
+    val verdict: PatchContentVerdict? = null,
+    /** Why the table could not be sampled, when it could not. */
+    val diagnostic: PatchContentDiagnostic? = null,
 )
 
 data class PlannedDpFileList(
@@ -55,6 +66,14 @@ data class PlannedDpFileList(
     val startBlock: Int,
     val consecutive: Boolean,
     val entries: List<DpFileListEntry>,
+    /** True when the source entry is DpFileList.bin itself, not a CON. */
+    val loose: Boolean = false,
+    /**
+     * True when this list was rebuilt for a partial component selection:
+     * [entries] are the records that land and the bytes are serialized from
+     * them, not read out of the source.
+     */
+    val generated: Boolean = false,
 )
 
 /**
@@ -110,7 +129,9 @@ data class PatchPlan(
     val sourceLabel: String,
     val titleId: String,
     val cpks: List<PlannedCpk>,
-    val dpFileList: PlannedDpFileList,
+    /** Null for a save-only or CPK-only patch; the installer then merges
+     * with the installed list instead of replacing it. */
+    val dpFileList: PlannedDpFileList?,
     val saves: List<PlannedSave>,
     val duplicates: List<DuplicateSave>,
     val skipped: List<SkippedItem>,
@@ -124,6 +145,13 @@ data class PatchPlan(
     val sourcePartsBytes: Long,
     val backupBytes: Long,
     val peakBytes: Long,
+    /**
+     * English diagnostic lines for the log, never shown raw: why a
+     * component could not be named. The summary screen shows the same
+     * facts per component, in the player's language, from each
+     * component's structured diagnostic.
+     */
+    val diagnostics: List<String> = emptyList(),
 ) {
     val cpkCount: Int get() = cpks.size
     val cpkListedCount: Int get() = cpks.count { it.listed }

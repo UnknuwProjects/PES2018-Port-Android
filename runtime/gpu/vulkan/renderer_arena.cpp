@@ -1,6 +1,7 @@
 // What a draw reads besides its textures -- constants, vertex data, indices --
 // copied out of guest memory and the register file into the frame arena.
 #include "renderer_state.h"
+#include "primitive_restart.h"
 #include "../memory_watch.h"
 #include "../../guest.h"
 #include "../../env.h"
@@ -503,56 +504,64 @@ namespace vk::renderer::detail
 
     // Byte-swapped into the arena, and the lowest and highest vertex named on
     // the way through. A list of nothing but restarts comes out lowest above
-    // highest, which WriteIndices turns into vertex 0. Written
-    // without a branch -- the restart index counts as
-    // zero toward the highest, and as the largest value it can never be the
-    // lowest -- so the loop vectorises; cloned for AVX2, picked at run time.
-    // Nothing is read back from `out`, which is write-combined memory.
+    // highest, which WriteIndices turns into vertex 0. A restart index
+    // (primitive_restart.h) is rewritten to Vulkan's all-ones and bounds
+    // neither end of the window: fetched as a vertex it would read past
+    // the copy and join the strip to a garbage point. Nothing is read
+    // back from `out`, which is write-combined memory.
     template <typename T>
     __attribute__((always_inline)) inline
-    void SwapIndices(const uint8_t* source, T* out, uint32_t count, T& lowest, T& highest)
+    void SwapIndices(const uint8_t* source, T* out, uint32_t count, T& lowest, T& highest,
+                     uint32_t resetIndex, bool restartEnabled, uint32_t& restarts)
     {
         typedef T Unaligned __attribute__((aligned(1), may_alias));
         const Unaligned* in = reinterpret_cast<const Unaligned*>(source);
-        constexpr T restart = T(~T(0));
-        T low = restart, high = 0;
+        T low = T(~T(0)), high = 0;
+        uint32_t cuts = 0;
         for (uint32_t i = 0; i < count; i++)
         {
             T value;
             if constexpr (sizeof(T) == 2) value = T(__builtin_bswap16(in[i]));
             else                          value = T(__builtin_bswap32(in[i]));
-            out[i] = value;
+            bool isRestart = false;
+            out[i] = restart::Rewrite(value, resetIndex, restartEnabled, isRestart);
+            if (isRestart) { cuts++; continue; }
             low = value < low ? value : low;
-            const T counted = value == restart ? T(0) : value;
-            high = counted > high ? counted : high;
+            high = value > high ? value : high;
         }
         lowest = low;
         highest = high;
+        restarts = cuts;
     }
 
 #if !defined(_WIN32)
     __attribute__((target_clones("avx2", "default")))
 #endif
     void SwapIndices16(const uint8_t* source, uint16_t* out, uint32_t count, uint16_t& lowest,
-                       uint16_t& highest)
+                       uint16_t& highest, uint32_t resetIndex, bool restartEnabled,
+                       uint32_t& restarts)
     {
-        SwapIndices(source, out, count, lowest, highest);
+        SwapIndices(source, out, count, lowest, highest, resetIndex, restartEnabled,
+                    restarts);
     }
 
 #if !defined(_WIN32)
     __attribute__((target_clones("avx2", "default")))
 #endif
     void SwapIndices32(const uint8_t* source, uint32_t* out, uint32_t count, uint32_t& lowest,
-                       uint32_t& highest)
+                       uint32_t& highest, uint32_t resetIndex, bool restartEnabled,
+                       uint32_t& restarts)
     {
-        SwapIndices(source, out, count, lowest, highest);
+        SwapIndices(source, out, count, lowest, highest, resetIndex, restartEnabled,
+                    restarts);
     }
 
     // Indices are big-endian in guest memory and the hardware reads them that
     // way; Vulkan does not. `lowest` and `highest` bound the window of the vertex
     // buffer the draw can reach.
     uint32_t WriteIndices(uint32_t address, uint32_t count, bool wide,
-                          uint32_t& lowest, uint32_t& highest)
+                          uint32_t& lowest, uint32_t& highest,
+                          uint32_t resetIndex, bool restartEnabled, uint32_t& restarts)
     {
         // Copied afresh for every draw. One call is one draw, so a cache here
         // could only ever serve a later draw from an earlier draw's bytes, and
@@ -566,13 +575,13 @@ namespace vk::renderer::detail
         if (wide)
         {
             SwapIndices32(source, reinterpret_cast<uint32_t*>(g.arenaMapped + at), count,
-                          lowest, highest);
+                          lowest, highest, resetIndex, restartEnabled, restarts);
         }
         else
         {
             uint16_t low, high;
             SwapIndices16(source, reinterpret_cast<uint16_t*>(g.arenaMapped + at), count,
-                          low, high);
+                          low, high, resetIndex, restartEnabled, restarts);
             lowest = low;
             highest = high;
         }

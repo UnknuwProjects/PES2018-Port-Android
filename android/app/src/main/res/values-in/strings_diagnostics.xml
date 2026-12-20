@@ -12,7 +12,7 @@
     <string name="diagnostics_share_title">Kirim diagnostik</string>
     <string name="diagnostics_running">Ekspor diagnostik sudah berjalan.</string>
     <string name="diagnostics_failed">ZIP diagnostik tidak bisa ditulis: %1$s</string>
-    <string name="diagnostics_no_space">Ruang kosong tidak cukup untuk ZIP diagnostik.</string>
+    <string name="diagnostics_no_space">Ruang tersedia tidak cukup untuk ZIP diagnostik.</string>
     <string name="diagnostics_no_folder">Folder diagnostik tidak bisa dibuat.</string>
 
     <string name="diagnostics_downloads_permission">Izinkan akses penyimpanan untuk menyimpan ke Downloads.</string>

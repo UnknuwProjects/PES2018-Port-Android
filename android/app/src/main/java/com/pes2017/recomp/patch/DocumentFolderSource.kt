@@ -46,8 +46,14 @@ class DocumentFolderSource(
         override fun next(): PatchSourceEntry? {
             while (queue.isNotEmpty()) {
                 val (document, parentPath) = queue.removeFirst()
-                val name = document.name ?: continue
-                val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
+                val name = document.name
+                    ?: document.uri.lastPathSegment?.substringAfterLast('/')
+                    ?: continue
+                val path = when {
+                    parentPath.isEmpty() && document === root -> name
+                    parentPath.isEmpty() -> name
+                    else -> "$parentPath/$name"
+                }
                 if (document.isDirectory) {
                     if (!visited.add(document.uri.toString())) continue
                     val children = try {
@@ -64,10 +70,16 @@ class DocumentFolderSource(
                     continue
                 }
                 if (!document.isFile) continue
+                val normalized = try {
+                    normalizePatchPath(path)
+                } catch (e: PatchSourceException) {
+                    continue
+                }
+                if (normalized.isEmpty()) continue
                 current = document
                 return PatchSourceEntry(
-                    path = normalizePatchPath(path),
-                    size = document.length(),
+                    path = normalized,
+                    size = document.length().takeIf { it > 0 } ?: -1L,
                     isDirectory = false,
                     file = null,
                 )

@@ -13,6 +13,7 @@
 #include "framegen.h"
 #include "hud_fit.h"
 #include "ambient_cull.h"
+#include "primitive_restart.h"
 #include "ball_draw.h"
 #include <atomic>
 
@@ -353,6 +354,53 @@ namespace vk::renderer::detail
         g_ambientBudget.Reset();
     }
 
+    // Primitive-restart census (primitive_restart.h): how many draws
+    // leave the guest's strip cut on, and how many cuts their index
+    // lists actually carry, by primitive. The black stretched
+    // triangles reported after a goal are what a cut fetched as a
+    // vertex looks like; this line says whether the title cuts its
+    // strips at all, and in which passes, from the next log alone.
+    static uint64_t g_restartDraws[16] = {};
+    static uint64_t g_restartCuts[16] = {};
+    static uint64_t g_restartSwaps = 0;
+    void NotePrimitiveRestart(uint32_t primitive, uint32_t resetIndex, uint32_t cuts,
+                              uint64_t vertexHash, uint32_t indexCount)
+    {
+        if (primitive >= 16) return;
+        static bool told[16] = {};
+        if (!told[primitive])
+        {
+            told[primitive] = true;
+            LOGI("renderer: primitive restart first seen on primitive %u "
+                 "(reset index %u, %u cuts in %u indices, vs %016llX)",
+                 primitive, resetIndex & 0xFFFFFFu, cuts, indexCount,
+                 (unsigned long long)vertexHash);
+        }
+        g_restartDraws[primitive]++;
+        g_restartCuts[primitive] += cuts;
+    }
+    void PrimitiveRestartNoteSwap()
+    {
+        if (++g_restartSwaps % 600) return;
+        bool any = false;
+        for (uint32_t p = 0; p < 16; p++) any = any || g_restartDraws[p];
+        if (!any) return;
+        std::string line;
+        char item[96];
+        for (uint32_t p = 0; p < 16; p++)
+        {
+            if (!g_restartDraws[p]) continue;
+            const char* name = gpu::PrimitiveName(p);
+            std::snprintf(item, sizeof item, " %s %llu draws/%llu cuts;",
+                          name ? name : "unknown",
+                          (unsigned long long)g_restartDraws[p],
+                          (unsigned long long)g_restartCuts[p]);
+            line += item;
+            g_restartDraws[p] = g_restartCuts[p] = 0;
+        }
+        LOGI("renderer: primitive restart last 600 swaps:%s", line.c_str());
+    }
+
     // Undistorted interface (hud_fit.h): classified interface draws are
     // pre-shrunk about the frame's centre so the presenter's relative
     // stretch under PES17_ASPECT -- a quarter wide on a 20:9 phone, a
@@ -434,6 +482,7 @@ namespace vk::renderer::detail
     void NoteHudSwap(uint32_t frontBuffer)
     {
         AmbientCullNoteSwap();
+        PrimitiveRestartNoteSwap();
         const uint32_t front = frontBuffer & ~0xFFFu;
         if (front && front != g_hudFrontBuffers[0])
         {
@@ -734,7 +783,7 @@ namespace vk::renderer::detail
         xe_memexport::Job job{};
         job.registers = r.values; job.vertexCode = call.vertexCode; job.vertexWords = call.vertexWords;
         job.vertexCount = 1;
-        job.firstVertex = r[0x2102] & 0xFFFFFFu;
+        job.firstVertex = r[gpu::VGT_INDX_OFFSET] & 0xFFFFFFu;
         job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
         float corner[4]{}, maxX = 0, maxY = 0;
         bool have = false;
@@ -765,7 +814,7 @@ namespace vk::renderer::detail
         }
         xe_memexport::Job job{};
         job.registers = r.values; job.vertexCode = call.vertexCode; job.vertexWords = call.vertexWords;
-        job.firstVertex = r[0x2102] & 0xFFFFFFu;
+        job.firstVertex = r[gpu::VGT_INDX_OFFSET] & 0xFFFFFFu;
         job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
         auto asFloat = [&](uint32_t index) { return std::bit_cast<float>(r[index]); };
         const gpu::ViewportControl control{ r[gpu::PA_CL_VTE_CNTL] };
@@ -1841,7 +1890,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         if (call.indexed) { job.indices = GuestPtr<uint8_t>(call.indexAddress); job.index32 = call.index32; }
         job.registers = r.values; job.vertexCode = call.vertexCode; job.vertexWords = call.vertexWords;
         job.vertexCount = call.indexCount;
-        job.firstVertex = r[0x2102] & 0xFFFFFFu;
+        job.firstVertex = r[gpu::VGT_INDX_OFFSET] & 0xFFFFFFu;
         job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
         xe_memexport::TraceVertices(job, [](const char* text) { LOGW("DUMP   cpu-vs %s", text); });
     }
@@ -1932,7 +1981,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
             xe_memexport::Job job{};
             job.registers = r.values; job.vertexCode = call.vertexCode; job.vertexWords = call.vertexWords;
             job.vertexCount = 1;
-            job.firstVertex = r[0x2102] & 0xFFFFFFu;
+            job.firstVertex = r[gpu::VGT_INDX_OFFSET] & 0xFFFFFFu;
             job.physicalBase = GuestPtr<uint8_t>(kernel::FromPhysical(0)); job.physicalSize = 0x20000000;
             float corner[4]{}, maxX = 0, maxY = 0;
             bool have = false;
@@ -2154,13 +2203,23 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     uint32_t indexOffset = 0;
     uint32_t lowestVertex = 0;
     uint32_t highestVertex = call.indexCount ? call.indexCount - 1 : 0;
+    // The guest's strip cut (primitive_restart.h): the pipeline
+    // enables it and the index copy rewrites its reset value.
+    const bool primitiveRestart =
+        restart::Enabled(r[gpu::PA_SU_SC_MODE_CNTL], call.primitive);
     if (call.indexed)
     {
         if (!call.indexAddress || !call.indexCount) { Skip("indexed draw with no indices"); return; }
         Stopwatch indices(g.indexNanoseconds);
+        uint32_t restarts = 0;
         indexOffset = WriteIndices(call.indexAddress, call.indexCount, call.index32,
-                                   lowestVertex, highestVertex);
+                                   lowestVertex, highestVertex,
+                                   r[gpu::VGT_MULTI_PRIM_IB_RESET_INDX],
+                                   primitiveRestart, restarts);
         if (indexOffset == UINT32_MAX) { Skip("frame arena full"); return; }
+        if (primitiveRestart)
+            NotePrimitiveRestart(call.primitive, r[gpu::VGT_MULTI_PRIM_IB_RESET_INDX],
+                                 restarts, call.vertexHash, call.indexCount);
     }
 
     // Three vertices a rectangle, and the fourth corner is written into the arena
@@ -2171,7 +2230,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // VGT_INDX_OFFSET is added to every vertex index. A batch of sprites in one
     // buffer is drawn with it: one draw a quad, the offset stepping by four, so the
     // draws that name the same fetch constant still read different vertices.
-    const uint32_t vertexBias = rectangles ? 0 : (r[0x2102] & 0xFFFFFFu);
+    const uint32_t vertexBias = rectangles ? 0 : (r[gpu::VGT_INDX_OFFSET] & 0xFFFFFFu);
     lowestVertex += vertexBias;
     highestVertex += vertexBias;
     if (call.primitive == 8 && !rectangles) { Skip("rectangle list this pass cannot expand"); return; }
@@ -2377,6 +2436,7 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     key.colourFormat = uint32_t(colourTarget->format);
     key.depthFormat = uint32_t(depthTarget->format);
     key.topology = uint32_t(topology);
+    key.primitiveRestart = primitiveRestart ? 1 : 0;
     // A shader writing nothing and a depth test rejecting everything leave the
     // same surface behind; PES17_NO_DEPTH_TEST tells them apart in one run.
     static const bool noDepth = diag::Flag("PES17_NO_DEPTH_TEST");

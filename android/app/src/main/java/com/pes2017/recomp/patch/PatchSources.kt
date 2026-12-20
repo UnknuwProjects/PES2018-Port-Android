@@ -17,10 +17,35 @@ object PatchSources {
 
     fun fromFile(file: File, password: String? = null): PatchSource =
         if (file.isDirectory) {
+            if (!hasContentDirectory(file)) {
+                findArchiveGroup(file)?.let { archive ->
+                    return ArchiveSource.Factory.fromFiles(
+                        null, archive, file.name, password,
+                    )
+                }
+                findNestedArchive(file)?.let { archive ->
+                    return ArchiveSource.Factory.fromFiles(
+                        null, archive, file.name, password,
+                    )
+                }
+            }
             FolderSource(file)
         } else {
             ArchiveSource.Factory.fromFile(null, file, file.name, password)
         }
+
+    /** An archive one folder down: PatchName/patch.rar layouts. */
+    private fun findNestedArchive(root: File): List<File>? {
+        val children = root.listFiles().orEmpty()
+            .filter { it.isDirectory }
+            .sortedBy { it.name.lowercase() }
+        for (child in children) {
+            if (hasContentDirectory(child)) continue
+            val archive = runCatching { findArchiveGroup(child) }.getOrNull()
+            if (archive != null) return archive
+        }
+        return null
+    }
 
     fun fromDocument(
         context: Context,
@@ -54,7 +79,7 @@ object PatchSources {
         val real = resolveRealDirectory(context, treeUri)
         if (real != null && real.canRead() && real.listFiles() != null) {
             if (hasContentDirectory(real)) return FolderSource(real)
-            val archive = findArchiveGroup(real)
+            val archive = findArchiveGroup(real) ?: findNestedArchive(real)
             if (archive != null) {
                 return ArchiveSource.Factory.fromFiles(
                     context,

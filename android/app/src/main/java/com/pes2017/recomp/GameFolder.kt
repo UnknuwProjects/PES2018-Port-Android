@@ -51,8 +51,7 @@ object GameFolder {
         val id = DocumentsContract.getTreeDocumentId(tree)
         val volume = id.substringBefore(':')
         val relative = id.substringAfter(':', "")
-        val base = if (volume.equals("primary", ignoreCase = true)) Environment.getExternalStorageDirectory()
-        else File("/storage/$volume").takeIf { volume.isNotEmpty() && volume != id }
+        val base = volumeBase(volume, id)
         if (base == null) null else if (relative.isEmpty()) base else File(base, relative)
     } catch (_: Throwable) {
         null
@@ -71,12 +70,25 @@ object GameFolder {
         } else {
             val volume = id.substringBefore(':')
             val relative = id.substringAfter(':', "")
-            val base = if (volume.equals("primary", ignoreCase = true)) Environment.getExternalStorageDirectory()
-            else File("/storage/$volume").takeIf { volume.isNotEmpty() && volume != id }
+            val base = volumeBase(volume, id)
             if (base == null || relative.isEmpty()) null else File(base, relative)
         }
     } catch (_: Throwable) {
         null
+    }
+
+    /**
+     * The storage root a document id's volume names, or null. Only the
+     * primary volume and a card volume (XXXX-XXXX, or a /storage entry that
+     * is really there) stand behind a path; other providers spell ids like
+     * "document:123" or "msf:123", and guessing /storage/document/123 only
+     * invents a file that does not exist.
+     */
+    private fun volumeBase(volume: String, id: String): File? = when {
+        volume.equals("primary", ignoreCase = true) -> Environment.getExternalStorageDirectory()
+        volume.isEmpty() || volume == id -> null
+        volume.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) -> File("/storage/$volume")
+        else -> File("/storage/$volume").takeIf { it.isDirectory }
     }
 
     /**

@@ -71,6 +71,29 @@ int main()
         if (InjectDemoSkip(true, step.mode, run.Update(step.down))) injected++;
     Check(injected == 1, "exactly one injection in the logged sequence");
 
+    // Trigger-census context: Exhibition and ML set it, the match
+    // procedures keep it, the top menu clears it, other competitions
+    // read as Other, and an unrecognised name changes nothing.
+    Check(ContextForProcedure("Exhibition/ExhibiMatchInit", Context::Unknown) ==
+              Context::Exhibition,
+          "exhibition procedure sets exhibition");
+    Check(ContextForProcedure("ML/ML", Context::Unknown) == Context::MasterLeague,
+          "ML procedure sets master league");
+    Check(ContextForProcedure("Match/MatchReplay", Context::MasterLeague) ==
+              Context::MasterLeague,
+          "match procedure keeps ML context");
+    Check(ContextForProcedure("Common/CmnUpdateSkipMatch", Context::Exhibition) ==
+              Context::Exhibition,
+          "common procedure keeps exhibition context");
+    Check(ContextForProcedure("TopMenu/TopMenu", Context::MasterLeague) ==
+              Context::Unknown,
+          "top menu clears context");
+    Check(ContextForProcedure("Compe/Match", Context::MasterLeague) == Context::Other,
+          "competition reads as other");
+    Check(ContextForProcedure("Something/New", Context::Exhibition) ==
+              Context::Exhibition,
+          "unrecognised procedure keeps context");
+
     if (failures == 0) std::printf("replay-skip gate: all checks pass\n");
     return failures ? 1 : 0;
 }

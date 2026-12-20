@@ -103,7 +103,11 @@ namespace vk::renderer::detail
         // or the pooled sets'. Fixed for a run, but in the key so a pipeline
         // is never handed to a draw of the other form.
         uint32_t bindless = vk::pipeline::FullBindless() ? 1 : 0;
-        uint32_t reserved = 0;     // the key is hashed by its bytes: no padding
+        // Primitive restart (primitive_restart.h), in the key in every
+        // mode: it is pipeline state no dynamic state here can set.
+        // Takes the old reserved slot: the key is hashed by its bytes, so
+        // its size must stay a multiple of eight with no padding.
+        uint32_t primitiveRestart = 0;
         auto operator<=>(const PipelineKey&) const = default;
     };
 
@@ -838,12 +842,11 @@ namespace vk::renderer::detail
     {
         return { HostCoord(x, scale), HostCoord(y, scale), z };
     }
-    // The scene render scale for a surface this wide: full-frame surfaces only
-    // (1152 and up -- the console's 1280-wide frame), so the shadow maps,
-    // effect buffers and kit compositions keep their sizes.
-    inline float SceneScaleFor(uint32_t width)
+    // The scene render scale for a surface: full-frame surfaces only, by
+    // pixels rather than pitch (dynamic_scale.h ScaleForSurface).
+    inline float SceneScaleFor(uint32_t width, uint32_t samples = 0)
     {
-        return (g.scale == 1 && width >= 1152) ? g.sceneScale : 1.0f;
+        return vk::dynscale::ScaleForSurface(width, samples, g.sceneScale, g.scale);
     }
 
     inline uint32_t FindMemory(uint32_t allowed, VkMemoryPropertyFlags want)
@@ -985,8 +988,11 @@ namespace vk::renderer::detail
                                    const shader::Translation& pixelProgram,
                                    uint32_t lowestVertex, uint32_t highestVertex,
                                    uint32_t rectangles, float modelScale = 1.0f);
+    // `resetIndex`/`restart` are the guest's primitive-restart state
+    // (primitive_restart.h); `restarts` counts the cuts rewritten.
     uint32_t WriteIndices(uint32_t address, uint32_t count, bool wide,
-                          uint32_t& lowest, uint32_t& highest);
+                          uint32_t& lowest, uint32_t& highest,
+                          uint32_t resetIndex, bool restart, uint32_t& restarts);
 
     // ---- renderer_pipelines.cpp ----
     const Shader* ShaderFor(shader::Type type, uint64_t hash, const uint32_t* code, size_t words);

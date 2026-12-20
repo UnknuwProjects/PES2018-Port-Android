@@ -11,7 +11,7 @@
     <string name="settings_row_title">%1$s \u2014 %2$s</string>
 
     <string name="settings_change_folder">Change game folder</string>
-    <string name="settings_install_hint">Copies the game\'s files from your own disc image or an extracted folder into the app. About 7 GB of free space is wanted.</string>
+    <string name="settings_install_hint">Installs or extracts your own disc image or extracted folder in one place: beside the ISO (recommended) or in the app\'s storage, and whether the ISO is deleted afterwards. About 7 GB of free space is wanted.</string>
 
     <string name="patch_summary_none">None \u2014 install from PATCHES</string>
     <string name="patch_summary_hand">Found in game folder</string>

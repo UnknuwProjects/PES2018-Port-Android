@@ -13,6 +13,8 @@
 #include "../console.h"
 #include "../online/service.h"
 #include "../player.h"
+#include "../env.h"
+#include <chrono>
 #include "../signin.h"
 #include "../stutters.h"
 #include "../gpu/vulkan/renderer.h"
@@ -468,6 +470,7 @@ PPC_FUNC(__imp__XamInputGetState)
                 case player::Press::None: break;
                 }
         }
+
 
         Latch& latch = g_latch[user & 3];
         const bool changed = latch.buttons != pad.buttons ||

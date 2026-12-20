@@ -127,13 +127,16 @@ class SettingsActivity : LocalizedActivity() {
             { getString(R.string.fsr_sharp, it / 10f) }) { prefs.fsrSharpness = it / 10f; presetTouched() }
 
         // ---- performance: frame rate, heat and battery ----
-        bar(R.id.fps_limit, R.id.fps_limit_label, 6, (prefs.fpsLimit - 30) / 5,
-            { if (it == 6) getString(R.string.fps_limit_off) else getString(R.string.fps_limit, 30 + it * 5) }) {
-            prefs.fpsLimit = 30 + it * 5; presetTouched()
+        bar(R.id.fps_limit, R.id.fps_limit_label, DeviceProfile.FPS_SLIDER_MAX,
+            DeviceProfile.sliderForFps(prefs.fpsLimit),
+            { val fps = DeviceProfile.fpsForSlider(it)
+              if (fps == DeviceProfile.FPS_UNLIMITED) getString(R.string.fps_limit_unlimited)
+              else getString(R.string.fps_limit, fps) }) {
+            prefs.fpsLimit = DeviceProfile.fpsForSlider(it); presetTouched()
         }
         switch(R.id.prefer60, prefs.prefer60Hz) { prefs.prefer60Hz = it; presetTouched() }
-        // Force 60 rides on every preset; it is not a preset change.
-        switch(R.id.force60, prefs.force60Fps) { prefs.force60Fps = it }
+        // Lock FPS rides on every preset; it is not a preset change.
+        switch(R.id.lock_fps, prefs.lockFps) { prefs.lockFps = it }
         // Off / Minimal / Normal / Complete, in Prefs.HUD_* order.
         val hudChoices = intArrayOf(R.id.hud_off, R.id.hud_minimal, R.id.hud_normal, R.id.hud_complete)
         val hudLevel: android.widget.RadioGroup = findViewById(R.id.hud_level)
@@ -174,6 +177,8 @@ class SettingsActivity : LocalizedActivity() {
             presetTouched()
         }
         switch(R.id.load_scale, prefs.loadScale) { prefs.loadScale = it; presetTouched() }
+        switch(R.id.gpu_dynres, prefs.testingGpuDynRes) { prefs.testingGpuDynRes = it; presetTouched() }
+        switch(R.id.dynres_quality, prefs.testingDynResQuality) { prefs.testingDynResQuality = it; presetTouched() }
         switch(R.id.low_memory, prefs.lowMemory) { prefs.lowMemory = it; presetTouched() }
         // 0 means "let the runtime decide"; then 128 MB steps to 2 GB.
         bar(R.id.texture_budget, R.id.texture_label, 15,
@@ -213,7 +218,15 @@ class SettingsActivity : LocalizedActivity() {
             }
         }
         findViewById<Button>(R.id.install_game).setOnClickListener {
-            startActivity(Intent(this, InstallActivity::class.java))
+            // One door for installing and extracting: the install screen
+            // offers the destination and the ISO's fate. A game already
+            // running from its ISO is prefilled as the source.
+            startActivity(Intent(this, InstallActivity::class.java).apply {
+                val current = prefs.gameDirectory
+                if (current.isNotEmpty() && IsoExtract.isIso(java.io.File(current))) {
+                    putExtra(InstallActivity.EXTRA_INITIAL_PATH, current)
+                }
+            })
         }
         findViewById<Button>(R.id.change_folder).setOnClickListener {
             // The picker checks default.xex and writes prefs.gameDirectory; the

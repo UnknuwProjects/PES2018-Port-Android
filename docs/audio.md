@@ -33,11 +33,16 @@ and the decoder still run.
 
 Two other imports matter to the mixer:
 
-- `XAudioGetVoiceCategoryVolume` reports full volume, since there is no
-  dashboard.
-- `XAudioGetVoiceCategoryVolumeChangeMask` reports every category changed on its
-  first call. The mixer only fetches a category's volume when told it changed,
-  and its object starts zeroed, so otherwise every voice stays at volume 0.
+- `XAudioGetVoiceCategoryVolume` reports the game's own level (100)
+  for every category. Separate music/effects panel sliders were
+  dropped: on device they did not change what the player hears. The
+  first ask per category and every later ask with a changed gain are
+  logged.
+- `XAudioGetVoiceCategoryVolumeChangeMask` reports every category
+  changed on its first call. Device logs show the title never calls it.
+- The master slider (`PES17_VOLUME_MASTER`) scales the final mix in
+  `SubmitFrame`, before the sink, so it covers music, effects,
+  commentary and crowd together.
 
 The mixer also depends on kernel behaviour described in
 [runtime.md](runtime.md): it creates its mixing thread suspended and starts it

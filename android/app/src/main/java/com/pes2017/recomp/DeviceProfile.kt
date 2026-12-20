@@ -75,10 +75,14 @@ object DeviceProfile {
      * language, controls, ball size, HUD level and the display-shape
      * choices (screen-shape camera, fill screen) are not performance
      * or graphics quality, so no preset touches them. The unproven
-     * Testing switches (bindless, lean barriers, frame generation
-     * lite, undistorted HUD, guest CPU sampler) are set off by every
+     * Testing switches (lean barriers, frame generation lite,
+     * undistorted HUD, guest CPU sampler) are set off by every
      * preset: tapping a preset is asking for a known bundle, and an
-     * experiment is turned back on by hand afterwards.
+     * experiment is turned back on by hand afterwards. Bindless and
+     * upload trim are the exceptions, on in every preset but Maxed:
+     * both only remove per-draw allocation work, bindless falls back
+     * to pooled descriptor sets where the driver offers no indexing,
+     * and neither changes a pixel.
      */
     data class Preset(
         val sceneScalePercent: Int,
@@ -90,7 +94,7 @@ object DeviceProfile {
         val fsrSharpness: Float,
         val fpsLimit: Int,
         val frameGeneration: Boolean,
-        val force60Fps: Boolean,
+        val lockFps: Boolean,
         val lowMemory: Boolean,
         val heatScale: Boolean,
         val loadScale: Boolean,
@@ -119,7 +123,7 @@ object DeviceProfile {
     val PRESET_KEYS = listOf(
         "sceneScalePercent", "renderScale", "resolutionScale", "crowd",
         "multisampling", "fsr", "fsrSharpness", "fpsLimit",
-        "frameGeneration", "force60Fps", "lowMemory", "heatScale",
+        "frameGeneration", "lockFps", "lowMemory", "heatScale",
         "loadScale", "prewarmAllShaders", "perfHint", "prefer60Hz",
         "textureBudgetMB", "testingCrowdReduced", "gpuDynRes",
         "cpuAffinity", "displayPacing", "bindless", "hudFit",
@@ -131,18 +135,34 @@ object DeviceProfile {
         "uploadTrim",
     )
 
+    /** The FPS slider: 30..165 in steps of 1, then unlimited (0). */
+    const val FPS_MIN = 30
+    const val FPS_MAX = 165
+    const val FPS_UNLIMITED = 0
+    const val FPS_SLIDER_MAX = FPS_MAX - FPS_MIN + 1
+
+    fun fpsForSlider(progress: Int): Int =
+        if (progress >= FPS_SLIDER_MAX) FPS_UNLIMITED else FPS_MIN + progress.coerceAtLeast(0)
+
+    fun sliderForFps(fpsLimit: Int): Int =
+        if (fpsLimit == FPS_UNLIMITED) FPS_SLIDER_MAX
+        else (fpsLimit.coerceIn(FPS_MIN, FPS_MAX) - FPS_MIN)
+
+    fun validFpsLimit(fpsLimit: Int): Int =
+        if (fpsLimit == FPS_UNLIMITED) FPS_UNLIMITED else fpsLimit.coerceIn(FPS_MIN, FPS_MAX)
+
     /**
-     * What the frame-rate settings mean at a run's start. Force 60 is
-     * an overlay every preset carries, off in the preset itself: on,
-     * the limit is 60 and frame generation is off, so the 60 is the
-     * game's own frames, never made ones; the stored limit and frame
-     * generation choice are untouched, so turning it off hands the
-     * preset's own pairing back exactly. Dynamic resolution, the
-     * heat and load rules stay as the preset set them, so they still
-     * help hold the 60 without cutting the picture below their floors.
+     * What the frame-rate settings mean at a run's start. Lock FPS
+     * does not move the limit: it tells dynamic resolution to aim
+     * its budget at the limit the player picked (30 to 165, or unlimited) and to
+     * give the picture's scale whatever range holding it takes.
+     * Frame generation makes one frame between two real ones at 30,
+     * so it only pairs with a 30 limit: a player who picks anything else
+     * asked for that many real frames, and the stored
+     * frame-generation choice must not quietly hand them 30 instead.
      */
-    fun effectiveFrameRate(force60Fps: Boolean, fpsLimit: Int, frameGeneration: Boolean): Pair<Int, Boolean> =
-        if (force60Fps) 60 to false else fpsLimit to frameGeneration
+    fun effectiveFrameRate(fpsLimit: Int, frameGeneration: Boolean): Pair<Int, Boolean> =
+        fpsLimit to (frameGeneration && fpsLimit == 30)
 
     /** Whether a GL renderer string names a Mali GPU. */
     fun isMali(renderer: String): Boolean = renderer.lowercase().contains("mali")
@@ -170,15 +190,15 @@ object DeviceProfile {
             Tier.HIGH -> bundle(85, crowd = CrowdMode.FULL, multisampling = true, fsr = false,
                 fsrSharpness = 0.2f, fpsLimit = 60, frameGeneration = false, lowMemory = false,
                 heatScale = true, loadScale = false, prewarmAllShaders = false,
-                gpuDynRes = true, dynResQuality = false, adaptiveSharpen = false)
+                gpuDynRes = true, dynResQuality = false, adaptiveSharpen = false, textureBudgetMB = 1024, bindless = true, uploadTrim = true, lockFps = true)
             Tier.MEDIUM -> bundle(75, crowd = CrowdMode.REDUCED, multisampling = true, fsr = true,
                 fsrSharpness = 0.2f, fpsLimit = 60, frameGeneration = false, lowMemory = false,
                 heatScale = true, loadScale = false, prewarmAllShaders = false,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 768, bindless = true, uploadTrim = true, lockFps = true)
             Tier.LOW -> bundle(60, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
                 fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
                 heatScale = true, loadScale = true, prewarmAllShaders = true,
-                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
+                gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 512, bindless = true, uploadTrim = true, lockFps = true)
         }
         if (!mali) return base
         // Mali starts without multisampling (see the note at the top), and
@@ -190,7 +210,7 @@ object DeviceProfile {
         // Snapdragon — and every shader compiled at boot. Low already
         // carries all of that on every GPU, so Mali changes nothing there.
         return when (tier) {
-            Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true)
+            Tier.MEDIUM -> base.copy(multisampling = false, fpsLimit = 30, frameGeneration = true, sceneScalePercent = 60, loadScale = true, prewarmAllShaders = true, lockFps = true)
             Tier.HIGH -> base.copy(multisampling = false, sceneScalePercent = 70, loadScale = true, prewarmAllShaders = true)
             Tier.LOW -> base
         }
@@ -198,9 +218,9 @@ object DeviceProfile {
 
     /**
      * One preset, with the settings every preset shares stated once:
-     * full-size surface, automatic texture budget, the performance
+     * full-size surface, a texture budget sized to the tier, the performance
      * hint and 60 Hz screen on, affinity and display pacing on, the
-     * reduced-crowd master on, force 60 off, and every unproven
+     * reduced-crowd master on, and every unproven
      * Testing experiment off. What differs per preset is a parameter,
      * so no preset can quietly leave a setting undecided.
      */
@@ -220,6 +240,10 @@ object DeviceProfile {
         gpuDynRes: Boolean,
         dynResQuality: Boolean,
         adaptiveSharpen: Boolean,
+        textureBudgetMB: Int,
+        bindless: Boolean = false,
+        uploadTrim: Boolean = false,
+        lockFps: Boolean = false,
     ) = Preset(
         sceneScalePercent = sceneScalePercent,
         renderScale = renderScale,
@@ -230,19 +254,19 @@ object DeviceProfile {
         fsrSharpness = fsrSharpness,
         fpsLimit = fpsLimit,
         frameGeneration = frameGeneration,
-        force60Fps = false,
+        lockFps = lockFps,
         lowMemory = lowMemory,
         heatScale = heatScale,
         loadScale = loadScale,
         prewarmAllShaders = prewarmAllShaders,
         perfHint = true,
         prefer60Hz = true,
-        textureBudgetMB = 0,
+        textureBudgetMB = textureBudgetMB,
         testingCrowdReduced = true,
         gpuDynRes = gpuDynRes,
         cpuAffinity = true,
         displayPacing = true,
-        bindless = false,
+        bindless = bindless,
         hudFit = false,
         guestCpu = false,
         leanBarriers = false,
@@ -252,7 +276,7 @@ object DeviceProfile {
         deepQueue = false,
         ambientCull = false,
         constTrim = false,
-        uploadTrim = false,
+        uploadTrim = uploadTrim,
     )
 
     fun apply(prefs: Prefs, tier: Tier, mali: Boolean = false) {
@@ -274,12 +298,12 @@ object DeviceProfile {
         PRESET_POTATO -> bundle(50, crowd = CrowdMode.OFF, multisampling = false, fsr = true,
             fsrSharpness = 0.0f, fpsLimit = 30, frameGeneration = true, lowMemory = true,
             heatScale = true, loadScale = true, prewarmAllShaders = true,
-            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true)
+            gpuDynRes = true, dynResQuality = true, adaptiveSharpen = true, textureBudgetMB = 384, bindless = true, uploadTrim = true, lockFps = true)
         else -> bundle(100, renderScale = MAX_RENDER_SCALE, crowd = CrowdMode.FULL,
             multisampling = true, fsr = false, fsrSharpness = 0.2f, fpsLimit = 60,
             frameGeneration = false, lowMemory = false, heatScale = false, loadScale = false,
             prewarmAllShaders = true, gpuDynRes = false, dynResQuality = false,
-            adaptiveSharpen = false)
+            adaptiveSharpen = false, textureBudgetMB = 1920, lockFps = true)
     }
 
     fun applyExtreme(prefs: Prefs, name: String) = write(prefs, extremePreset(name), name)
@@ -294,7 +318,7 @@ object DeviceProfile {
         prefs.fsrSharpness = p.fsrSharpness
         prefs.fpsLimit = p.fpsLimit
         prefs.frameGeneration = p.frameGeneration
-        prefs.force60Fps = p.force60Fps
+        prefs.lockFps = p.lockFps
         prefs.lowMemory = p.lowMemory
         prefs.heatScale = p.heatScale
         prefs.loadScale = p.loadScale

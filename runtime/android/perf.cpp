@@ -242,8 +242,7 @@ namespace
             LOGI("perf: graphics pipeline hint sessions %s (up to %zu threads)",
                  g_hint.pipelineLimit ? "available" : "not available", g_hint.pipelineLimit);
         }
-        const uint32_t limit = frame_rate::Limit();
-        g_hint.targetNanoseconds = int64_t(1'000'000'000.0 / double(limit ? std::min(limit, 240u) : 60u));
+        g_hint.targetNanoseconds = int64_t(1'000'000'000.0 / double(frame_rate::TargetFps()));
         g_hint.usable = true;
     }
 

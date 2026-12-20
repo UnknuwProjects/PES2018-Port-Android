@@ -54,6 +54,55 @@ salinan game milikmu sendiri; lihat *Yang kamu butuhkan*.
   gagal di paket STFS besar ([#10](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/10)), deteksi fitur CPU yang salah baca di
   sebagian HP ([#16](https://github.com/sharifhidayatulloh/pes2018-recomp/issues/16)), dan label dialog yang tampil tak terlihat.
 
+## Jalan di HP nyata (10 Desember 2026)
+
+Semua angka di sini dari log perangkat yang benar-benar sudah kami baca,
+dengan pengaturan yang tercatat di log itu — bukan dari screenshot atau
+tebakan. Pengaturan tiap hasil beda-beda dan HP memanas di pertandingan
+panjang, jadi baca angkanya bareng pengaturannya. HP yang dilaporkan tanpa
+log belum masuk daftar: kirim log lewat menu **Lapor Bug** di game dan
+HP-mu bisa ditambahkan di sini dengan angka nyata.
+
+<table>
+<thead><tr><th>⚽ HP</th><th>Driver &amp; pengaturan</th><th>Pertandingan</th><th>Rasanya</th></tr></thead>
+<tbody>
+<tr><td><strong>HP tester · Adreno 830</strong></td><td>Turnip · kustom: internal 2x, skala render 100%, MSAA aktif</td><td align="center"><img alt="60-61 FPS" src="https://img.shields.io/badge/FPS-60--61-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Lancar</td></tr>
+<tr><td><strong>Xiaomi 14T Pro · Mali-G720</strong></td><td>Exhibition · driver dan pengaturan tidak tercatat</td><td align="center"><img alt="60 FPS" src="https://img.shields.io/badge/FPS-60-1faa59?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Lancar</td></tr>
+<tr><td rowspan="3"><strong>Xiaomi 22101316G · Mali-G68</strong><br><sub>HP pengembangnya sendiri — satu HP, tiga pengaturan</sub></td><td>Driver bawaan · skala render 50% tetap, pertandingan panjang</td><td align="center"><img alt="53-61 FPS" src="https://img.shields.io/badge/FPS-53--61-7fb069?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟢 Lancar</td></tr>
+<tr><td>MaliSX2 · preset Sedang, batas 30 + frame generation</td><td align="center"><img alt="25-30 FPS" src="https://img.shields.io/badge/FPS-25--30-c9a227?style=flat-square&labelColor=0b1e3a"></td><td align="center">🟡 Bisa dimainkan</td></tr>
+<tr><td>Driver bawaan · skala render 63% + resolusi dinamis, batas 30 + frame generation, penonton mati</td><td align="center"><img alt="median 27 FPS, frame asli" src="https://img.shields.io/badge/FPS-27_median-e07b24?style=flat-square&labelColor=0b1e3a"><br><sub>frame asli</sub></td><td align="center">🟡 Bisa dimainkan</td></tr>
+</tbody>
+</table>
+
+Frame generation menyisipkan frame buatan di antara frame asli, jadi batas
+30 dengan frame generation terasa lebih halus dari jumlah frame aslinya
+saja. Hasil di atas menyebut angka yang mana.
+
+### Preset kualitas, dari paling ringan ke paling berat
+
+Satu preset mengatur semua pengaturan performa dan grafis sekaligus;
+mengubah salah satunya sesudah itu membuatnya jadi Kustom.
+
+- `█████░░░░░` **Rata Tanah** — skala render 50%, penonton mati, target 30 FPS + frame generation
+- `██████░░░░` **Rendah** — skala render 60%, penonton mati, target 30 FPS + frame generation
+- `███████░░░` **Sedang** — skala render 75% (60% di Mali), penonton dikurangi, target 60 FPS (30 + frame generation di Mali)
+- `████████░░` **Tinggi** — skala render 85% (70% di Mali), penonton penuh, target 60 FPS
+- `██████████` **Rata Kanan** — skala render 100%, resolusi internal sampai 4x, penonton penuh, target 60 FPS
+
+### Masalah yang diketahui
+
+- Di HP lebar tampilan 3D melebar mengikuti bentuk layar, tapi HUD 16:9
+  masih ikut meregang — radar dan bar-nya terlihat lebih lebar dari aslinya.
+- Auto-save Liga Master harus dinyalakan di Detailed Settings game dan
+  diikat dengan satu save manual dulu; replay di Liga Master belum bisa
+  di-skip.
+- Logo klub berlisensi tidak disertakan. Pasang patch logo atau edit dari
+  menu Patch kalau mau.
+- Saat MaliSX2 aktif, MSAA tetap mati — driver itu tidak mendukungnya.
+- Sebagian komponen patch baru dapat nama kategorinya sesudah terinstal;
+  sebelumnya jujur tertulis tidak dikenali.
+- HP lama tanpa ARMv8.2 perlu APK `-compat` dari rilis.
+
 ## Yang kamu butuhkan
 
 - HP **Android arm64**, disarankan Android 10 atau lebih baru, dengan Vulkan

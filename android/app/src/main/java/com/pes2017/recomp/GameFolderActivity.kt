@@ -161,8 +161,16 @@ class GameFolderActivity : LocalizedActivity() {
      * image, and takes the image check instead.
      */
     private fun check(folder: File, tree: Uri?) {
+        // A SAF provider can name a document no real path stands behind
+        // (media/downloads ids guessed into /storage/...): that file does
+        // not exist, and calling it "not a disc image" sends the player in
+        // circles. The stream behind the uri can still be copied in.
+        if (!folder.exists()) {
+            if (tree != null) unreadable(tree) else noAccess(folder)
+            return
+        }
         if (folder.isFile) {
-            checkImage(folder)
+            checkImage(folder, tree)
             return
         }
         if (working) return
@@ -205,11 +213,17 @@ class GameFolderActivity : LocalizedActivity() {
      * image, by the same hash the folder check makes -- nothing is read out
      * of the image but the executable itself, and nothing is copied.
      */
-    private fun checkImage(image: File) {
+    private fun checkImage(image: File, tree: Uri?) {
         if (working) return
         working = true
         thread(name = "image-check", isDaemon = true) {
-            val digest = try {
+            // The launcher loads the runtime, but a process Android killed
+            // and rebuilt straight into this screen never ran it: the first
+            // native call then throws, and a good image was reported as not
+            // a disc image at all. Load it here; a load failure is its own
+            // message, never a verdict on the player's file.
+            val loaded = NativeBridge.load(this@GameFolderActivity)
+            val digest = if (!loaded) null else try {
                 NativeBridge.nativeDiscXexSha256(image.absolutePath)
             } catch (_: Throwable) {
                 null
@@ -218,6 +232,9 @@ class GameFolderActivity : LocalizedActivity() {
                 working = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when {
+                    !loaded -> libraryFailed()
+                    digest == null && !image.canRead() ->
+                        if (tree != null) unreadable(tree) else noAccess(image)
                     digest == null -> notAnImage()
                     digest.equals(BuildConfig.PES_XEX_SHA256, ignoreCase = true) -> adopt(image)
                     else -> wrongGame(image)
@@ -249,6 +266,15 @@ class GameFolderActivity : LocalizedActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.folder_title)
             .setMessage(R.string.folder_no_xex)
+            .setPositiveButton(R.string.close) { _, _ -> cancel() }
+            .setOnCancelListener { cancel() }
+            .show()
+    }
+
+    private fun libraryFailed() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.folder_title)
+            .setMessage(getString(R.string.error_library, NativeBridge.loadError() ?: "?"))
             .setPositiveButton(R.string.close) { _, _ -> cancel() }
             .setOnCancelListener { cancel() }
             .show()

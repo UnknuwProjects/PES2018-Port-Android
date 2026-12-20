@@ -2,6 +2,7 @@ package com.pes2017.recomp
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -27,6 +29,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import com.pes2017.recomp.patch.PatchContentCategory
+import com.pes2017.recomp.patch.PatchContentDiagnostic
+import com.pes2017.recomp.patch.PatchContentItem
+import com.pes2017.recomp.patch.PatchContentVerdict
+import com.pes2017.recomp.patch.PatchContents
 import com.pes2017.recomp.patch.PatchPlan
 import com.pes2017.recomp.patch.PatchScanException
 import com.pes2017.recomp.patch.PatchScanFailure
@@ -51,9 +58,11 @@ import kotlin.concurrent.thread
  * archive is locked, a scan summary with PATCH / EDITED DATA / the global save
  * under ADVANCED, the peak space the install needs, progress, and a result.
  *
- * The scan is real. The install is owned by [PatchInstallService], so rotating
- * or leaving this screen does not cancel it; the activity reattaches to the
- * service and reads its snapshot.
+ * The scan is owned by [PatchScanService] and the install by
+ * [PatchInstallService], so rotating or leaving this screen cancels neither;
+ * the activity reattaches to whichever service is running and reads its
+ * snapshot. The notification is written from that same snapshot, so the
+ * percentage outside the launcher is the percentage on this screen.
  *
  * The service can be stopped by the system (MIUI "Stop FGS timeout", Android 15
  * dataSync timeout) or killed outright. The static snapshot is then stale, so
@@ -96,6 +105,8 @@ class PatchImportActivity : LocalizedActivity() {
 
     private lateinit var stepPick: View
     private lateinit var stepScanning: View
+    private lateinit var scanProgress: ProgressBar
+    private lateinit var scanFile: TextView
     private lateinit var stepSummary: View
     private lateinit var stepInstall: View
     private lateinit var stepResult: View
@@ -113,6 +124,21 @@ class PatchImportActivity : LocalizedActivity() {
     private lateinit var installPatchSwitch: SwitchCompat
     private lateinit var installEditSwitch: SwitchCompat
     private lateinit var installSystemSwitch: SwitchCompat
+    private lateinit var contentsGroup: LinearLayout
+    private lateinit var keepStockButton: Button
+
+    /** One switch per CPK in the contents menu, keyed by inner name. */
+    private val componentSwitches = LinkedHashMap<String, SwitchCompat>()
+    private val componentCategories = HashMap<String, PatchContentCategory>()
+    private val componentVerdicts = HashMap<String, PatchContentVerdict?>()
+    private val componentCategorySwitches =
+        HashMap<PatchContentCategory, SwitchCompat>()
+
+    /** Guards the master/component switch sync against recursion. */
+    private var syncingComponents = false
+
+    /** The copy/move answer for this summary; null until the dialog asks. */
+    private var moveChoice: Boolean? = null
     private lateinit var systemWarning: TextView
     private lateinit var installButton: Button
     private lateinit var installProgress: ProgressBar
@@ -123,7 +149,13 @@ class PatchImportActivity : LocalizedActivity() {
     private var sourceSpec: PatchSourceSpec? = null
     private var plan: PatchPlan? = null
     private var scanParts = 1
-    private var scanToken = 0
+    private var summaryFast = false
+    private var scanBound = false
+    private var scanBinder: PatchScanService.LocalBinder? = null
+    private var scanListener: ((PatchScanService.Snapshot) -> Unit)? = null
+    private var handledScanPlan: PatchPlan? = null
+    private var handledScanFailure: PatchScanException? = null
+    private var scanStartedAt = 0L
     private var focusSlot: String? = null
     private var policy = PatchesRepository.BackupPolicy.NONE
     private var advancedOpen = false
@@ -187,7 +219,7 @@ class PatchImportActivity : LocalizedActivity() {
         val name = documentName(uri)
         askPassword(name, allowNoPassword = true) { password ->
             if (password == null) return@askPassword
-            startScan(
+            askScanMode(
                 PatchSourceSpec(
                     kind = PatchSourceSpec.Kind.ARCHIVE,
                     uri = uri,
@@ -204,7 +236,7 @@ class PatchImportActivity : LocalizedActivity() {
         if (uri == null) return@registerForActivityResult
         takePersistable(uri)
         val name = treeName(uri)
-        startScan(
+        askScanMode(
             PatchSourceSpec(
                 kind = PatchSourceSpec.Kind.TREE,
                 tree = uri,
@@ -268,6 +300,38 @@ class PatchImportActivity : LocalizedActivity() {
         }
     }
 
+    private val scanConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val local = binder as? PatchScanService.LocalBinder ?: return
+            scanListener?.let { previous ->
+                runCatching { scanBinder?.removeListener(previous) }
+            }
+            scanBinder = local
+            scanBound = true
+            val callback: (PatchScanService.Snapshot) -> Unit = { snapshot ->
+                runOnUiThread { applyScanSnapshot(snapshot) }
+            }
+            scanListener = callback
+            local.addListener(callback)
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            scanBinder = null
+            scanListener = null
+            // Allow the next onStart to bind again; leaving this set kept
+            // the screen waiting on a connection that no longer exists.
+            scanBound = false
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            unbindScanService()
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            unbindScanService()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_patch_import)
@@ -286,6 +350,8 @@ class PatchImportActivity : LocalizedActivity() {
 
         stepPick = findViewById(R.id.step_pick)
         stepScanning = findViewById(R.id.step_scanning)
+        scanProgress = findViewById(R.id.scan_progress)
+        scanFile = findViewById(R.id.scan_file)
         stepSummary = findViewById(R.id.step_summary)
         stepInstall = findViewById(R.id.step_install)
         stepResult = findViewById(R.id.step_result)
@@ -303,6 +369,8 @@ class PatchImportActivity : LocalizedActivity() {
         installPatchSwitch = findViewById(R.id.install_patch)
         installEditSwitch = findViewById(R.id.install_edit)
         installSystemSwitch = findViewById(R.id.install_system)
+        contentsGroup = findViewById(R.id.contents_group)
+        keepStockButton = findViewById(R.id.keep_stock_presentation)
         systemWarning = findViewById(R.id.system_warning)
         installButton = findViewById(R.id.install_button)
         installProgress = findViewById(R.id.install_progress)
@@ -314,6 +382,9 @@ class PatchImportActivity : LocalizedActivity() {
         findViewById<Button>(R.id.pick_folder).setOnClickListener { folderPick.launch(null) }
         findViewById<Button>(R.id.pick_multipart).setOnClickListener { folderPick.launch(null) }
         findViewById<Button>(R.id.import_cancel_pick).setOnClickListener { finish() }
+        findViewById<Button>(R.id.scan_cancel).setOnClickListener {
+            PatchScanService.cancel(this)
+        }
         findViewById<Button>(R.id.summary_cancel).setOnClickListener { finish() }
         findViewById<Button>(R.id.install_stop).setOnClickListener { confirmCancelInstall() }
         findViewById<Button>(R.id.result_done).setOnClickListener { finish() }
@@ -336,8 +407,34 @@ class PatchImportActivity : LocalizedActivity() {
             paintAdvanced()
             updatePeak()
         }
-        installPatchSwitch.setOnCheckedChangeListener { _, _ -> updatePeak() }
+        installPatchSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!syncingComponents) moveChoice = null
+            if (!syncingComponents) {
+                syncingComponents = true
+                componentSwitches.values.forEach { it.isChecked = checked }
+                syncingComponents = false
+            }
+            updatePeak()
+        }
         installEditSwitch.setOnCheckedChangeListener { _, _ -> updatePeak() }
+        keepStockButton.setOnClickListener {
+            // Leave the patch's intro/menu/loading out; everything else
+            // stays as ticked, so the stock presentation survives.
+            syncingComponents = true
+            componentSwitches.forEach { (name, switch) ->
+                if (PatchContents.keepStockOff(
+                        componentCategories[name] ?: PatchContentCategory.OTHER,
+                        componentVerdicts[name],
+                    )
+                ) {
+                    switch.isChecked = false
+                }
+            }
+            syncingComponents = false
+            moveChoice = null
+            syncPatchSwitch()
+            updatePeak()
+        }
         installButton.setOnClickListener { beginInstall() }
 
         installPatchSwitch.isChecked = false
@@ -363,6 +460,8 @@ class PatchImportActivity : LocalizedActivity() {
         }
 
         fromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
+        val fromScanNotification =
+            intent.getBooleanExtra(EXTRA_FROM_SCAN_NOTIFICATION, false)
         // A rotation during a cold start must keep the start window: without
         // it the recreated screen would call the run stopped before the
         // service has had its chance to report.
@@ -373,8 +472,16 @@ class PatchImportActivity : LocalizedActivity() {
         if (savedInstanceState == null && !PatchInstallService.runningNow && !fromNotification) {
             PatchInstallService.clearResult()
         }
+        if (savedInstanceState == null && !PatchScanService.runningNow && !fromScanNotification) {
+            PatchScanService.clearResult(this)
+        }
         val wasInstalling = savedInstanceState?.getBoolean(STATE_PENDING, false) ?: false
-        if (PatchInstallService.runningNow) {
+        if (PatchScanService.runningNow ||
+            (fromScanNotification && PatchScanService.lastSnapshot != null)
+        ) {
+            showStep(Step.SCANNING)
+            bindScanService()
+        } else if (PatchInstallService.runningNow) {
             installing = true
             showStep(Step.INSTALL)
             installText.text = getString(R.string.patch_install_phase_preparing)
@@ -391,6 +498,7 @@ class PatchImportActivity : LocalizedActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (PatchScanService.runningNow || currentStep == Step.SCANNING) bindScanService()
         reattachToService()
         if (currentStep == Step.INSTALL) {
             // The timer only describes a visible screen; start its clock from
@@ -434,6 +542,7 @@ class PatchImportActivity : LocalizedActivity() {
         // stopped; the next onStart resolves or reattaches.
         stopLiveness()
         unbindFromService()
+        unbindScanService()
         super.onStop()
     }
 
@@ -441,7 +550,12 @@ class PatchImportActivity : LocalizedActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         fromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
-        if (PatchInstallService.runningNow) {
+        if (intent.getBooleanExtra(EXTRA_FROM_SCAN_NOTIFICATION, false) &&
+            (PatchScanService.runningNow || PatchScanService.lastSnapshot != null)
+        ) {
+            if (currentStep != Step.SUMMARY) showStep(Step.SCANNING)
+            bindScanService()
+        } else if (PatchInstallService.runningNow) {
             installing = true
             showStep(Step.INSTALL)
             bindToService()
@@ -471,11 +585,11 @@ class PatchImportActivity : LocalizedActivity() {
     }
 
     override fun onDestroy() {
-        scanToken++
         resolveToken++
         recheck.removeCallbacksAndMessages(null)
         liveness.removeCallbacksAndMessages(null)
         unbindFromService()
+        unbindScanService()
         super.onDestroy()
     }
 
@@ -484,7 +598,13 @@ class PatchImportActivity : LocalizedActivity() {
     private fun pickArchive() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Write is requested up front so the move choice can delete
+            // the archive after a verified install; copy never uses it.
+            addFlags(
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
             // Providers label archives differently; everything is offered
             // rather than hiding the file the player came to install.
             type = "*/*"
@@ -493,6 +613,15 @@ class PatchImportActivity : LocalizedActivity() {
     }
 
     private fun takePersistable(uri: Uri) {
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        // A read-only provider refuses the pair; the read grant alone
+        // still installs, it just cannot honour move.
         runCatching {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -532,7 +661,25 @@ class PatchImportActivity : LocalizedActivity() {
         builder.show()
     }
 
-    private fun startScan(spec: PatchSourceSpec) {
+    /**
+     * Full scan names every category so contents can be picked. Fast skips
+     * that naming and installs everything, but the install still validates
+     * the source, checks space and keeps its backup/rollback path. The
+     * global system save is never part of the fast path.
+     */
+    private fun askScanMode(spec: PatchSourceSpec) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.patch_import_scan_mode_title)
+            .setMessage(R.string.patch_import_scan_mode_body)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.patch_import_scan_full) { _, _ -> startScan(spec) }
+            .setPositiveButton(R.string.patch_import_scan_fast) { _, _ ->
+                startScan(spec, fast = true)
+            }
+            .show()
+    }
+
+    private fun startScan(spec: PatchSourceSpec, fast: Boolean = false) {
         if (PatchesRepository.gameRoot(this) == null) {
             showResult(ResultKind.FAILED, getString(R.string.patches_header_no_game_body))
             return
@@ -540,50 +687,115 @@ class PatchImportActivity : LocalizedActivity() {
         sourceSpec = spec
         sourceText.text = getString(R.string.patch_import_source, spec.displayName)
         showStep(Step.SCANNING)
-        val token = ++scanToken
-        thread(name = "patch-scan", isDaemon = true) {
-            try {
-                val source = spec.open(this)
-                val result: PatchPlan
-                val parts: Int
-                try {
-                    parts = source.partCount
-                    result = PatchesRepository.scan(
-                        source,
-                        spec.password,
-                        PatchesRepository.backupBytes(InstallSelection(true, true, true), this),
-                    )
-                } finally {
-                    runCatching { source.close() }
-                }
-                runOnUiThread {
-                    if (token != scanToken || isFinishing) return@runOnUiThread
-                    scanParts = parts
-                    showSummary(result)
-                }
-            } catch (e: PatchScanException) {
-                runOnUiThread {
-                    if (token != scanToken || isFinishing) return@runOnUiThread
-                    if (e.failure == PatchScanFailure.PASSWORD && spec.password == null) {
-                        askPassword(spec.displayName, allowNoPassword = false) { password ->
-                            if (password == null) {
-                                // Cancelling the password must not leave the
-                                // scanning spinner running with no scan.
-                                showStep(Step.PICK)
-                                return@askPassword
-                            }
-                            startScan(spec.copy(password = password.ifEmpty { null }))
-                        }
-                    } else {
-                        showScanFailure(e)
+        scanProgress.progress = 0
+        scanFile.text = ""
+        handledScanPlan = null
+        handledScanFailure = null
+        scanStartedAt = System.currentTimeMillis()
+        dismissPatchNotification(PatchInstallService.NOTIFICATION_ID)
+        // No clearResult here: starting replaces any held result, and a
+        // queued consume must not land on the new scan.
+        try {
+            PatchScanService.start(this, spec, fast)
+        } catch (t: Throwable) {
+            showResult(ResultKind.FAILED, t.message ?: t.toString())
+            return
+        }
+        bindScanService()
+    }
+
+    private fun bindScanService() {
+        if (scanBound) return
+        val ok = runCatching {
+            bindService(
+                Intent(this, PatchScanService::class.java),
+                scanConnection,
+                Context.BIND_AUTO_CREATE,
+            )
+        }.getOrDefault(false)
+        scanBound = ok
+    }
+
+    private fun unbindScanService() {
+        val callback = scanListener
+        val local = scanBinder
+        if (callback != null && local != null) {
+            runCatching { local.removeListener(callback) }
+        }
+        scanListener = null
+        scanBinder = null
+        if (scanBound) runCatching { unbindService(scanConnection) }
+        scanBound = false
+    }
+
+    /**
+     * The scan service publishes one snapshot to this screen and writes the
+     * notification from the same progress value, so leaving the launcher and
+     * coming back never shows two different percentages.
+     */
+    private fun applyScanSnapshot(snapshot: PatchScanService.Snapshot) {
+        if (isFinishing || isDestroyed) return
+        snapshot.spec?.let { sourceSpec = it }
+        val progress = snapshot.progress
+        if (snapshot.running && progress != null) {
+            showStep(Step.SCANNING)
+            scanProgress.progress = progress.entryPercent
+            scanFile.text = getString(
+                R.string.patch_import_scanning_file,
+                progress.entryName,
+                progress.entryPercent,
+                progress.entriesDone,
+                Formatter.formatShortFileSize(this, progress.bytesRead),
+            )
+            return
+        }
+        if (snapshot.running) {
+            showStep(Step.SCANNING)
+            return
+        }
+        val result = snapshot.plan
+        if (result != null) {
+            if (handledScanPlan === result) return
+            scanParts = snapshot.parts
+            showSummary(result, snapshot.fast)
+            handledScanPlan = result
+            return
+        }
+        val failure = snapshot.failure
+        if (failure != null) {
+            if (handledScanFailure === failure) return
+            handledScanFailure = failure
+            val spec = snapshot.spec ?: sourceSpec
+            if (failure.failure == PatchScanFailure.CANCELLED) {
+                dismissPatchNotification(PatchScanService.NOTIFICATION_ID)
+                showStep(Step.PICK)
+            } else if (failure.failure == PatchScanFailure.PASSWORD && spec != null) {
+                askPassword(spec.displayName, allowNoPassword = false) { password ->
+                    if (password == null) {
+                        showStep(Step.PICK)
+                        return@askPassword
                     }
+                    startScan(spec.copy(password = password.ifEmpty { null }), snapshot.fast)
                 }
-            } catch (t: Throwable) {
-                runOnUiThread {
-                    if (token != scanToken || isFinishing) return@runOnUiThread
-                    showResult(ResultKind.FAILED, t.message ?: t.toString())
-                }
+            } else {
+                showScanFailure(failure)
             }
+            return
+        }
+        snapshot.error?.let {
+            showResult(ResultKind.FAILED, it)
+            return
+        }
+        // An empty snapshot long after the scan started means no scan is
+        // behind this screen any more (the service was stopped while the
+        // app was away and its result is gone). Never leave the last
+        // percentage frozen on screen; the picker is the honest state.
+        // The grace covers the bind that races the start intent.
+        if (currentStep == Step.SCANNING && !PatchScanService.runningNow &&
+            System.currentTimeMillis() - scanStartedAt > 10_000
+        ) {
+            note("ui.scan_lost")
+            showStep(Step.PICK)
         }
     }
 
@@ -610,8 +822,9 @@ class PatchImportActivity : LocalizedActivity() {
         showResult(kind, e.message)
     }
 
-    private fun showSummary(scan: PatchPlan) {
+    private fun showSummary(scan: PatchPlan, fast: Boolean = false) {
         plan = scan
+        summaryFast = fast
         val sourceName = if (scanParts > 1) {
             getString(R.string.patch_import_multipart_source, scan.sourceLabel, scanParts)
         } else {
@@ -649,11 +862,13 @@ class PatchImportActivity : LocalizedActivity() {
         systemConfirmed = false
         installPatchSwitch.isEnabled = patchAvailable
         installEditSwitch.isEnabled = editAvailable
-        installSystemSwitch.isEnabled = systemAvailable
+        installSystemSwitch.isEnabled = systemAvailable && !fast
         installPatchSwitch.alpha = if (patchAvailable) 1f else 0.45f
         installEditSwitch.alpha = if (editAvailable) 1f else 0.45f
-        installSystemSwitch.alpha = if (systemAvailable) 1f else 0.45f
+        installSystemSwitch.alpha = if (systemAvailable && !fast) 1f else 0.45f
 
+        moveChoice = null
+        if (fast) hideContents() else buildContents(scan)
         installPatchSwitch.text = getString(
             R.string.patch_import_patch_toggle,
             scan.cpkCount,
@@ -672,13 +887,227 @@ class PatchImportActivity : LocalizedActivity() {
         paintAdvanced()
 
         summarySkipped.text = getString(R.string.patch_import_skipped, scan.skipped.size)
-        val warnings = scan.warnings.take(5)
+        val warnings = scan.warnings
+            .filterNot { ": category unknown" in it }
+            .take(5)
+            .map { warningText(it) }
         summaryWarning.visibility = if (warnings.isEmpty()) View.GONE else View.VISIBLE
         summaryWarning.text = warnings.joinToString("\n")
 
         updatePeak()
         showStep(Step.SUMMARY)
     }
+
+    /** Fast install keeps the old summary: no category menu at all. */
+    private fun hideContents() {
+        contentsGroup.removeAllViews()
+        componentSwitches.clear()
+        componentCategories.clear()
+        componentVerdicts.clear()
+        componentCategorySwitches.clear()
+        keepStockButton.visibility = View.GONE
+        findViewById<View>(R.id.contents_heading).visibility = View.GONE
+        findViewById<View>(R.id.contents_hint).visibility = View.GONE
+    }
+
+    /**
+     * The contents menu: every CPK grouped under the category its name
+     * suggests, a switch per category and per CPK, all on by default.
+     * Turning a category or CPK off leaves it out of the install (the
+     * DpFileList is rebuilt to name only what lands); a name that says
+     * nothing is shown as-is under "not known", never guessed.
+     */
+    private fun buildContents(scan: PatchPlan) {
+        contentsGroup.removeAllViews()
+        componentSwitches.clear()
+        componentCategories.clear()
+        componentVerdicts.clear()
+        componentCategorySwitches.clear()
+        val grouped = PatchContents.grouped(scan)
+        val hasPresentation = grouped.any { (_, items) ->
+            items.any { PatchContents.keepStockOff(it.category, it.verdict) }
+        }
+        keepStockButton.visibility = if (hasPresentation) View.VISIBLE else View.GONE
+        val contentsVisibility = if (grouped.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.contents_heading).visibility = contentsVisibility
+        findViewById<View>(R.id.contents_hint).visibility = contentsVisibility
+        for ((category, items) in grouped) {
+            val categorySwitch = SwitchCompat(this).apply {
+                text = getString(
+                    R.string.patch_import_category_toggle,
+                    PatchCategoryText.label(this@PatchImportActivity, category),
+                    items.size,
+                    gigabytes(items.sumOf { it.size }),
+                )
+                isChecked = true
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setPadding(
+                    (10 * resources.displayMetrics.density).toInt(), 0, 0, 0,
+                )
+            }
+            componentCategorySwitches[category] = categorySwitch
+            contentsGroup.addView(categorySwitch)
+            contentsGroup.addView(
+                PatchCategoryText.explanationView(this, category),
+            )
+            val itemSwitches = items.map { item ->
+                val switch = SwitchCompat(this).apply {
+                    text = getString(
+                        R.string.patch_import_component_toggle,
+                        item.name,
+                        gigabytes(item.size),
+                    ) + composition(item)
+                    isChecked = true
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                    setPadding(
+                        (28 * resources.displayMetrics.density).toInt(), 0, 0, 0,
+                    )
+                    setOnCheckedChangeListener { _, _ ->
+                        if (!syncingComponents) {
+                            syncingComponents = true
+                            categorySwitch.isChecked =
+                                itemSwitchesAllChecked(category)
+                            syncingComponents = false
+                            moveChoice = null
+                            syncPatchSwitch()
+                            updatePeak()
+                        }
+                    }
+                }
+                componentSwitches[item.name] = switch
+                componentCategories[item.name] = category
+                componentVerdicts[item.name] = item.verdict
+                contentsGroup.addView(switch)
+                switch
+            }
+            categorySwitch.setOnCheckedChangeListener { _, checked ->
+                if (!syncingComponents) {
+                    syncingComponents = true
+                    // Menu and music are bound to the core components;
+                    // moving the category moves them too, or nothing
+                    // visibly changes in the game.
+                    componentSwitches.forEach { (name, switch) ->
+                        val itemCategory = componentCategories[name]
+                        if (itemCategory != null &&
+                            PatchContents.togglesWith(category, itemCategory)
+                        ) {
+                            switch.isChecked = checked
+                        }
+                    }
+                    componentCategorySwitches.forEach { (other, switch) ->
+                        switch.isChecked = itemSwitchesAllChecked(other)
+                    }
+                    syncingComponents = false
+                    moveChoice = null
+                    syncPatchSwitch()
+                    updatePeak()
+                }
+            }
+        }
+    }
+
+    private fun itemSwitchesAllChecked(category: PatchContentCategory): Boolean =
+        componentSwitches.entries
+            .filter { componentCategories[it.key] == category }
+            .all { it.value.isChecked }
+
+    /** The master PATCH switch mirrors "at least one component ticked". */
+    private fun syncPatchSwitch() {
+        if (componentSwitches.isEmpty()) return
+        syncingComponents = true
+        installPatchSwitch.isChecked = componentSwitches.values.any { it.isChecked }
+        syncingComponents = false
+    }
+
+    /**
+     * What one component holds beyond its group label; an unknown
+     * component whose table could not be read names that reason
+     * instead of leaving a bare file name.
+     */
+    private fun composition(item: PatchContentItem): String {
+        val shared = PatchCategoryText.composition(
+            this,
+            item.category,
+            item.verdict,
+        )
+        if (shared.isNotEmpty()) return shared
+        if (item.category != PatchContentCategory.OTHER ||
+            item.diagnostic == null
+        ) {
+            return ""
+        }
+        return "\n" + diagnosticText(item.diagnostic)
+    }
+
+    /**
+     * A scan warning in the player's language. The scanner's lines are
+     * English diagnostics; the shapes players actually meet are named
+     * here, and anything unrecognised (a path, a package note) is shown
+     * as written rather than hidden.
+     */
+    private fun warningText(warning: String): String = when {
+        warning.startsWith("naming patch contents") ->
+            getString(R.string.patch_warning_naming_budget)
+        warning.startsWith("no DpFileList.bin in the patch") ->
+            getString(R.string.patch_warning_no_dp)
+        warning.startsWith("DpFileList.bin references ") -> getString(
+            R.string.patch_warning_dp_ref,
+            warning.removePrefix("DpFileList.bin references ")
+                .substringBefore(", which is not in"),
+        )
+        warning.startsWith("CPK(s) not referenced by DpFileList.bin: ") ->
+            getString(
+                R.string.patch_warning_dp_unreferenced,
+                warning.removePrefix(
+                    "CPK(s) not referenced by DpFileList.bin: ",
+                ).substringBefore(" (still extracted"),
+            )
+        warning == "DpFileList.bin priorities are not strictly descending" ->
+            getString(R.string.patch_warning_dp_priorities)
+        ": title ID is zeroed" in warning -> getString(
+            R.string.patch_warning_title_zeroed,
+            warning.substringBefore(": title ID is zeroed"),
+        )
+        " appears twice with the same size; using " in warning -> getString(
+            R.string.patch_warning_duplicate,
+            warning.substringBefore(" appears twice"),
+            warning.substringAfter("using "),
+        )
+        " appears " in warning && " times with the same data.bin; using " in warning ->
+            getString(
+                R.string.patch_warning_duplicate,
+                warning.substringBefore(" appears "),
+                warning.substringAfter("using "),
+            )
+        else -> warning
+    }
+
+    /** A sampling failure in the player's language, never raw English. */
+    private fun diagnosticText(diagnostic: PatchContentDiagnostic): String =
+        when (diagnostic.kind) {
+            PatchContentDiagnostic.Kind.TOC_AT_END -> getString(
+                R.string.patch_contents_toc_at_end,
+                diagnostic.arg,
+            )
+            PatchContentDiagnostic.Kind.TOC_TOO_BIG -> getString(
+                R.string.patch_contents_toc_too_big,
+                diagnostic.arg,
+            )
+            PatchContentDiagnostic.Kind.TOC_UNREADABLE ->
+                getString(R.string.patch_contents_toc_unreadable)
+            PatchContentDiagnostic.Kind.NO_HEADER ->
+                getString(R.string.patch_contents_no_header)
+            PatchContentDiagnostic.Kind.PACKAGE_ENDED ->
+                getString(R.string.patch_contents_package_ended)
+            PatchContentDiagnostic.Kind.COMPONENT_FAR -> getString(
+                R.string.patch_contents_component_far,
+                diagnostic.arg,
+            )
+            PatchContentDiagnostic.Kind.PACKAGE_TABLE ->
+                getString(R.string.patch_contents_package_table)
+            PatchContentDiagnostic.Kind.NOT_SAMPLED ->
+                getString(R.string.patch_contents_not_sampled)
+        }
 
     // ---- peak space --------------------------------------------------------
 
@@ -770,7 +1199,21 @@ class PatchImportActivity : LocalizedActivity() {
             updatePeak()
             return
         }
+        if (moveChoice == null) {
+            askCopyOrMove(scan, spec, selection)
+            return
+        }
+        startInstall(spec, selection, fastScan = summaryFast)
+    }
+
+    private fun startInstall(
+        spec: PatchSourceSpec,
+        selection: InstallSelection,
+        fastScan: Boolean,
+    ) {
         try {
+            dismissPatchNotification(PatchScanService.NOTIFICATION_ID)
+            PatchScanService.clearResult(this)
             PatchInstallService.clearResult()
             installRequestedAt = System.currentTimeMillis()
             startWaitLogged = false
@@ -779,7 +1222,7 @@ class PatchImportActivity : LocalizedActivity() {
             liveProcessed = -1L
             liveTotal = -1L
             lastProgressKey = null
-            PatchInstallService.start(this, spec, selection, policy)
+            PatchInstallService.start(this, spec, selection, policy, fastScan)
         } catch (t: Throwable) {
             showResult(ResultKind.FAILED, t.message ?: t.toString())
             return
@@ -792,6 +1235,56 @@ class PatchImportActivity : LocalizedActivity() {
         installFile.visibility = View.GONE
         showStep(Step.INSTALL)
         bindToService()
+    }
+
+    /**
+     * Copy or move, with the consequence stated plainly. Move deletes the
+     * source archive only after the install is verified and committed —
+     * never on failure or cancel — and frees its size afterwards; it does
+     * not lower the peak space, because both copies exist until then
+     * (loose files on one filesystem are linked instead of copied, which
+     * is the one case that is also faster). Move is not offered for a
+     * folder/multi-part source, nor when components were left unticked,
+     * because those components live only inside the archive.
+     */
+    private fun askCopyOrMove(
+        scan: PatchPlan,
+        spec: PatchSourceSpec,
+        selection: InstallSelection,
+    ) {
+        val partial = selection.isPartialComponents(scan)
+        val eligible = spec.moveEligible(scanParts) && !partial
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.patch_import_copy_move_title)
+            .setMessage(
+                when {
+                    partial -> getString(R.string.patch_import_move_partial)
+                    !spec.moveEligible(scanParts) ->
+                        getString(R.string.patch_import_move_unavailable)
+                    else -> getString(
+                        R.string.patch_import_copy_move_body,
+                        spec.displayName,
+                        gigabytes(scan.sourcePartsBytes),
+                    )
+                },
+            )
+            .setNegativeButton(R.string.cancel, null)
+        if (eligible) {
+            builder.setNeutralButton(R.string.patch_import_copy) { _, _ ->
+                moveChoice = false
+                beginInstall()
+            }
+            builder.setPositiveButton(R.string.patch_import_move) { _, _ ->
+                moveChoice = true
+                beginInstall()
+            }
+        } else {
+            builder.setPositiveButton(R.string.patch_import_copy) { _, _ ->
+                moveChoice = false
+                beginInstall()
+            }
+        }
+        builder.show()
     }
 
     private fun confirmCancelInstall() {
@@ -925,13 +1418,20 @@ class PatchImportActivity : LocalizedActivity() {
         installing = true
         showStep(Step.INSTALL)
         val percent = progress.percent.coerceIn(0, 100)
-        installProgress.isIndeterminate = false
+        // A negative percent is the internal scan: per-entry percents
+        // reset on every file, so both this bar and the notification
+        // stay indeterminate until staging knows the whole total.
+        installProgress.isIndeterminate = progress.percent < 0
         installProgress.progress = percent * 10
-        installText.text = getString(
-            R.string.patch_import_progress,
-            phaseLabel(progress.phase),
-            percent,
-        )
+        installText.text = if (progress.percent < 0) {
+            phaseLabel(progress.phase)
+        } else {
+            getString(
+                R.string.patch_import_progress,
+                phaseLabel(progress.phase),
+                percent,
+            )
+        }
         val detail = progress.detail.trim()
         val file = detail.substringAfterLast('/').substringAfterLast('\\')
         installFile.text = file
@@ -1370,7 +1870,15 @@ class PatchImportActivity : LocalizedActivity() {
 
     private fun showInstallResult(result: InstallResult) {
         when (result) {
-            is InstallResult.Success -> showResult(ResultKind.SUCCESS)
+            is InstallResult.Success -> showResult(
+                ResultKind.SUCCESS,
+                when {
+                    result.sourceMoved -> getString(R.string.patch_import_source_moved)
+                    result.sourceDeleteFailed ->
+                        getString(R.string.patch_import_source_kept)
+                    else -> null
+                },
+            )
             is InstallResult.Cancelled -> {
                 if (result.restored) {
                     showResult(ResultKind.CANCELLED, result.detail)
@@ -1382,10 +1890,23 @@ class PatchImportActivity : LocalizedActivity() {
             is InstallResult.Failed -> {
                 val kind = when {
                     !result.restored -> ResultKind.FAILED
+                    result.failure == InstallFailure.LOW_SPACE -> ResultKind.FAILED
                     result.failure == InstallFailure.VERIFY -> ResultKind.CORRUPT
                     else -> ResultKind.FAILED
                 }
-                val detail = if (result.restored) {
+                val detail = if (result.failure == InstallFailure.LOW_SPACE) {
+                    // Never show the installer's raw English byte counts.
+                    plan?.let { scan ->
+                        val space = PatchesRepository.space(
+                            scan, currentSelection(), policy, this,
+                        )
+                        getString(
+                            R.string.patch_import_low_space,
+                            Formatter.formatFileSize(this, space.availableBytes),
+                            gigabytes(space.requiredBytes),
+                        )
+                    }
+                } else if (result.restored) {
                     result.message
                 } else {
                     restoreFailureText(result.message)
@@ -1403,8 +1924,17 @@ class PatchImportActivity : LocalizedActivity() {
 
     // ---- result ------------------------------------------------------------
 
+    private fun dismissPatchNotification(id: Int) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { manager.cancel(id) }
+    }
+
     private fun showResult(kind: ResultKind, detail: String? = null) {
         installing = false
+        // The result is on screen, so its progress notification has done
+        // its job and goes away now instead of lingering in the shade.
+        dismissPatchNotification(PatchScanService.NOTIFICATION_ID)
+        dismissPatchNotification(PatchInstallService.NOTIFICATION_ID)
         // One event per shown result; a duplicate resolution must not double
         // the log or change what the player sees.
         val resultKey = kind.name + '|' + detail.orEmpty()
@@ -1496,7 +2026,10 @@ class PatchImportActivity : LocalizedActivity() {
             else -> getString(body)
         }
         findViewById<TextView>(R.id.result_detail).text = when (kind) {
-            ResultKind.SUCCESS -> getString(R.string.patch_import_result_note)
+            ResultKind.SUCCESS -> listOfNotNull(
+                getString(R.string.patch_import_result_note),
+                detail?.takeIf { it.isNotBlank() },
+            ).joinToString("\n\n")
             ResultKind.INTERRUPTED -> listOfNotNull(
                 detail?.takeIf { it.isNotBlank() },
                 getString(R.string.patch_import_interrupted_hint),
@@ -1578,6 +2111,12 @@ class PatchImportActivity : LocalizedActivity() {
         patch = installPatchSwitch.isChecked,
         editedData = installEditSwitch.isChecked,
         system = installSystemSwitch.isChecked,
+        cpkNames = if (componentSwitches.isEmpty()) {
+            null
+        } else {
+            componentSwitches.filterValues { it.isChecked }.keys.toSet()
+        },
+        moveSource = moveChoice == true,
     )
 
     private fun policyLabel(): String = getString(
@@ -1660,6 +2199,9 @@ class PatchImportActivity : LocalizedActivity() {
 
         /** Set by the install notification: open the result, never a blank picker. */
         const val EXTRA_FROM_NOTIFICATION = "patch_import.from_notification"
+
+        /** Set by the scan notification: open the scan, never the install result. */
+        const val EXTRA_FROM_SCAN_NOTIFICATION = "patch_import.from_scan_notification"
 
         private const val STATE_PENDING = "patch_import.pending_install"
         private const val STATE_STARTED_AT = "patch_import.started_at"

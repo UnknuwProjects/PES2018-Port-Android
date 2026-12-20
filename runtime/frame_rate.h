@@ -4,8 +4,10 @@
 // Unset or 60 is the console's pacing: a frame is retired at the display's
 // blank. The pause panel can move the limit mid-match (env::Live), so Limit()
 // loads the live value every call; 0 is no limit. Under 60 the limit is kept
-// at the swap (PaceSwap below); at or over it the presenter's pacing and the
-// display's blank are what hold the rate.
+// at the swap (PaceSwap below). Above 60 (or unlimited) the guest blank
+// itself runs at the chosen rate, capped by the display's refresh
+// (vk::GuestBlankPeriod), because the title's flip retires one frame a
+// blank: a faster limit with a 60 Hz blank would still draw 60.
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -46,4 +48,13 @@ namespace frame_rate
 
     // Frames are retired at the blank, one a blank, as on the console.
     inline bool Console() { return Limit() == kConsole; }
+
+    // What dynamic resolution and the performance hint aim at: the
+    // chosen limit, and for unlimited the slider's top (165), the
+    // fastest rate the panel can name.
+    inline uint32_t TargetFps()
+    {
+        const uint32_t limit = Limit();
+        return limit ? std::min(limit, 240u) : 165u;
+    }
 }

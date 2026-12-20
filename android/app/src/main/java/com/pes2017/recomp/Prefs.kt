@@ -52,6 +52,7 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_SCENE_SCALE, 75).coerceIn(50, 100)
         set(value) = store.edit().putInt(KEY_SCENE_SCALE, value.coerceIn(50, 100)).apply()
 
+
     /**
      * How much larger the match ball is drawn, in percent (PES17_BALL_SCALE, 100 to 300): the ball
      * is a few pixels on a phone's screen, so it defaults to 150.
@@ -355,6 +356,34 @@ class Prefs(context: Context) {
         get() = store.getInt(KEY_GRADE_SHARPNESS, 0).coerceIn(0, 100)
         set(value) = store.edit().putInt(KEY_GRADE_SHARPNESS, value.coerceIn(0, 100)).apply()
 
+    /**
+     * Panel volume, live: master scales the final mix. 100 is the
+     * game's own level.
+     */
+    var volumeMaster: Int
+        get() = store.getInt(KEY_VOLUME_MASTER, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_VOLUME_MASTER, value.coerceIn(0, 100)).apply()
+
+    // No music or effects sliders: on device they did not change what
+    // the player hears, so stored levels (a player may have left them
+    // at 0) must not reach the runtime.
+    var volumeMusic: Int
+        get() = 100
+        set(value) = store.edit().putInt(KEY_VOLUME_MUSIC, value.coerceIn(0, 100)).apply()
+
+    var volumeEffects: Int
+        get() = 100
+        set(value) = store.edit().putInt(KEY_VOLUME_EFFECTS, value.coerceIn(0, 100)).apply()
+
+    /** The volume section's BAWAAN button: the game's own levels. */
+    fun resetVolume() {
+        store.edit()
+            .putInt(KEY_VOLUME_MASTER, 100)
+            .putInt(KEY_VOLUME_MUSIC, 100)
+            .putInt(KEY_VOLUME_EFFECTS, 100)
+            .apply()
+    }
+
     /** The grade's BAWAAN button: every slider back to neutral. */
     fun resetColorGrade() {
         store.edit()
@@ -387,27 +416,29 @@ class Prefs(context: Context) {
         set(value) = store.edit().putBoolean(KEY_FILL_SCREEN, value).apply()
 
     /**
-     * Frames a second the match is limited to (PES17_FPS_LIMIT), for heat and battery: 30 to 60
-     * in steps of 5, where 60 is the console's own pacing and no limit. Before this was a
-     * setting of its own, the old 30 FPS switch (cap30) stood for 30.
+     * Frames a second the match is limited to (PES17_FPS_LIMIT): 30 to 165
+     * in steps of 1, then 0 for unlimited. 60 is the console's own pacing.
+     * Above 60 the guest blank follows the chosen rate, capped by the
+     * display's own refresh. Before this was a setting of its own, the old
+     * 30 FPS switch (cap30) stood for 30.
      */
     var fpsLimit: Int
-        get() = if (store.contains(KEY_FPS_LIMIT)) store.getInt(KEY_FPS_LIMIT, 60).coerceIn(30, 60)
+        get() = if (store.contains(KEY_FPS_LIMIT)) DeviceProfile.validFpsLimit(store.getInt(KEY_FPS_LIMIT, 60))
                 else if (store.getBoolean(KEY_CAP30, false)) 30 else 60
-        set(value) = store.edit().putInt(KEY_FPS_LIMIT, value.coerceIn(30, 60)).apply()
+        set(value) = store.edit().putInt(KEY_FPS_LIMIT, DeviceProfile.validFpsLimit(value)).apply()
 
     /**
-     * Force 60 FPS, on every preset: while on, the run's limit is 60
-     * and frame generation is off, so the 60 is the game's own frames
-     * (DeviceProfile.effectiveFrameRate). The stored limit and frame
-     * generation choice are untouched underneath, so off hands the
-     * preset's own pairing back. Every preset sets it off; turning it
-     * on is not a preset change, so the preset line stands. Read at
-     * the next start, like the limit itself.
+     * Lock FPS (PES17_LOCK_FPS), on every preset: dynamic
+     * resolution aims its budget at the FPS limit the player picked
+     * (30 to 165, or unlimited) and may use its full scale range to hold it, so
+     * the picture can soften instead of the rate slipping. Off,
+     * dynamic resolution keeps its gentler floors. Every preset
+     * sets it off; turning it on is not a preset change, so the
+     * preset line stands. Live from the panel.
      */
-    var force60Fps: Boolean
-        get() = store.getBoolean(KEY_FORCE_60, false)
-        set(value) = store.edit().putBoolean(KEY_FORCE_60, value).apply()
+    var lockFps: Boolean
+        get() = store.getBoolean(KEY_LOCK_FPS, false)
+        set(value) = store.edit().putBoolean(KEY_LOCK_FPS, value).apply()
 
     /** Skip the large vertex shadow buffer (PES17_NO_SHADOW), for phones with little memory. */
     var lowMemory: Boolean
@@ -426,7 +457,7 @@ class Prefs(context: Context) {
     fun hasTunedPerformance(): Boolean =
         listOf(
             KEY_SCENE_SCALE, KEY_RENDER_SCALE, KEY_RESOLUTION, KEY_CROWD_MODE, KEY_MSAA,
-            KEY_FSR, KEY_FSR_SHARP, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_FORCE_60,
+            KEY_FSR, KEY_FSR_SHARP, KEY_CAP30, KEY_FPS_LIMIT, KEY_FRAMEGEN, KEY_LOCK_FPS,
             KEY_LOW_MEMORY, KEY_HEAT_SCALE, KEY_LOAD_SCALE, KEY_PREWARM_ALL, KEY_PERF_HINT,
             KEY_60HZ, KEY_TEXTURE_MB, KEY_TESTING_CROWD_REDUCED, KEY_TESTING_GPU_DYNRES,
             KEY_TESTING_CPU_AFFINITY, KEY_TESTING_DISPLAY_PACING, KEY_TESTING_BINDLESS,
@@ -717,9 +748,12 @@ class Prefs(context: Context) {
         private const val KEY_GRADE_TINT = "gradeTint"
         private const val KEY_GRADE_GAMMA = "gradeGamma"
         private const val KEY_GRADE_SHARPNESS = "gradeSharpness"
+        private const val KEY_VOLUME_MASTER = "volumeMaster"
+        private const val KEY_VOLUME_MUSIC = "volumeMusic"
+        private const val KEY_VOLUME_EFFECTS = "volumeEffects"
         private const val KEY_CAP30 = "cap30"
         private const val KEY_FPS_LIMIT = "fpsLimit"
-        private const val KEY_FORCE_60 = "force60Fps"
+        private const val KEY_LOCK_FPS = "lockFps"
         private const val KEY_WIDESCREEN = "widescreen"
         private const val KEY_FILL_SCREEN = "fillScreen"
         private const val KEY_LOW_MEMORY = "lowMemory"

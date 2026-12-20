@@ -142,6 +142,59 @@ class StfsPackage private constructor(
         return out
     }
 
+    /**
+     * Reads [length] bytes of [entry] starting at [offset], following
+     * its block chain however fragmented it is. This is how a contents
+     * list written at the end of a chained component is reached: the
+     * chain, not physical adjacency, says where its blocks sit.
+     */
+    fun readRange(
+        entry: StfsEntry,
+        offset: Long,
+        length: Int,
+        verify: Boolean = true,
+    ): ByteArray {
+        if (closed) throw StfsException("package is closed", StfsErrorKind.MALFORMED)
+        if (entry.directory) {
+            throw StfsException("${entry.name} is a directory", StfsErrorKind.MALFORMED)
+        }
+        if (offset < 0 || length < 0 || offset + length > entry.size) {
+            throw StfsException(
+                "${entry.name}: range $offset+$length past ${entry.size} bytes",
+                StfsErrorKind.TRUNCATED,
+            )
+        }
+        val out = ByteArray(length)
+        if (length == 0) return out
+        var block = entry.start
+        var index = 0
+        val firstBlock = (offset / STFS_BLOCK_SIZE).toInt()
+        while (index < firstBlock) {
+            block = if (entry.consecutive) block + 1 else nextBlock(entry, block)
+            index++
+        }
+        var written = 0
+        var within = (offset % STFS_BLOCK_SIZE).toInt()
+        while (written < length) {
+            if (index >= entry.blocks) {
+                throw StfsException(
+                    "${entry.name}: block chain ended early in range read",
+                    StfsErrorKind.TRUNCATED,
+                )
+            }
+            val data = readBlock(block, verify)
+            val take = minOf(STFS_BLOCK_SIZE - within, length - written)
+            data.copyInto(out, written, within, within + take)
+            written += take
+            within = 0
+            index++
+            if (written < length) {
+                block = if (entry.consecutive) block + 1 else nextBlock(entry, block)
+            }
+        }
+        return out
+    }
+
     private fun readBlock(block: Int, verify: Boolean): ByteArray {
         if (block < 0 || block > STFS_MAX_BLOCK) {
             throw StfsException(
@@ -178,11 +231,13 @@ class StfsPackage private constructor(
                 StfsErrorKind.TRUNCATED,
             )
         }
-        if (next.toLong() >= header.allocatedBlocks) {
+        if (layout.offset(next) + STFS_BLOCK_SIZE > reader.size &&
+            next.toLong() >= header.allocatedBlocks
+        ) {
             throw StfsException(
-                "${entry.name}: next block 0x${next.toString(16)} is beyond " +
-                    "${header.allocatedBlocks} allocated blocks",
-                StfsErrorKind.MALFORMED,
+                "${entry.name}: next block 0x${next.toString(16)} is past the " +
+                    "end of the package",
+                StfsErrorKind.TRUNCATED,
             )
         }
         return next
@@ -254,20 +309,36 @@ class StfsPrefix private constructor(
     val titleId: Long get() = header.titleId
     val entries: List<StfsEntry> get() = header.entries
 
+    /** Bytes of the package this prefix actually holds. */
+    val prefixSize: Long get() = reader.size
+
     fun blockOffset(block: Int): Long = dataBlockOffset(reader, layout, block)
 
     fun readAt(offset: Long, length: Int): ByteArray = reader.read(offset, length)
 
     /**
-     * Reads at most [maxBytes] of [entry] from its first data block. The
-     * scanner only asks for the CPK magic (0x40), a DpFileList (one block)
-     * or a save header (0x24), so a contiguous first-block read is enough.
+     * Reads at most [maxBytes] of [entry], following its block chain while
+     * the blocks stay inside the prefix. The scanner asks for the CPK magic
+     * (0x40) or a DpFileList (a few blocks at most).
      */
-    fun readInner(entry: StfsEntry, maxBytes: Int): ByteArray {
+    fun readInner(entry: StfsEntry, maxBytes: Int): ByteArray =
+        readInner(entry, maxBytes, partial = false)
+
+    /**
+     * Like [readInner], but stops at the end of the prefix instead of
+     * failing: the bytes the prefix holds, however many that is. Sampling
+     * a CPK's table of contents asks for far more than the prefix holds
+     * of a large component, and the table usually sits in the part that
+     * is there.
+     */
+    fun readInnerPartial(entry: StfsEntry, maxBytes: Int): ByteArray =
+        readInner(entry, maxBytes, partial = true)
+
+    private fun readInner(entry: StfsEntry, maxBytes: Int, partial: Boolean): ByteArray {
         if (entry.directory) {
             throw StfsException("${entry.name} is a directory", StfsErrorKind.MALFORMED)
         }
-        val wanted = minOf(entry.size, maxBytes.toLong(), STFS_BLOCK_SIZE.toLong()).toInt()
+        val wanted = minOf(entry.size, maxBytes.toLong()).toInt()
         if (wanted <= 0) return ByteArray(0)
         if (entry.blocks == 0) {
             throw StfsException(
@@ -275,8 +346,54 @@ class StfsPrefix private constructor(
                 StfsErrorKind.MALFORMED,
             )
         }
-        val offset = blockOffset(entry.start)
-        return reader.read(offset, wanted)
+        val out = ByteArray(wanted)
+        var written = 0
+        var block = entry.start
+        var index = 0
+        while (written < wanted && index < entry.blocks) {
+            val data = try {
+                reader.read(blockOffset(block), STFS_BLOCK_SIZE)
+            } catch (e: StfsException) {
+                if (partial && e.kind == StfsErrorKind.TRUNCATED) break
+                throw e
+            }
+            val take = minOf(STFS_BLOCK_SIZE, wanted - written)
+            data.copyInto(out, written, 0, take)
+            written += take
+            index++
+            if (written >= wanted) break
+            block = if (entry.consecutive) {
+                block + 1
+            } else {
+                val table = layout.l0Offset(block)
+                val raw = try {
+                    reader.read(
+                        table + (block % STFS_PER_TABLE).toLong() * 0x18,
+                        0x18,
+                    )
+                } catch (e: StfsException) {
+                    if (partial && e.kind == StfsErrorKind.TRUNCATED) break
+                    throw e
+                }
+                val next = be24(raw, 0x15)
+                if (next == STFS_MAX_BLOCK) {
+                    if (partial) break
+                    throw StfsException(
+                        "${entry.name}: chain ends early after block " +
+                            "0x${block.toString(16)}",
+                        StfsErrorKind.TRUNCATED,
+                    )
+                }
+                next
+            }
+        }
+        if (written < wanted && !partial) {
+            throw StfsException(
+                "${entry.name}: only $written of $wanted bytes are addressable",
+                StfsErrorKind.TRUNCATED,
+            )
+        }
+        return if (written == wanted) out else out.copyOf(written)
     }
 
     companion object {

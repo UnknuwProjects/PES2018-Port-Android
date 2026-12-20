@@ -454,12 +454,14 @@ namespace vk::renderer::detail
         static env::LiveValue& gpuValue = env::Live("PES17_TESTING_GPU_DYNRES");
         static env::LiveValue& qualityValue = env::Live("PES17_TESTING_DYNRES_QUALITY");
         static env::LiveValue& framegenValue = env::Live("PES17_FRAMEGEN");
+        static env::LiveValue& lockValue = env::Live("PES17_LOCK_FPS");
 
         struct Applied
         {
             bool seeded = false;
             int scene16 = 16;
             bool heat = false, load = false, gpu = false, quality = false;
+            bool lock = false;
             uint32_t targetFps = 60;
             float ball = 1.0f;
         };
@@ -472,14 +474,15 @@ namespace vk::renderer::detail
         const bool load = both || env::LiveFlag(loadValue);
         const bool gpuWanted = env::LiveFlag(gpuValue);
         const bool quality = env::LiveFlag(qualityValue);
-        const uint32_t limit = frame_rate::Limit();
-        uint32_t targetFps = limit ? std::min(limit, 240u) : 60u;
+        const bool lock = env::LiveFlag(lockValue);
+        uint32_t targetFps = frame_rate::TargetFps();
         if (env::LiveFlag(framegenValue)) targetFps = std::min(targetFps, 30u);
         const float ball = float(std::clamp(env::LiveReal(ballValue, 1.0), 1.0, 10.0));
+        const int ceiling16 = scene16;
 
         if (!applied.seeded)
         {
-            applied = { true, scene16, heat, load, gpuWanted, quality, targetFps, ball };
+            applied = { true, scene16, heat, load, gpuWanted, quality, lock, targetFps, ball };
             return false;
         }
 
@@ -492,7 +495,7 @@ namespace vk::renderer::detail
 
         if (scene16 == applied.scene16 && heat == applied.heat && load == applied.load &&
             gpuWanted == applied.gpu && quality == applied.quality &&
-            targetFps == applied.targetFps)
+            targetFps == applied.targetFps && lock == applied.lock)
             return false;
         const bool explicitScene = scene16 != applied.scene16;
         applied.scene16 = scene16;
@@ -501,6 +504,7 @@ namespace vk::renderer::detail
         applied.gpu = gpuWanted;
         applied.quality = quality;
         applied.targetFps = targetFps;
+        applied.lock = lock;
 
         if (g.scale != 1)
         {
@@ -528,9 +532,9 @@ namespace vk::renderer::detail
             LOGW("renderer: the device cannot timestamp render passes, so the scene scale "
                  "cannot follow the GPU time (live switch noted)");
 
-        const int floor = quality
-            ? vk::dynscale::Controller::QualityFloor(scene16) : 6;
-        const double budget = 1000.0 / double(targetFps) * 0.78;
+        const int floor = vk::dynscale::Controller::FloorForTarget(
+            ceiling16, quality, int(targetFps), lock);
+        const double budget = vk::dynscale::Controller::BudgetMsForFps(int(targetFps));
         const bool wasDynamic = g.dynamicScale;
         const bool nowDynamic = heat || loadOn || gpuOn;
 
@@ -540,8 +544,8 @@ namespace vk::renderer::detail
             // learned floor. The standing scale is kept, though -- enabling a
             // rule is not itself a move of the picture.
             const int standing = int(std::lround(g.sceneScale * 16.0f));
-            g.dynScale.Configure(scene16, floor, budget);
-            g.dynScale.SetCurrent(explicitScene ? scene16 : standing);
+            g.dynScale.Configure(ceiling16, floor, budget);
+            g.dynScale.SetCurrent(explicitScene ? ceiling16 : standing);
             g.gpuDynResFailedLogged = false;
         }
         else
@@ -550,14 +554,15 @@ namespace vk::renderer::detail
             // budget move under it, and only the player's own scene change
             // (or every rule going off, below) moves the standing scale.
             g.dynScale.SetFloor(floor);
-            g.dynScale.SetCeiling(scene16);
-            g.dynScale.SetBudget(budget);
-            if (explicitScene) g.dynScale.SetCurrent(scene16);
+            g.dynScale.SetCeiling(ceiling16);
+            g.dynScale.Retarget(budget);
+            if (explicitScene) g.dynScale.SetCurrent(ceiling16);
         }
-        if (!nowDynamic) g.dynScale.SetCurrent(scene16);   // the ceiling, restored
+        if (!nowDynamic) g.dynScale.SetCurrent(ceiling16);   // the ceiling, restored
         g.dynScale.SetRules(heat, loadOn);
         g.dynScale.SetGpuMs(gpuOn);
         g.dynScale.SetQualityFirst(quality);
+        g.dynScale.SetLock(lock);
         g.dynScale.SetThermal(g.thermalStatus.load(std::memory_order_relaxed));
 
         g.heatScale = heat;
@@ -565,7 +570,7 @@ namespace vk::renderer::detail
         g.gpuDynRes = gpuOn;
         g.gpuDynResWanted = gpuWanted;
         g.dynResQuality = quality;
-        g.gpuDynResCeiling = uint32_t(scene16);
+        g.gpuDynResCeiling = uint32_t(ceiling16);
         g.gpuDynResFloor = uint32_t(floor);
         g.gpuDynResTargetFps = targetFps;
         g.dynamicScale = nowDynamic;
@@ -581,8 +586,8 @@ namespace vk::renderer::detail
         }
 
         LOGI("renderer: live scene settings: scene %d/16, heat %d, load %d, GPU dynamic "
-             "resolution %d, quality-first %d, floor %d/16, target %u fps, passes under %.1f ms",
-             scene16, heat ? 1 : 0, loadOn ? 1 : 0, gpuOn ? 1 : 0, quality ? 1 : 0,
+             "resolution %d, quality-first %d, lock %d, floor %d/16, target %u fps, passes under %.1f ms",
+             ceiling16, heat ? 1 : 0, loadOn ? 1 : 0, gpuOn ? 1 : 0, quality ? 1 : 0, lock ? 1 : 0,
              floor, targetFps, budget);
         return true;
     }
