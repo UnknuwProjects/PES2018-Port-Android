@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pause panel button: a lighter navy at rest, the game's cyan bar while
+     a pad's focus is on it or a finger holds it, so pad navigation can be
+     seen as plainly as the game's own cursor. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/pes_cyan" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/pes_cyan" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#16294F" />
+            <stroke android:width="1dp" android:color="#24466E" />
+        </shape>
+    </item>
+</selector>

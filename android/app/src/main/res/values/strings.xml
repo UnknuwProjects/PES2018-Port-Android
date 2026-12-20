@@ -1,0 +1,611 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- app_name is set in build.gradle.kts. -->
+    <string name="quit_launcher">QUIT</string>
+
+    <!-- launcher -->
+    <string name="graphics_driver">Graphics driver</string>
+    <string name="settings">Settings</string>
+    <string name="view_log">Log</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="reset">Reset</string>
+    <string name="qg_menu">Graphics &amp; performance</string>
+    <string name="qg_title">Graphics &amp; performance</string>
+    <string name="qg_preset">Preset</string>
+    <string name="qg_scene">Scene resolution: %1$d%%</string>
+    <string name="qg_scale">Internal resolution: %1$dx (1x = 1280x720; 2x or 3x for powerful GPUs)</string>
+    <string name="qg_fps">Frame rate limit: %1$d</string>
+    <string name="qg_msaa">Anti-aliasing (MSAA)</string>
+    <string name="qg_fsr">FSR upscaler</string>
+    <string name="qg_heat">Lower the picture as the phone heats</string>
+    <string name="qg_crowd">Crowd</string>
+    <string name="qg_lowmem">Low memory mode (no shadow buffer)</string>
+    <string name="qg_apply">Apply &amp; restart</string>
+    <string name="qg_note">The picture settings are read as a match starts, so applying them restarts the game (about as long as starting it). Your saves are kept.</string>
+
+    <!-- the pause panel -->
+    <string name="panel_tab_graphics">Graphics</string>
+    <string name="panel_tab_performance">Performance</string>
+    <string name="panel_tab_controls">Controls</string>
+    <string name="panel_tab_driver">Driver</string>
+    <string name="panel_tab_cheats">Cheats</string>
+    <string name="panel_saver">Performance saver</string>
+    <string name="panel_saver_hint">The scene at 60%, both adaptive scales on, frame generation at 30 fps and every shader compiled at boot: a lower picture, traded for a steadier frame rate.</string>
+    <string name="panel_restart_pending">Picture and performance changes are waiting to be applied.</string>
+    <string name="panel_restart_note">These settings are read as a match starts, so they apply on a restart.</string>
+    <string name="panel_live_note">These take effect straight away.</string>
+    <string name="panel_language_hint">The language changes with Apply &amp; restart, like the picture settings.</string>
+    <string name="panel_driver_note">The driver is loaded as the game starts, so a change here takes effect the next time the game starts.</string>
+    <string name="panel_driver_open">Open the driver screen</string>
+    <string name="panel_assists">Assists</string>
+    <string name="panel_save_cheats">Save cheats</string>
+    <string name="panel_cheats_note">Assists apply on a restart, like the picture settings. The save cheats below are on their way: they edit a Master League or Become a Legend save, and they ship once the save format is pinned down, so a cheat never writes a byte it cannot account for.</string>
+    <string name="panel_cheat_ml_funds">Master League funds</string>
+    <string name="panel_cheat_bal_points">Become a Legend growth points</string>
+    <string name="panel_cheat_soon">Coming later</string>
+    <string name="done">Done</string>
+    <string name="share">Share</string>
+    <string name="status_library_missing">The runtime could not be loaded:\n%1$s</string>
+    <string name="cpu_lacks_feature">This phone\'s CPU lacks %1$s (ARMv8.2-A is required)</string>
+    <string name="no_vulkan">No Vulkan</string>
+    <string name="footer">%1$s     ●     Driver: %2$s     ●     Build %3$s, %4$s     ●     UNOFFICIAL FAN PORT. NOT AFFILIATED WITH KONAMI. BRING YOUR OWN COPY.</string>
+
+    <!-- installing -->
+    <string name="choose_source">Browse the phone\u2019s storage</string>
+    <string name="begin_install">Install</string>
+    <string name="no_source">Nothing chosen yet.</string>
+    <string name="chosen">Installing from:\n%1$s</string>
+    <string name="installing">%1$s  (%2$d%%)</string>
+    <string name="install_done">The game files are installed.</string>
+    <string name="install_failed">The install did not finish:\n%1$s</string>
+    <string name="install_copied_not_recognised">the copied game was not recognised</string>
+    <string name="install_unexpected_failure">unexpected failure</string>
+    <string name="install_cancelled">Cancelled. What was copied is kept, so starting again carries on from there.</string>
+    <string name="install_running_warning">The install is still running. Leaving now stops it; it can be carried on later.</string>
+    <string name="no_space">There is not enough free space: %1$s free, about 7 GB needed.</string>
+
+    <string name="unknown_reason">no reason given</string>
+    <string name="last_crash">The app stopped last time</string>
+    <string name="log_empty">Nothing logged yet.</string>
+
+    <!-- the log screen is a summary; the log itself is a button away -->
+    <string name="log_none">No errors or warnings in this run.</string>
+    <string name="log_counts">%1$d errors, %2$d warnings</string>
+    <string name="log_where">Where it got to:</string>
+    <string name="log_stopped">The last run stopped:</string>
+    <string name="log_more">and %1$d more, counted but not shown</string>
+    <string name="log_everything">The whole log</string>
+    <string name="log_share_note">Sharing sends the whole log, not this summary.</string>
+
+    <!-- exporting the log and the run's diagnostics -->
+    <string name="log_previous_run">previous run</string>
+    <string name="log_whole_note">Each file is the last 60 KB; the report (Export) carries everything.</string>
+    <string name="diagnostics_export">Export report</string>
+    <string name="diagnostics_export_button">EXPORT DIAGNOSTICS</string>
+    <string name="diagnostics_export_failed">The report could not be written: %1$s</string>
+    <string name="diagnostics_note_hint">What went wrong? (optional)</string>
+    <string name="diagnostics_share_subject">PES 2018 diagnostics</string>
+    <string name="advanced_switches_note">Runtime switches keep their PES17_* names (see docs/switches.md).</string>
+
+    <!-- bringing a file in through the system picker -->
+    <string name="pick_with_files">Choose with the Files app</string>
+    <string name="import_file">Import</string>
+    <string name="copying_file">Copying %1$s (%2$d%%)</string>
+    <string name="import_explained">The Files app hands over a document rather than a path, so the file is copied into this app first: %1$s now, and about 7 GB again for the installed game. %2$s is free.\n\nIf space is tight, use “Browse the phone’s storage” instead — it reads the file where it lies.</string>
+    <string name="import_explained_unknown">The Files app hands over a document rather than a path, so the file is copied into this app first. A disc image is several gigabytes, and the installed game needs about 7 GB more.\n\nIf space is tight, use “Browse the phone’s storage” instead — it reads the file where it lies.</string>
+    <string name="copying">Copying in: %1$s</string>
+    <string name="copy_incomplete">Incomplete copy: expected %1$d bytes, got %2$d bytes</string>
+    <string name="copy_failed">The copy failed</string>
+    <string name="copy_could_not_write">Could not write %1$s</string>
+    <string name="copy_no_stream">The file could not be opened</string>
+
+    <!-- the file browser -->
+    <string name="up_one">..  (up one)</string>
+
+    <!-- the driver screen -->
+    <string name="driver_hint">Adreno phones can run Mesa\'s Turnip driver, and Mali phones a driver called MaliSX2; either is often much quicker than the one the phone shipped with, and sometimes renders things the shipped one gets wrong. Import the driver\'s zip archive as it was downloaded; it is unpacked into the app\'s own storage.</string>
+    <string name="import_driver">Import a driver (.zip)</string>
+    <string name="driver_system">The phone\'s own driver</string>
+    <string name="driver_in_use">In use: %1$s</string>
+    <string name="driver_imported">Imported %1$s.</string>
+    <string name="driver_bad_zip">That archive does not look like a driver: it has no meta.json naming the library inside it.</string>
+    <string name="driver_not_arm64">That driver is not for this phone (arm64 is needed).</string>
+    <string name="driver_needs_api">That driver needs Android API %1$d; this phone has API %2$d.</string>
+    <string name="download_driver">Download a driver</string>
+    <string name="driver_source_recommended">Recommended for this GPU (Turnip, K11MCH1 / StevenMXZ)</string>
+    <string name="driver_source_purple">MrPurple Turnip (unified, Android 11+)</string>
+    <string name="driver_downloading">Downloading the driver…</string>
+    <string name="driver_none_for_gpu">No downloadable driver for this phone\'s GPU: only Adreno 6xx, 7xx and 8xx, and the Mali-G57, G68, G77 and G78 have one.</string>
+    <string name="driver_malisx2_no_msaa">Multisampling stays off while this driver is in use: MaliSX2 does not support it.</string>
+    <string name="driver_download_failed">The download failed. Check the connection and try again.</string>
+    <string name="driver_downloaded">Downloaded %1$s and set it as the driver.</string>
+    <string name="driver_remove">Remove</string>
+    <string name="driver_removed">Removed.</string>
+    <string name="driver_api">Vulkan %1$s, for Android API %2$d and later</string>
+
+    <!-- settings -->
+    <string name="section_storage">Storage</string>
+    <string name="storage_computing">Measuring…</string>
+    <string name="back">◀  Back</string>
+    <string name="saves_files">Saves</string>
+    <string name="section_saves">Save data</string>
+    <string name="saves_summary">%1$d save packages in %2$s: %3$s</string>
+    <string name="saves_none">No saves yet in %1$s.</string>
+    <string name="backup_saves">Back up saves…</string>
+    <string name="restore_saves">Restore saves…</string>
+    <string name="saves_backup_hint">Master League, Become a Legend, edit data and settings, all in one zip you can keep anywhere (Downloads, Drive). A copy is also taken automatically each time you kick off from the launcher; the last 5 are kept. Restoring keeps your current saves as saves.before-restore-… beside them.</string>
+    <string name="restore_from_file">From a backup file…</string>
+    <string name="restore_auto_entry">Automatic: %1$s</string>
+    <string name="restore_confirm_title">Replace your saves?</string>
+    <string name="restore_confirm">The saves now on this phone are set aside (not deleted) and the backup\'s take their place.</string>
+    <string name="restore">Restore</string>
+    <string name="backup_done">Backed up %1$d files.</string>
+    <string name="restore_done">Restored %1$d files.</string>
+    <string name="backup_failed">The backup failed: %1$s</string>
+    <string name="cannot_write_there">cannot write there</string>
+    <string name="cannot_read_backup">cannot read the backup</string>
+    <string name="restore_failed">The restore failed: %1$s</string>
+    <string name="restore_game_running">Quit the game first: its saves cannot be replaced while it is running.</string>
+    <string name="storage_line">%1$s: %2$s</string>
+    <string name="clear_shaders">Clear shader cache</string>
+    <string name="clear_logs">Clear logs</string>
+    <string name="shaders_cleared">Shader cache cleared. Shaders rebuild as you play.</string>
+    <string name="logs_cleared">Logs cleared.</string>
+
+    <!-- split-screen (a physical controller means a second player) -->
+
+    <!-- shader prewarming -->
+
+    <!-- network play -->
+
+    <!-- self-update -->
+    <string name="update_title">Update available: %1$s</string>
+    <string name="update_message">This install is build %1$d, the release carries build %2$d.\n\nOpen the release page and install the APK over this one — no uninstall, no data loss.</string>
+    <string name="update_download">Download &amp; install</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_notification_title">PES 2018 update</string>
+    <string name="update_notification_desc">Downloading the APK</string>
+    <string name="update_failed">The download failed. Open the release page instead.</string>
+    <string name="open_page">Release page</string>
+    <string name="skip_version">Skip this version</string>
+
+    <!-- in the game -->
+    <string name="menu">Menu</string>
+    <string name="paused">Paused</string>
+    <string name="resume">Carry on</string>
+    <string name="edit_controls">Edit controls</string>
+    <string name="edit_controls_short">Edit</string>
+    <string name="hide_touch_controls">Hide the on-screen controls</string>
+    <string name="show_touch_controls">Show the on-screen controls</string>
+    <string name="disable_gamepad">Ignore physical controllers</string>
+    <string name="enable_gamepad">Use physical controllers</string>
+    <string name="quit">Quit</string>
+    <string name="quit_explained">The game ends now. Anything the game itself has not saved is lost.</string>
+    <string name="cannot_start">The game could not start</string>
+    <string name="error_library">The runtime library would not load:\n%1$s</string>
+    <string name="error_not_installed">The game files are not installed. Install them from the launcher first.</string>
+    <string name="error_start">The runtime would not start. The log has the details.</string>
+
+    <!-- the run's own notification, which is there so the process is not the
+         first thing the system reclaims (GameService.kt) -->
+    <string name="run_channel">A game is running</string>
+    <string name="run_working">Running. Leaving the app does not end the game.</string>
+
+    <!-- editing the pad -->
+    <string name="edit_pick_one">Touch a control to pick it up. Drag to move it, pinch to resize.</string>
+    <string name="edit_selected">%1$s — drag to move, pinch to resize</string>
+    <string name="edit_hint">Hidden controls are shown faintly here so they can be turned back on.</string>
+    <string name="size">Size</string>
+    <string name="opacity">Opacity</string>
+    <string name="shown">Shown</string>
+    <string name="toggle">Stays down</string>
+    <string name="snap">Snap</string>
+    <string name="reset_one">Reset this</string>
+    <string name="reset_all">Reset all</string>
+    <string name="reset_all_explained">Every control goes back where it started, at its original size.</string>
+
+    <!-- identity -->
+    <string name="wordmark">PES18 Recompiled for Android</string>
+    <string name="disclaimer">UNOFFICIAL FAN PORT. NOT AFFILIATED WITH KONAMI. BRING YOUR OWN COPY.</string>
+    <string name="detail_default_title">MAIN MENU</string>
+    <string name="detail_default_text">Pick an entry: its details show here, and choosing it acts at once.</string>
+
+    <string name="version_tag">%1$s \u00b7 build %2$d \u00b7 EUROPE</string>
+    <string name="install_and_play">INSTALL &amp; KICK OFF</string>
+
+    <!-- main menu entries -->
+    <string name="play">KICK OFF</string>
+    <string name="entry_patches">PATCHES</string>
+    <string name="entry_select_folder">SELECT GAME FOLDER</string>
+    <string name="entry_install">INSTALL FROM DISC IMAGE</string>
+    <string name="entry_settings">SETTINGS</string>
+    <string name="direct_launch">Kick off straight away when the app opens</string>
+    <string name="select_folder_hint">The app first looks for the game on this phone by itself. If it cannot find it, point it at the folder that holds your PES 2018 files (default.xex and the .cpk archives). If Android has not yet let the app read that part of the storage, it asks first.</string>
+    <string name="settings_hint">Picture, performance, controls and game files for this port.</string>
+    <string name="patches_menu_hint">Data packs, edited data and the previous versions; installs beside the game.</string>
+    <string name="install_game">Install the game files</string>
+    <string name="install_hint">Point this at a disc image (.iso) of your own PES 2018 copy, or at the folder its files were extracted to (default.xex and the .cpk archives). Only the files the game needs are copied into the app\'s own storage; about 7 GB of free space is wanted.</string>
+    <string name="status_not_installed">No game data yet.\n\nThis app contains no game data. Kick off to install your own copy, or point the app at the folder it was extracted to.</string>
+    <string name="status_ready">Match ready.\nGame folder: %1$s</string>
+    <string name="status_ready_auto">Match ready. The game files were found on this phone:\n%1$s</string>
+    <string name="status_game_found">Game found (%1$s):\n%2$s\n%3$s</string>
+    <string name="status_plays_from_folder">Plays from this folder, nothing copied.</string>
+    <string name="status_ready_setup">Ready for one-click setup.</string>
+    <string name="status_more_sources">%1$d other source(s) found.</string>
+    <string name="status_folder_missing">The chosen game folder is gone or unreadable:\n%1$s\n\nChoose it again.</string>
+    <string name="status_needs_access">The game folder is set, but Android has not given the app access to read it:\n%1$s</string>
+
+    <!-- choosing the game folder -->
+    <string name="pick_folder">Copy an extracted game folder (no permission needed)</string>
+    <string name="folder_title">Game folder</string>
+    <string name="folder_pick_folder">Extracted game folder</string>
+    <string name="folder_pick_image">Disc image (.iso), played as it is</string>
+    <string name="folder_not_image">That file is not a PES 2018 disc image. Pick the .iso of your own copy, or the folder its files were extracted to.</string>
+    <string name="folder_no_xex">That folder has no default.xex. Pick the folder that holds default.xex and the .cpk files.</string>
+    <string name="folder_found_inside">Found the game one level down:\n%1$s</string>
+    <string name="folder_wrong_game">This default.xex is not the PES 2018 (Europe) executable this app was recompiled from. It may not run.</string>
+    <string name="folder_use_anyway">Use anyway</string>
+    <string name="folder_use_here">Use this folder</string>
+    <string name="folder_set">The game will run from:\n%1$s\n\nSaves and caches are kept in its parent folder.</string>
+    <string name="folder_unreadable_path">Android hands over this folder as a document, not a path, so the game cannot be run from where it is.</string>
+    <string name="folder_import_explained">Copy %1$s of game files (default.xex, the .cpk archives) into the app? %2$s is free.</string>
+    <string name="access_title">Storage access needed</string>
+    <string name="access_explained">The game reads its files by path, and Android only lets an app do that outside its own folder once you allow \u201cAll files access\u201d. Allow it in the next screen, then come back: the folder you chose is remembered.\n\nOr copy the files into the app instead; that needs no permission but uses the space twice.</string>
+    <string name="allow_storage">Allow storage access</string>
+    <string name="copy_instead">Copy into the app</string>
+    <string name="storage_granted">Storage access: allowed</string>
+    <string name="storage_not_granted">Storage access: not allowed (needed to run from a folder outside the app)</string>
+    <string name="storage_explained">Android only lets an app read files outside its own folder once you allow it. Without that, put the disc image in Android/data/%1$s/files and pick it from there.</string>
+    <string name="use_this_folder">Use this folder</string>
+
+    <!-- settings tabs and sections -->
+    <string name="tab_graphics">GRAPHICS &amp; PERFORMANCE</string>
+    <string name="tab_performance">PERFORMANCE</string>
+    <string name="tab_controls">CONTROLS &amp; SOUND</string>
+    <string name="tab_advanced">ADVANCED</string>
+    <string name="tab_files">GAME FILES</string>
+    <string name="section_preset">Quality preset</string>
+    <string name="section_display">Display</string>
+    <string name="section_image_quality">Image quality</string>
+    <string name="section_frame_rate">Frame rate</string>
+    <string name="section_thermal">Heat &amp; battery</string>
+    <string name="section_rendering">Rendering</string>
+    <string name="section_memory">Memory &amp; loading</string>
+    <string name="section_experiments">Experiments (for bug hunting)</string>
+    <string name="experiments_hint">For phones with a picture bug, such as a black flash or black players. Change one at a time, restart the game, play a match, and capture it (CAPTURE) with what you saw. Put it back if it does not help. Takes effect at the next start.</string>
+    <string name="arena_hint">Frame arena size in MB. Phones with a lot of memory use a large one by default; a smaller one is what the phones that look right use.</string>
+    <string name="arena_auto">Auto</string>
+    <string name="exp_legacy">Classic render path</string>
+    <string name="exp_legacy_hint">Draws with render passes and baked state, as older phones do, instead of dynamic rendering.</string>
+    <string name="exp_no_table">Skip the colour-table pass</string>
+    <string name="exp_no_table_hint">Shows the frame without the game\'s display colour table.</string>
+    <string name="exp_bc_hw">Hardware texture decoding on Adreno</string>
+    <string name="exp_bc_hw_hint">Lets the GPU decode BC textures itself instead of the CPU. Off by default on Qualcomm because of an old flicker.</string>
+    <string name="exp_dynamic_depth">Per-draw depth state on Adreno</string>
+    <string name="exp_dynamic_depth_hint">Sets depth, stencil and culling per draw instead of baking them into pipelines (Qualcomm default is baked).</string>
+    <string name="exp_sync_large">Compile large pipelines in the frame</string>
+    <string name="exp_sync_large_hint">Experimental, off by default. May build a blocked large draw\'s pipeline on the frame that needs it, paced and capped for the session, and gives up if a build takes too long. Takes effect at the next start.</string>
+    <string name="section_testing">Testing</string>
+    <string name="section_developer">Developer</string>
+    <string name="developer_tools">Developer tools</string>
+    <string name="developer_tools_hint">Shows the debug-only tools in a match: the CAPTURE button, the REC MACRO button beside Menu, macro play in the pause menu, the HUD\u2019s detail card and console, and the test options below. Leave off to play.</string>
+    <string name="section_hud">Performance HUD</string>
+    <string name="hud_off">Off</string>
+    <string name="hud_minimal">Minimal</string>
+    <string name="hud_normal">Normal</string>
+    <string name="hud_complete">Complete</string>
+    <string name="hud_level_hint">The readout in the top-left corner of a match. Minimal: frames per second. Normal: adds frame time and temperature. Complete: adds CPU, memory and textures on a second line. Also in a match: pause and choose \u201cPerformance HUD\u201d.</string>
+    <string name="hud_menu">Performance HUD</string>
+    <string name="button_style">Button labels</string>
+    <string name="button_style_playstation">PlayStation (\u2715 \u25CB \u25A1 \u25B3)</string>
+    <string name="button_style_xbox">Xbox (A B X Y)</string>
+    <string name="arrange_controls">Arrange on-screen controls</string>
+    <string name="arrange_controls_hint">Drag a control to move it, pinch it or use the size slider to resize it, and hide the ones you do not use. A control dropped on another steps aside. Also in a match: pause and choose \u201cEdit controls\u201d.</string>
+    <string name="arrange_hint">Touch a control to pick it up</string>
+    <string name="advanced_warning">For tinkering and troubleshooting. The defaults suit most phones; the Graphics and Performance tabs cover the usual changes.</string>
+    <string name="settings_help_strip">Every change is kept the moment it is made, and takes effect when the next match starts. Press Back to return to the menu.</string>
+    <string name="preset_label">Preset: %1$s</string>
+    <string name="preset_low">Low</string>
+    <string name="preset_medium">Medium</string>
+    <string name="preset_high">High</string>
+    <string name="preset_custom">Custom</string>
+    <string name="preset_detected">This phone looks like %1$s (%2$s; %3$s, %4$d fast cores at %5$d MHz, %6$.1f GB). A preset sets render quality, the heat and GPU-load rules, multisampling, FSR, the frame-rate limit and low-memory mode; change any of them afterwards and the preset reads Custom.</string>
+    <string name="preset_gpu_unknown">GPU unknown</string>
+    <string name="section_sound">Sound</string>
+    <string name="section_controls">Controls</string>
+    <string name="section_files">Game files</string>
+    <string name="resolution">Display resolution: %1$d%%</string>
+    <string name="resolution_hint">How many pixels are drawn on the screen, as a share of it. The display scales the result up. PES draws at a fixed 1280\u00d7720, so this mostly trades sharpness for battery.</string>
+    <string name="render_scale">Internal render multiplier: %1$dx</string>
+    <string name="render_scale_hint">Draws the match at 2x or 3x the console\u2019s 1280\u00d7720. Needs a lot of GPU; leave at 1x unless the phone has room to spare.</string>
+    <string name="msaa">Smooth edges (multisampling)</string>
+    <string name="msaa_hint">Keeps thin pitch lines from breaking into dashes. Cheap on most phones; turn it off if the match stutters.</string>
+    <string name="prefer_60">Lock display to 60 Hz</string>
+    <string name="prefer_60_hint">The console\u2019s frame is a 60 Hz frame. Locking avoids uneven pacing and saves battery on 90/120 Hz screens.</string>
+    <string name="scene_scale">Match render quality: %1$d%%</string>
+    <string name="ball_scale">Ball size: %1$d%%</string>
+    <string name="ball_scale_hint" formatted="false">Draws the match ball this much larger so it is easier to follow on a small screen. 100% is the original size.</string>
+    <string name="scene_scale_hint" formatted="false">How large the 3D scene is drawn before it is stretched to the frame. 75% is the default: about 44% fewer pixels for a picture most players cannot tell apart. Go to 100% on a strong phone.</string>
+    <string name="heat_scale">Lower quality when hot</string>
+    <string name="heat_scale_hint" formatted="false">Match render quality above becomes the most the picture is drawn at. As Android reports the phone heating up (moderate, severe, critical) the picture is lowered, down to 50%, before the GPU is throttled, and raised again as it cools. Steps are held a few seconds; one shows as the scene being redrawn for a moment.</string>
+    <string name="load_scale">Lower quality when the GPU falls behind</string>
+    <string name="load_scale_hint">Steps the picture down when the render passes take too long for the frame and back up when there is room. It only sees GPU pass time, which on the Snapdragon 865 was not what made a slow match slow, so it rarely acts there. Experimental.</string>
+    <string name="perf_hint">System performance hint</string>
+    <string name="perf_hint_hint">Tells Android how long each frame took so it can raise or lower the CPU and GPU clock. Does nothing on a phone that refuses it, such as the Snapdragon 865 on Android 13; turn it off if a phone runs hotter with it.</string>
+    <string name="crowd">Stadium crowd</string>
+    <string name="crowd_hint">Off leaves the stands empty and spares the renderer and the GPU the crowd\u2019s drawing, which keeps the phone a little cooler in a match. The game still animates it. Takes effect the next time the game starts.</string>
+    <string name="fsr">Sharper upscaling (FSR)</string>
+    <string name="black_guard">Black-frame guard (experimental)</string>
+    <string name="black_guard_hint">For phones where the picture flashes black on every third frame: a lone black frame is replaced by the frame before it. Reads every frame back, so it costs speed. Takes effect at the next start of the game.</string>
+    <string name="fsr_hint">Uses an AMD FSR upscale and sharpen pass instead of a plain stretch. Costs a few frames on a hot phone.</string>
+    <string name="frame_gen">Frame generation (30 to 60)</string>
+    <string name="frame_gen_hint">The game draws 30 frames a second and a frame made between each two fills the gaps, so the 60 Hz screen stays smooth for about half the work and heat. Fast movement can look soft. Sets the 30 fps limit while on.</string>
+    <string name="fsr_sharp">Sharpness: %1$.1f</string>
+    <string name="widescreen">Widescreen (fill the screen)</string>
+    <string name="fill_screen">Fill the screen (stretch)</string>
+    <string name="fill_screen_hint">Stretches the game over the whole screen on a screen narrower than 16:9, such as a tablet, instead of showing black bars above and below. The picture is stretched out of shape. Takes effect on the next start.</string>
+    <string name="section_game_text">Game text</string>
+    <string name="section_language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_id">Bahasa Indonesia</string>
+    <string name="language_en">English</string>
+    <string name="language_es">Español</string>
+    <string name="language_pt">Português</string>
+    <string name="game_text_follows">The game\'s own menus and messages follow the app\'s language: Indonesian brings a bundled translation with it; every other choice plays the game in its own English. The app keeps the translated files in the mods folder beside the game, and the game reads them from there; files you put in that folder yourself are never touched.</string>
+    <string name="game_text_state_id">Right now the game\'s text is Indonesian.</string>
+    <string name="game_text_state_other">Right now the game\'s text is its own English.</string>
+    <string name="widescreen_hint">Widens the game\'s camera to the phone\'s shape and fills the whole screen instead of showing black bars at the sides. Menus and the score bar are stretched sideways. Takes effect on the next start.</string>
+    <string name="fps_limit">Frame rate limit: %1$d FPS</string>
+    <string name="fps_limit_off">Frame rate limit: off (60 FPS)</string>
+    <string name="fps_limit_hint">Takes the match off the 60 Hz pacing and limits it to this many frames a second. Lower is cooler and longer-lasting. On a 60 Hz screen 30 gives the most even motion; 35 to 55 can judder.</string>
+    <string name="low_memory">Low-memory mode</string>
+    <string name="low_memory_hint">Skips the large vertex shadow buffer. Use it on 6 GB phones or less, or if the match is killed in the background.</string>
+    <string name="texture_budget_auto">Texture memory: chosen for this phone</string>
+    <string name="texture_budget">Texture memory: %1$d MB</string>
+    <string name="texture_hint">How much the texture cache may hold before it lets go of what has not been drawn lately. Left alone, the runtime picks a figure from this phone\u2019s memory.</string>
+    <string name="prewarm_all">Compile all shaders at boot</string>
+    <string name="prewarm_all_hint">Compiles every recorded pipeline before the title screen instead of during play. Boot takes minutes on a cold cache, but kick-off is free of shader stutter afterwards.</string>
+    <string name="show_stats">Show FPS counter</string>
+    <string name="hide_stats">Hide frames per second</string>
+    <string name="audio_on">Sound</string>
+    <string name="touch_controls">On-screen controls</string>
+    <string name="use_gamepad">Use a physical controller</string>
+    <string name="gamepad_p2">Physical controller is player 2 (testing)</string>
+    <string name="gamepad_p2_hint">Touch controls stay player 1; the first physical controller drives player 2. Takes effect when a match is started.</string>
+    <string name="gamepad_hint">Turn off to ignore controllers entirely. Some phones report an accessory as a gamepad with a stick that is not centred, which makes a player run on his own.</string>
+    <string name="vibration">Vibration</string>
+    <string name="edit_controls_where">The on-screen pad is edited in the match: pause and choose \u201cEdit controls\u201d.</string>
+    <string name="forget_install">Forget the game folder</string>
+    <string name="forget_explained">The files stay on the phone; the app simply stops using them, and a new folder can be chosen. If the files are still in a place the app searches, it will find them again on its own.</string>
+    <string name="paths_line">Game folder:\n%1$s</string>
+    <string name="paths_none">No game folder chosen yet.</string>
+
+    <!-- controller macros -->
+    <string name="macro_record">Record controller macro</string>
+    <string name="macro_stop_record">Stop recording</string>
+    <string name="macro_play">Play macro</string>
+    <string name="macro_stop_play">Stop macro</string>
+    <string name="macro_recording">Recording the controller\u2026 press STOP REC to finish.</string>
+    <string name="macro_saved">Saved %1$d events as \u201c%2$s\u201d.</string>
+    <string name="macro_nothing">Nothing was recorded: press something on the controller first.</string>
+    <string name="macro_none">No macros recorded yet.</string>
+    <string name="macro_done">Macro: %1$s</string>
+
+    <string name="macro_name_title">Name this macro</string>
+    <string name="macro_name_hint">Macro name</string>
+    <string name="macro_existing">Already saved: %1$s</string>
+    <string name="macro_save">Save</string>
+
+    <!-- capture button -->
+    <string name="capture_started">Capture started: play, and press STOP when the problem has happened.</string>
+    <string name="capture_stop_title">Save the capture</string>
+    <string name="capture_name_hint">Name (for example flicker-kickoff)</string>
+    <string name="capture_note_hint">What went wrong?</string>
+    <string name="capture_save">Save</string>
+    <string name="capture_discard">Discard</string>
+    <string name="capture_saving">Saving\u2026</string>
+    <string name="captures_title">Captures</string>
+    <string name="captures_open">Manage captures</string>
+    <string name="captures_hint">Tap a capture to share it, save it to your Downloads folder, or delete it. Long-press deletes. Each one is a folder of logs, settings, engine and display reports and screen frames.</string>
+    <string name="captures_none">No captures yet. Turn on Settings > Advanced > Developer tools, then press CAPTURE in a match.</string>
+    <string name="captures_summary">%1$d captures, %2$s</string>
+    <string name="captures_row">%1$s, %2$d files</string>
+    <string name="captures_save_folder">Save to Downloads</string>
+    <string name="captures_saved_to">Saved to %1$s</string>
+    <string name="captures_save_failed">Could not make or save the zip.</string>
+    <string name="captures_delete">Delete</string>
+    <string name="captures_delete_one">Delete this capture from the phone?</string>
+    <string name="captures_clear_all">Delete all captures</string>
+    <string name="captures_clear_all_body">Every capture on the phone will be deleted. Ones you have shared or saved elsewhere are not touched.</string>
+    <string name="capture_saved_title">Capture saved</string>
+    <string name="capture_saved_body">Saved as captures/%1$s. Share it to send everything in the folder (log, settings, engine and display report, screen frames) as one zip.</string>
+    <string name="capture_share">Share</string>
+    <string name="capture_saved">Saved: captures/%1$s. Tell Claude its name.</string>
+    <string name="capture_failed">Capture failed: %1$s</string>
+
+    <!-- PATCHES -->
+    <string name="patches_title">Patches</string>
+    <string name="patches_header_title">PATCHES</string>
+    <string name="patches_header_ready">PATCH AND EDITED DATA INSTALLED</string>
+    <string name="patches_header_patch_only">PATCH INSTALLED</string>
+    <string name="patches_header_edit_only">EDITED DATA INSTALLED</string>
+    <string name="patches_header_empty">NO PATCH OR EDITED DATA</string>
+    <string name="patches_header_no_game">NO GAME FOLDER</string>
+    <string name="patches_header_game">Game folder:\n%1$s</string>
+    <string name="patches_header_no_game_body">Choose a game folder before a patch can be installed.</string>
+    <string name="patches_header_iso">GAME IS A DISC IMAGE</string>
+    <string name="patches_header_iso_body">Patches are installed into an extracted game folder. This game runs straight from the disc image:\n%1$s</string>
+    <string name="patches_header_system">GLOBAL SAVE · %1$s</string>
+    <string name="patches_system_untouched">untouched</string>
+    <string name="patches_system_updated">updated by a patch</string>
+    <string name="patches_preview_note">These figures are read from the game folder. A backup is the previous slot, kept under patch-backups so neither the runtime nor a save backup can overwrite it.</string>
+    <string name="patches_working">UPDATING THE GAME FOLDER…</string>
+    <string name="patches_help_strip">READ FROM THE GAME FOLDER · INSTALLED DATA AND THE ONE BACKUP PER SLOT</string>
+    <string name="patches_section_patch">PATCH</string>
+    <string name="patches_section_edited">EDITED DATA</string>
+    <string name="patches_section_restore">RESTORE PREVIOUS</string>
+
+    <string name="patches_status_installed">INSTALLED</string>
+    <string name="patches_status_incomplete">INCOMPLETE</string>
+    <string name="patches_status_none">NOT INSTALLED</string>
+    <string name="patches_patch_none_name">No data pack</string>
+    <string name="patches_edit_none_name">No edit save</string>
+    <string name="patches_patch_none">No data pack installed. INSTALL PATCH opens the import flow.</string>
+    <string name="patches_patch_incomplete">INCOMPLETE · The data pack is missing files. REPLACE it, or remove it and use the game as it is.</string>
+    <string name="patches_patch_hint">The data pack lives in the game folder. RESTORE puts the previous one back.</string>
+    <string name="patches_edit_none">No edit save installed. EDITED DATA is the edit save, not the system save.</string>
+    <string name="patches_edit_incomplete">INCOMPLETE · The edit save is missing files. REPLACE it, or remove it.</string>
+    <string name="patches_edit_hint">EDIT00000000 · not SYSTEM00000000</string>
+    <string name="patches_patch_meta">%1$s · installed %2$s</string>
+    <string name="patches_patch_stats">%1$d CPK · %2$s · %3$d entries</string>
+    <string name="patches_edit_meta">%1$s · installed %2$s</string>
+    <string name="patches_edit_stats">v%1$d · %2$s players · %3$d teams · %4$s</string>
+
+    <string name="patches_replace">REPLACE</string>
+    <string name="patches_restore">RESTORE</string>
+    <string name="patches_remove_patch">REMOVE PATCH</string>
+    <string name="patches_remove_edit">REMOVE EDITED DATA</string>
+    <string name="patches_restore_patch">RESTORE PATCH</string>
+    <string name="patches_restore_edit">RESTORE EDITED DATA</string>
+    <string name="patches_delete_backup">DELETE BACKUP</string>
+    <string name="patches_no_backup">No backup in this slot</string>
+    <string name="patches_backup_hint">A backup is the previous slot renamed, not a second copy. One is kept per slot; deleting it frees its space.</string>
+    <string name="patches_backup_none">No backups yet. One appears when a patch or edit save is replaced.</string>
+    <string name="patches_backup_meta">%1$s · %2$s</string>
+
+    <string name="patches_replace_patch_title">Replace PATCH?</string>
+    <string name="patches_replace_edit_title">Replace EDITED DATA?</string>
+    <string name="patches_replace_body">The new files are copied to staging first, so peak space includes staging, the backup and the source parts. What should happen to %1$s?\n\nKEEP AS BACKUP: the data installed now moves to RESTORE PREVIOUS.\nFREE OLD BACKUP FIRST: the backup already there is deleted before staging, then the data installed now is kept.\nNO BACKUP: the data installed now is discarded.</string>
+    <string name="patches_keep_backup">KEEP AS BACKUP</string>
+    <string name="patches_keep_backup_note">The data installed now moves to RESTORE PREVIOUS.</string>
+    <string name="patches_free_old">FREE OLD BACKUP FIRST</string>
+    <string name="patches_free_old_note">Delete the backup already there, then keep the data installed now.</string>
+    <string name="patches_no_backup_option">NO BACKUP</string>
+    <string name="patches_no_backup_note">Discard the data installed now. It cannot be restored.</string>
+    <string name="patches_remove_patch_title">Remove the patch?</string>
+    <string name="patches_remove_patch_body">The installed data pack is removed from the game folder. The game can still start in its own state.</string>
+    <string name="patches_remove_patch_backup">The installed data pack is removed from the game folder. A copy in RESTORE PREVIOUS is kept.</string>
+    <string name="patches_remove_edit_title">Remove the edited data?</string>
+    <string name="patches_remove_edit_body">The edit save is removed from the game folder.</string>
+    <string name="patches_remove_edit_backup">The edit save is removed from the game folder. A copy in RESTORE PREVIOUS is kept.</string>
+    <string name="patches_restore_patch_title">Restore the previous patch?</string>
+    <string name="patches_restore_patch_body">The patch installed now is set aside as the one backup, and %1$s takes its place.</string>
+    <string name="patches_restore_edit_title">Restore the previous edited data?</string>
+    <string name="patches_restore_edit_body">The edit save installed now is set aside as the one backup, and %1$s takes its place.</string>
+    <string name="patches_delete_backup_title">Delete this backup?</string>
+    <string name="patches_delete_backup_body">This frees %1$s. It cannot be undone.</string>
+    <string name="patches_game_running">Quit the game first: its data cannot be replaced while it is running.</string>
+    <string name="patches_removed">Removed (preview).</string>
+
+    <!-- the import flow -->
+    <string name="patch_import_title">Install patch</string>
+    <string name="patch_import_heading">INSTALL PATCH</string>
+    <string name="patch_import_pick_hint">Choose the patch as it was downloaded, or the folder it was extracted to. The source is scanned before anything is written.</string>
+    <string name="patch_import_archive">PATCH ARCHIVE (.ZIP / .RAR / .7Z)</string>
+    <string name="patch_import_folder">EXTRACTED PATCH FOLDER</string>
+    <string name="patch_import_multipart">MULTI-PART FOLDER (PART 1)</string>
+    <string name="patch_import_multipart_source">%1$s · %2$d parts</string>
+    <string name="patch_import_folder_default">patch folder</string>
+    <string name="patch_import_unknown_source">patch</string>
+    <string name="patch_import_unknown_name">the patch</string>
+    <string name="patch_import_source_none">No source chosen.</string>
+    <string name="patch_import_source">Source: %1$s</string>
+    <string name="patch_import_password_title">Archive password</string>
+    <string name="patch_import_password_hint">If this archive is locked, type its password. It is used for this import only and is not kept.</string>
+    <string name="patch_import_password_field">Password (leave empty if none)</string>
+    <string name="patch_import_password_use">USE PASSWORD</string>
+    <string name="patch_import_password_skip">NO PASSWORD</string>
+    <string name="patch_import_scanning">SCANNING THE SOURCE…</string>
+    <string name="patch_import_scanning_hint">Looking for the data pack, the edit save and the files that belong to neither.</string>
+    <string name="patch_import_ready">READY TO INSTALL</string>
+    <string name="patch_import_summary_source">%1$s · %2$s</string>
+    <string name="patch_import_focus">Replacing %1$s · backup policy: %2$s</string>
+    <string name="patch_import_patch_toggle">PATCH · data pack — %1$d CPK, %2$s</string>
+    <string name="patch_import_edit_toggle">EDITED DATA · edit save — %1$s players, %2$d teams</string>
+    <string name="patch_import_advanced">ADVANCED  ▸</string>
+    <string name="patch_import_advanced_open">ADVANCED  ▾</string>
+    <string name="patch_import_system_toggle">GLOBAL SAVE · SYSTEM00000000</string>
+    <string name="patch_import_system_hint">Changes the shared system save for every mode. Leave off unless the patch says it needs it.</string>
+    <string name="patch_import_system_warning">GLOBAL SAVE WILL BE REPLACED</string>
+    <string name="patch_system_confirm_title">Replace the global save?</string>
+    <string name="patch_system_confirm_body">SYSTEM00000000 holds settings and progress for every mode. Installing it replaces them. A backup is kept, but progress is not merged. Leave it off unless the patch requires it.</string>
+    <string name="patch_system_confirm_positive">REPLACE GLOBAL SAVE</string>
+    <string name="patch_system_confirm_negative">KEEP MY SAVE</string>
+    <string name="patch_import_skipped">SKIPPED · %1$d files that belong to no patch (readme.txt, preview.png)</string>
+    <string name="patch_import_no_dpfilelist">No DpFileList inside the data pack: the game will not see the new CPK files.</string>
+    <string name="patch_import_peak_title">PEAK SPACE NEEDED (NOT THE FINAL SIZE)</string>
+    <string name="patch_import_peak_value">%1$s</string>
+    <string name="patch_import_peak_breakdown">Staging %1$s + backup %2$s + spool %3$s. A %4$s reserve is included.</string>
+    <string name="patch_import_peak_freed"> The old backup is freed first: %1$s.</string>
+    <string name="patch_import_low_space">NOT ENOUGH SPACE · %1$s free, %2$s needed at peak. Free some space, or choose FREE OLD BACKUP when replacing.</string>
+    <string name="patch_import_nothing">Tick PATCH or EDITED DATA to install something.</string>
+    <string name="patch_import_install">INSTALL PATCH</string>
+    <string name="patch_import_busy">ANOTHER PATCH OPERATION IS RUNNING. WAIT FOR IT TO FINISH.</string>
+    <string name="patch_import_cancel">CANCEL</string>
+    <string name="patch_import_installing">INSTALLING PATCH…</string>
+    <string name="patch_import_progress">%1$s  (%2$d%%)</string>
+    <string name="patch_import_stop">STOP</string>
+    <string name="patch_import_cancel_title">Stop installing?</string>
+    <string name="patch_import_cancel_body">The staged copy is removed. The patch already installed is left as it was, and the backup is not changed.</string>
+    <string name="patch_import_cancel_keep">KEEP INSTALLING</string>
+    <string name="patch_import_cancel_stop">STOP INSTALL</string>
+    <string name="patch_import_result_success">PATCH INSTALLED</string>
+    <string name="patch_import_result_success_body">%1$s is installed. The previous data is in RESTORE PREVIOUS.</string>
+    <string name="patch_import_result_cancelled">INSTALL CANCELLED</string>
+    <string name="patch_import_result_cancelled_body">Nothing was changed. The source is still where you left it.</string>
+    <string name="patch_import_result_failed">INSTALL FAILED</string>
+    <string name="patch_import_result_failed_body">The import stopped: %1$s</string>
+    <string name="patch_import_not_restored">The previous data could not be fully restored. Use RESTORE PREVIOUS on the PATCHES screen before playing, or restore from patch-backups.</string>
+    <string name="patch_import_result_corrupt">SOURCE CORRUPT</string>
+    <string name="patch_import_result_corrupt_body">A part of the source could not be read. Check the download, or copy it to the phone again.</string>
+    <string name="patch_import_result_missing_part">PART MISSING</string>
+    <string name="patch_import_result_missing_part_body">The source folder is missing one of its parts. Put every part in one folder and choose part 1.</string>
+    <string name="patch_import_result_wrong_title">NOT A PES 2018 PATCH</string>
+    <string name="patch_import_result_wrong_title_body">This source does not carry the PES 2018 title data. Check that you picked the patch, not a stadium or scoreboard add-on.</string>
+    <string name="patch_import_result_no_dpfilelist">NO DPFILELIST</string>
+    <string name="patch_import_result_no_dpfilelist_body">The data pack has no DpFileList, so the game will not load its CPK files. Use a pack that includes the list.</string>
+    <string name="patch_import_result_no_packages">NOT AN XBOX PACK</string>
+    <string name="patch_import_result_no_packages_body">No Xbox 360 packages found. Use the pack as downloaded; a PC or PES 2017 pack does not work here.</string>
+    <string name="patch_import_result_done">DONE</string>
+    <string name="patch_import_result_note">Installed into the game folder. The previous data is in RESTORE PREVIOUS when a backup was kept.</string>
+    <string name="patch_import_badge_installed">INSTALLED</string>
+    <string name="patch_import_badge_cancelled">CANCELLED</string>
+    <string name="patch_import_badge_failed">FAILED</string>
+    <string name="patch_import_badge_warning">WARNING</string>
+    <string name="patch_import_backup_keep">KEEP AS BACKUP</string>
+    <string name="patch_import_backup_free">FREE OLD BACKUP</string>
+    <string name="patch_import_backup_none">NO BACKUP</string>
+    <string name="patch_import_help_strip">NOTHING IS WRITTEN UNTIL INSTALL PATCH · CANCEL LEAVES THE GAME AS IT WAS</string>
+    <string name="patch_install_channel">Patch installation</string>
+    <string name="patch_install_notification_title">PES 2018 patch</string>
+    <string name="patch_install_phase_preparing">Preparing the import…</string>
+    <string name="patch_install_phase_scanning">Scanning the source…</string>
+    <string name="patch_install_phase_staging">Copying the selected files…</string>
+    <string name="patch_install_phase_verifying">Verifying the staged files…</string>
+    <string name="patch_install_phase_swapping">Replacing the installed files…</string>
+    <string name="patch_install_phase_cleaning">Cleaning up…</string>
+    <string name="patch_install_done">Patch installed</string>
+    <string name="patch_import_stopping">STOPPING AFTER THE CURRENT FILE…</string>
+    <!-- revision 10.1: the update check and the About screen -->
+    <string name="check_for_updates">CHECK FOR UPDATES</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You are on the newest build (build %1$d).</string>
+    <string name="update_check_failed">Could not check for updates. Check your connection.</string>
+    <string name="update_available_entry">UPDATE AVAILABLE: %1$s</string>
+    <string name="update_prerelease_warning">Test build: it may crash. Include the build string when reporting.</string>
+    <string name="update_open_page">Open release page</string>
+    <string name="update_sha">SHA-256: %1$s</string>
+    <string name="update_no_version">A newer release exists but its build number could not be read. Open the release page.</string>
+
+    <!-- the About screen -->
+    <string name="about_title">About</string>
+    <string name="about_project">PES 2018 recomp — a fan recompilation of Pro Evolution Soccer 2018 for Android.</string>
+    <string name="about_source">Source code for this build</string>
+    <string name="about_license">License</string>
+    <string name="about_not_affiliated">Not affiliated with Konami. No game data is included.</string>
+    <string name="about_credits">Built on earlier work: mw2-recompiled by PaulCombal and GuruMachanica (GPL-3.0) supplied the Xbox 360 runtime and launcher scaffold this port was adapted from, and dzakyraf/pes2017-recomp is the PES 2017 port upstream. XenonRecomp is by hedge-dev; the repository README carries the full list.</string>
+    <string name="about_third_party">GitHub mark: Octicons, MIT license.</string>
+    <string name="about_octicons_license">GitHub mark (Octicons) — MIT License.\n\nCopyright (c) GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
+    <string name="about_row">About PES 2018 recomp</string>
+</resources>

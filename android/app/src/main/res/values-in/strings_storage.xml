@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pengaturan > FILE GAME: ringkasan patch yang hanya-baca dan baris
+  penyimpanan. Disimpan di luar strings.xml supaya layar ini memiliki
+  teksnya sendiri.
+-->
+<resources>
+
+    <string name="settings_row_patch">PATCH</string>
+    <string name="settings_row_edited">DATA EDIT</string>
+    <string name="settings_row_previous">SEBELUMNYA</string>
+    <string name="settings_row_title">%1$s — %2$s</string>
+
+    <string name="settings_change_folder">Ganti folder game</string>
+    <string name="settings_install_hint">Menyalin file game dari disc image milikmu atau folder hasil ekstrak ke dalam aplikasi. Dibutuhkan sekitar 7 GB ruang kosong.</string>
+
+    <string name="patch_summary_none">Tidak ada — instal dari PATCH</string>
+    <string name="patch_summary_hand">Ditemukan di folder game</string>
+    <string name="patch_summary_stale">Berubah di folder game</string>
+    <string name="patch_summary_stats_dp">%1$d CPK · %2$s · DpFileList %3$s, %4$d entri</string>
+    <string name="patch_summary_stats_no_dp">%1$d CPK · %2$s · tanpa DpFileList</string>
+    <string name="edit_summary_none">Tidak ada yang terinstal.</string>
+    <string name="edit_summary_stats">%1$s · %2$s · v%3$d · %4$s pemain · %5$d tim · %6$s</string>
+    <string name="previous_none">Tidak ada yang disimpan.</string>
+    <string name="previous_patch_modified">Patch sebelumnya \u00b7 diubah %1$s</string>
+    <string name="previous_edit_modified">Edit save sebelumnya \u00b7 diubah %1$s</string>
+    <string name="previous_patch_line">Patch: %1$s · %2$s · %3$s</string>
+    <string name="previous_edit_line">Edit: %1$s · %2$s · %3$s</string>
+    <string name="settings_section_patches">Patch (hanya baca)</string>
+    <string name="patches_summary_hint">Instal, pulihkan dan hapus paket data di layar PATCH.</string>
+
+    <string name="storage_measuring">Mengukur…</string>
+    <string name="storage_unavailable">Belum ada folder game dipilih; ukuran muncul setelah ada.</string>
+    <string name="storage_row_game">File game</string>
+    <string name="storage_row_patch_data">Data patch (dlc)</string>
+    <string name="storage_row_saves">Save</string>
+    <string name="storage_row_system">Save sistem (dikelola game)</string>
+    <string name="storage_row_save_backups">Cadangan save</string>
+    <string name="storage_row_patch_backups">Cadangan patch</string>
+    <string name="storage_row_staging">Staging (sisa instalasi)</string>
+    <string name="storage_row_app_data">Data aplikasi (shader, log, capture)</string>
+    <string name="storage_row_free">Ruang kosong</string>
+    <string name="storage_note">Ukuran diukur di latar belakang. Ruang kosong adalah yang dilaporkan penyimpanan yang memuat folder game.</string>
+
+</resources>

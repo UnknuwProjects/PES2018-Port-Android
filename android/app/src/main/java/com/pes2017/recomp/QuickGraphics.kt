@@ -1,0 +1,145 @@
+package com.pes2017.recomp
+
+import android.app.Activity
+import android.content.Intent
+
+/**
+ * The staged picture and performance values, and the road they travel.
+ *
+ * The renderer reads these settings once as a run starts, so changing them
+ * mid-match means a new run. The pause panel edits a [Values] in memory;
+ * "Apply & restart" hands it to the launcher in an intent, and the launcher
+ * — the one process that writes the settings — stores it ([takeRelaunch])
+ * and starts the match again. Nothing here writes [Prefs] in the game
+ * process, so the two processes' copies of the settings cannot drift.
+ *
+ * The language rides the same road: it is the app's one global choice, and
+ * the run is where a player may want to change it, but it is still only
+ * ever stored by the launcher.
+ */
+object QuickGraphics {
+
+    const val EXTRA_RELAUNCH = "pes17.relaunch"
+    private const val X_SCENE = "gfx_scene"
+    private const val X_SCALE = "gfx_scale"
+    private const val X_MSAA = "gfx_msaa"
+    private const val X_FSR = "gfx_fsr"
+    private const val X_FPS = "gfx_fps"
+    private const val X_HEAT = "gfx_heat"
+    private const val X_LOADSCALE = "gfx_loadscale"
+    private const val X_CROWD = "gfx_crowd"
+    private const val X_LOWMEM = "gfx_lowmem"
+    private const val X_PRESET = "gfx_preset"
+    private const val X_SHARP = "gfx_sharp"
+    private const val X_FRAMEGEN = "gfx_framegen"
+    private const val X_WIDESCREEN = "gfx_widescreen"
+    private const val X_FILL = "gfx_fill"
+    private const val X_PERFHINT = "gfx_perfhint"
+    private const val X_TEXTURE = "gfx_texture"
+    private const val X_BALL = "gfx_ball"
+    private const val X_PREWARM = "gfx_prewarm"
+    private const val X_LANGUAGE = "gfx_language"
+
+    /** Every restart-only setting the pause panel can stage, in one place. */
+    class Values(
+        var scene: Int,
+        var scale: Int,
+        var msaa: Boolean,
+        var fsr: Boolean,
+        var fsrSharpness: Float,
+        var fps: Int,
+        var heat: Boolean,
+        var loadScale: Boolean,
+        var crowd: Boolean,
+        var lowMemory: Boolean,
+        var preset: String,
+        var frameGeneration: Boolean,
+        var widescreen: Boolean,
+        var fillScreen: Boolean,
+        var perfHint: Boolean,
+        var textureBudgetMB: Int,
+        var ballScale: Int,
+        /** Compile every shader at boot (PES17_SHADER_PREWARM_ALL): read as a run starts, like the rest. */
+        var prewarm: Boolean,
+        /** AppLanguage's stored value: the panel stages the one language choice here too. */
+        var language: String,
+    ) {
+        /** True while the staged values are exactly what is already stored. */
+        fun sameAs(prefs: Prefs): Boolean =
+            scene == prefs.sceneScalePercent && scale == prefs.renderScale &&
+                msaa == prefs.multisampling && fsr == prefs.fsr &&
+                fsrSharpness == prefs.fsrSharpness && fps == prefs.fpsLimit &&
+                heat == prefs.heatScale && loadScale == prefs.loadScale &&
+                crowd == prefs.crowd && lowMemory == prefs.lowMemory &&
+                preset == prefs.preset && frameGeneration == prefs.frameGeneration &&
+                widescreen == prefs.widescreen && fillScreen == prefs.fillScreen &&
+                perfHint == prefs.perfHint && textureBudgetMB == prefs.textureBudgetMB &&
+                ballScale == prefs.ballScalePercent && prewarm == prefs.prewarmAllShaders &&
+                language == prefs.appLanguage.stored
+
+        companion object {
+            fun from(prefs: Prefs) = Values(
+                prefs.sceneScalePercent, prefs.renderScale, prefs.multisampling, prefs.fsr,
+                prefs.fsrSharpness, prefs.fpsLimit, prefs.heatScale, prefs.loadScale,
+                prefs.crowd, prefs.lowMemory, prefs.preset, prefs.frameGeneration,
+                prefs.widescreen, prefs.fillScreen, prefs.perfHint, prefs.textureBudgetMB,
+                prefs.ballScalePercent, prefs.prewarmAllShaders, prefs.appLanguage.stored,
+            )
+        }
+    }
+
+    /** The intent that carries staged values to the launcher for storing. */
+    fun relaunchIntent(activity: Activity, v: Values): Intent =
+        Intent(activity, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_RELAUNCH, true)
+            .putExtra(X_SCENE, v.scene).putExtra(X_SCALE, v.scale).putExtra(X_MSAA, v.msaa)
+            .putExtra(X_FSR, v.fsr).putExtra(X_FPS, v.fps).putExtra(X_HEAT, v.heat)
+            .putExtra(X_LOADSCALE, v.loadScale).putExtra(X_CROWD, v.crowd)
+            .putExtra(X_LOWMEM, v.lowMemory).putExtra(X_PRESET, v.preset)
+            .putExtra(X_SHARP, v.fsrSharpness).putExtra(X_FRAMEGEN, v.frameGeneration)
+            .putExtra(X_WIDESCREEN, v.widescreen).putExtra(X_FILL, v.fillScreen)
+            .putExtra(X_PERFHINT, v.perfHint).putExtra(X_TEXTURE, v.textureBudgetMB)
+            .putExtra(X_BALL, v.ballScale).putExtra(X_PREWARM, v.prewarm)
+            .putExtra(X_LANGUAGE, v.language)
+
+    /** In the launcher: store what the match sent. True when this intent asked for a relaunch. */
+    fun takeRelaunch(intent: Intent?, prefs: Prefs): Boolean {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_RELAUNCH, false)) return false
+        intent.removeExtra(EXTRA_RELAUNCH)
+        if (intent.hasExtra(X_SCENE)) {
+            prefs.sceneScalePercent = intent.getIntExtra(X_SCENE, prefs.sceneScalePercent)
+            prefs.renderScale = intent.getIntExtra(X_SCALE, prefs.renderScale)
+            prefs.multisampling = intent.getBooleanExtra(X_MSAA, prefs.multisampling)
+            prefs.fsr = intent.getBooleanExtra(X_FSR, prefs.fsr)
+            prefs.fpsLimit = intent.getIntExtra(X_FPS, prefs.fpsLimit)
+            prefs.heatScale = intent.getBooleanExtra(X_HEAT, prefs.heatScale)
+            prefs.loadScale = intent.getBooleanExtra(X_LOADSCALE, prefs.loadScale)
+            prefs.crowd = intent.getBooleanExtra(X_CROWD, prefs.crowd)
+            prefs.lowMemory = intent.getBooleanExtra(X_LOWMEM, prefs.lowMemory)
+            prefs.preset = intent.getStringExtra(X_PRESET) ?: prefs.preset
+        }
+        if (intent.hasExtra(X_SHARP)) {
+            prefs.fsrSharpness = intent.getFloatExtra(X_SHARP, prefs.fsrSharpness)
+            prefs.frameGeneration = intent.getBooleanExtra(X_FRAMEGEN, prefs.frameGeneration)
+            prefs.widescreen = intent.getBooleanExtra(X_WIDESCREEN, prefs.widescreen)
+            prefs.fillScreen = intent.getBooleanExtra(X_FILL, prefs.fillScreen)
+            prefs.perfHint = intent.getBooleanExtra(X_PERFHINT, prefs.perfHint)
+            prefs.textureBudgetMB = intent.getIntExtra(X_TEXTURE, prefs.textureBudgetMB)
+            prefs.ballScalePercent = intent.getIntExtra(X_BALL, prefs.ballScalePercent)
+        }
+        // Prewarm stands on its own too, like the language below: the
+        // panel's saver preset stages it, and storing it must not wait on
+        // one of the picture blocks above having been sent.
+        if (intent.hasExtra(X_PREWARM)) {
+            prefs.prewarmAllShaders = intent.getBooleanExtra(X_PREWARM, prefs.prewarmAllShaders)
+        }
+        // The language stands on its own: storing it is what makes the
+        // launcher come back in the new language and the next run settle
+        // the game text pack to match (GameActivity syncs it at start).
+        if (intent.hasExtra(X_LANGUAGE)) {
+            prefs.appLanguage = AppLanguage.fromStored(intent.getStringExtra(X_LANGUAGE))
+        }
+        return true
+    }
+}

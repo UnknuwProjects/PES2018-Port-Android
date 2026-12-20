@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One flat row of the pause panel: nothing but the hairline at its foot,
+     as the game's menu lists separate their entries. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="bottom" android:height="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#24466E" />
+        </shape>
+    </item>
+</layer-list>

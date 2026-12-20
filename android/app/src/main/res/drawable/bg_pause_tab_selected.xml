@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The chosen tab on the pause panel: the game's selection bar, a solid
+     cyan band. The tab's label turns navy on it (PausePanel sets that). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/pes_cyan" />
+</shape>

@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- app_name é definido em build.gradle.kts. -->
+    <string name="quit_launcher">SAIR</string>
+
+    <!-- launcher -->
+    <string name="graphics_driver">Driver gráfico</string>
+    <string name="settings">Configurações</string>
+    <string name="view_log">Log</string>
+    <string name="close">Fechar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="reset">Redefinir</string>
+    <string name="qg_menu">Gráficos e desempenho</string>
+    <string name="qg_title">Gráficos e desempenho</string>
+    <string name="qg_preset">Predefinição</string>
+    <string name="qg_scene">Resolução da cena: %1$d%%</string>
+    <string name="qg_scale">Resolução interna: %1$dx (1x = 1280x720; 2x ou 3x para GPUs potentes)</string>
+    <string name="qg_fps">Limite de quadros: %1$d</string>
+    <string name="qg_msaa">Antialiasing (MSAA)</string>
+    <string name="qg_fsr">Upscaler FSR</string>
+    <string name="qg_heat">Reduzir a imagem quando o celular esquentar</string>
+    <string name="qg_crowd">Torcida</string>
+    <string name="qg_lowmem">Modo de pouca memória (sem buffer de sombras)</string>
+    <string name="qg_apply">Aplicar e reiniciar</string>
+    <string name="qg_note">As configurações de imagem são lidas quando uma partida começa, então aplicá-las reinicia o jogo (leva mais ou menos o mesmo tempo que abri-lo). Seus saves são mantidos.</string>
+
+    <!-- o painel de pausa -->
+    <string name="panel_tab_graphics">Gráficos</string>
+    <string name="panel_tab_performance">Desempenho</string>
+    <string name="panel_tab_controls">Controles</string>
+    <string name="panel_tab_driver">Driver</string>
+    <string name="panel_tab_cheats">Trapaças</string>
+    <string name="panel_saver">Economia de desempenho</string>
+    <string name="panel_saver_hint">A cena a 60%, as duas escalas adaptativas ligadas, a geração de quadros a 30 fps e todos os shaders compilados na inicialização: uma imagem mais baixa em troca de uma taxa de quadros mais estável.</string>
+    <string name="panel_restart_pending">Mudanças de imagem e desempenho estão aguardando para serem aplicadas.</string>
+    <string name="panel_restart_note">Estas configurações são lidas quando uma partida começa, então valem a partir de uma reinicialização.</string>
+    <string name="panel_live_note">Valem na hora.</string>
+    <string name="panel_language_hint">O idioma muda com Aplicar e reiniciar, como os ajustes de imagem.</string>
+    <string name="panel_driver_note">O driver é carregado quando o jogo abre, então uma mudança aqui vale na próxima vez que o jogo abrir.</string>
+    <string name="panel_driver_open">Abrir a tela do driver</string>
+    <string name="panel_assists">Assistências</string>
+    <string name="panel_save_cheats">Trapaças de save</string>
+    <string name="panel_cheats_note">As assistências valem a partir de uma reinicialização, como as configurações de imagem. As trapaças de save abaixo estão a caminho: elas editam um save de Master League ou de Become a Legend, e chegam quando o formato de save estiver fechado, para que uma trapaça nunca escreva um byte que não possa justificar.</string>
+    <string name="panel_cheat_ml_funds">Fundos da Master League</string>
+    <string name="panel_cheat_bal_points">Pontos de crescimento do Become a Legend</string>
+    <string name="panel_cheat_soon">Em breve</string>
+    <string name="done">Pronto</string>
+    <string name="share">Compartilhar</string>
+    <string name="status_library_missing">O runtime não pôde ser carregado:\n%1$s</string>
+    <string name="cpu_lacks_feature">Falta %1$s no processador deste celular (é preciso ARMv8.2-A)</string>
+    <string name="no_vulkan">Sem Vulkan</string>
+    <string name="footer">%1$s     ●     Driver: %2$s     ●     Build %3$s, %4$s     ●     PORT DE FÃ NÃO OFICIAL. SEM AFILIAÇÃO COM A KONAMI. TRAGA SUA PRÓPRIA CÓPIA.</string>
+
+    <!-- instalação -->
+    <string name="choose_source">Explorar o armazenamento do celular</string>
+    <string name="begin_install">Instalar</string>
+    <string name="no_source">Nada escolhido ainda.</string>
+    <string name="chosen">Instalando de:\n%1$s</string>
+    <string name="installing">%1$s  (%2$d%%)</string>
+    <string name="install_done">Os arquivos do jogo estão instalados.</string>
+    <string name="install_failed">A instalação não terminou:\n%1$s</string>
+    <string name="install_copied_not_recognised">o jogo copiado não foi reconhecido</string>
+    <string name="install_unexpected_failure">uma falha inesperada</string>
+    <string name="install_cancelled">Cancelado. O que já foi copiado é mantido, então começar de novo continua dali.</string>
+    <string name="install_running_warning">A instalação ainda está em andamento. Sair agora a interrompe; ela pode continuar depois.</string>
+    <string name="no_space">Não há espaço livre suficiente: %1$s livres, são necessários cerca de 7 GB.</string>
+
+    <string name="unknown_reason">nenhum motivo informado</string>
+    <string name="last_crash">O app parou na última vez</string>
+    <string name="log_empty">Nada registrado ainda.</string>
+
+    <!-- a tela de log é um resumo; o log completo está a um toque -->
+    <string name="log_none">Sem erros ou avisos nesta sessão.</string>
+    <string name="log_counts">%1$d erros, %2$d avisos</string>
+    <string name="log_where">Até onde chegou:</string>
+    <string name="log_stopped">A última sessão parou:</string>
+    <string name="log_more">e mais %1$d, contados mas não exibidos</string>
+    <string name="log_everything">O log inteiro</string>
+    <string name="log_share_note">Compartilhar envia o log inteiro, não este resumo.</string>
+
+    <!-- exportar o log e os diagnósticos da sessão -->
+    <string name="log_previous_run">sessão anterior</string>
+    <string name="log_whole_note">Cada arquivo são os últimos 60 KB; o relatório (Exportar) leva tudo.</string>
+    <string name="diagnostics_export">Exportar relatório</string>
+    <string name="diagnostics_export_button">EXPORTAR DIAGNÓSTICOS</string>
+    <string name="diagnostics_export_failed">O relatório não pôde ser gravado: %1$s</string>
+    <string name="diagnostics_note_hint">O que deu errado? (opcional)</string>
+    <string name="diagnostics_share_subject">Diagnósticos do PES 2018</string>
+    <string name="advanced_switches_note">Os interruptores do runtime mantêm os nomes PES17_* (ver docs/switches.md).</string>
+
+    <!-- trazer um arquivo pelo seletor do sistema -->
+    <string name="pick_with_files">Escolher com o app Arquivos</string>
+    <string name="import_file">Importar</string>
+    <string name="copying_file">Copiando %1$s (%2$d%%)</string>
+    <string name="import_explained">O app Arquivos entrega um documento em vez de um caminho, então o arquivo é copiado primeiro para dentro deste app: %1$s agora, e cerca de 7 GB a mais para o jogo instalado. %2$s livres.\n\nSe o espaço estiver apertado, use “Explorar o armazenamento do celular”: ele lê o arquivo onde ele está.</string>
+    <string name="import_explained_unknown">O app Arquivos entrega um documento em vez de um caminho, então o arquivo é copiado primeiro para dentro deste app. Uma imagem de disco tem vários gigabytes, e o jogo instalado precisa de cerca de 7 GB a mais.\n\nSe o espaço estiver apertado, use “Explorar o armazenamento do celular”: ele lê o arquivo onde ele está.</string>
+    <string name="copying">Copiando: %1$s</string>
+    <string name="copy_incomplete">Cópia incompleta: esperados %1$d bytes, recebidos %2$d bytes</string>
+    <string name="copy_failed">A cópia falhou</string>
+    <string name="copy_could_not_write">Não foi possível gravar %1$s</string>
+    <string name="copy_no_stream">Não foi possível abrir o arquivo</string>
+
+    <!-- o explorador de arquivos -->
+    <string name="up_one">..  (subir um nível)</string>
+
+    <!-- a tela do driver -->
+    <string name="driver_hint">Celulares Adreno podem rodar o driver Turnip da Mesa, e celulares Mali um driver chamado MaliSX2; ambos costumam ser muito mais rápidos que o que veio no celular, e às vezes renderizam direito o que o de fábrica renderiza errado. Importe o zip do driver do jeito que foi baixado; ele é descompactado no armazenamento do próprio app.</string>
+    <string name="import_driver">Importar um driver (.zip)</string>
+    <string name="driver_system">O driver do celular</string>
+    <string name="driver_in_use">Em uso: %1$s</string>
+    <string name="driver_imported">%1$s importado.</string>
+    <string name="driver_bad_zip">Esse arquivo não parece um driver: não tem um meta.json nomeando a biblioteca que carrega.</string>
+    <string name="driver_not_arm64">Esse driver não é para este celular (é preciso arm64).</string>
+    <string name="driver_needs_api">Esse driver precisa do Android API %1$d; este celular tem API %2$d.</string>
+    <string name="download_driver">Baixar um driver</string>
+    <string name="driver_source_recommended">Recomendado para esta GPU (Turnip, K11MCH1 / StevenMXZ)</string>
+    <string name="driver_source_purple">MrPurple Turnip (unificado, Android 11+)</string>
+    <string name="driver_downloading">Baixando o driver…</string>
+    <string name="driver_none_for_gpu">Nenhum driver para baixar para a GPU deste celular: só Adreno 6xx, 7xx e 8xx, e Mali-G57, G68, G77 e G78 têm um.</string>
+    <string name="driver_malisx2_no_msaa">O multisampling fica desligado enquanto este driver estiver em uso: o MaliSX2 não o suporta.</string>
+    <string name="driver_download_failed">O download falhou. Verifique a conexão e tente de novo.</string>
+    <string name="driver_downloaded">%1$s baixado e definido como driver.</string>
+    <string name="driver_remove">Remover</string>
+    <string name="driver_removed">Removido.</string>
+    <string name="driver_api">Vulkan %1$s, para Android API %2$d em diante</string>
+
+    <!-- configurações -->
+    <string name="section_storage">Armazenamento</string>
+    <string name="storage_computing">Medindo…</string>
+    <string name="back">◀  Voltar</string>
+    <string name="saves_files">Saves</string>
+    <string name="section_saves">Dados salvos</string>
+    <string name="saves_summary">%1$d pacotes de save em %2$s: %3$s</string>
+    <string name="saves_none">Nenhum save ainda em %1$s.</string>
+    <string name="backup_saves">Fazer backup dos saves…</string>
+    <string name="restore_saves">Restaurar saves…</string>
+    <string name="saves_backup_hint">Master League, Become a Legend, dados de edição e configurações, tudo em um zip que você pode guardar onde quiser (Downloads, Drive). Uma cópia também é feita automaticamente sempre que você começa pelo launcher; as últimas 5 são mantidas. Restaurar mantém seus saves atuais como saves.before-restore-… ao lado deles.</string>
+    <string name="restore_from_file">De um arquivo de backup…</string>
+    <string name="restore_auto_entry">Automático: %1$s</string>
+    <string name="restore_confirm_title">Substituir seus saves?</string>
+    <string name="restore_confirm">Os saves que estão agora neste celular são postos de lado (não apagados) e os do backup tomam o lugar deles.</string>
+    <string name="restore">Restaurar</string>
+    <string name="backup_done">Backup de %1$d arquivos feito.</string>
+    <string name="restore_done">%1$d arquivos restaurados.</string>
+    <string name="backup_failed">O backup falhou: %1$s</string>
+    <string name="cannot_write_there">não dá para gravar ali</string>
+    <string name="cannot_read_backup">não dá para ler o backup</string>
+    <string name="restore_failed">A restauração falhou: %1$s</string>
+    <string name="restore_game_running">Saia do jogo primeiro: os saves dele não podem ser substituídos enquanto ele roda.</string>
+    <string name="storage_line">%1$s: %2$s</string>
+    <string name="clear_shaders">Limpar o cache de shaders</string>
+    <string name="clear_logs">Limpar logs</string>
+    <string name="shaders_cleared">Cache de shaders limpo. Os shaders se reconstroem enquanto você joga.</string>
+    <string name="logs_cleared">Logs limpos.</string>
+
+    <!-- atualização própria -->
+    <string name="update_title">Atualização disponível: %1$s</string>
+    <string name="update_message">Esta instalação é a build %1$d, e o lançamento traz a build %2$d.\n\nAbra a página do lançamento e instale o APK por cima deste — sem desinstalar, sem perder dados.</string>
+    <string name="update_download">Baixar e instalar</string>
+    <string name="update_downloading">Baixando a atualização…</string>
+    <string name="update_notification_title">Atualização do PES 2018</string>
+    <string name="update_notification_desc">Baixando o APK</string>
+    <string name="update_failed">O download falhou. Abra a página do lançamento.</string>
+    <string name="open_page">Página do lançamento</string>
+    <string name="skip_version">Pular esta versão</string>
+
+    <!-- dentro do jogo -->
+    <string name="menu">Menu</string>
+    <string name="paused">Pausado</string>
+    <string name="resume">Continuar</string>
+    <string name="edit_controls">Editar controles</string>
+    <string name="edit_controls_short">Editar</string>
+    <string name="hide_touch_controls">Ocultar os controles na tela</string>
+    <string name="show_touch_controls">Mostrar os controles na tela</string>
+    <string name="disable_gamepad">Ignorar controles físicos</string>
+    <string name="enable_gamepad">Usar controles físicos</string>
+    <string name="quit">Sair</string>
+    <string name="quit_explained">O jogo termina agora. Tudo o que o próprio jogo não salvou será perdido.</string>
+    <string name="cannot_start">O jogo não pôde começar</string>
+    <string name="error_library">A biblioteca do runtime não quis carregar:\n%1$s</string>
+    <string name="error_not_installed">Os arquivos do jogo não estão instalados. Instale-os primeiro pelo launcher.</string>
+    <string name="error_start">O runtime não quis iniciar. O log tem os detalhes.</string>
+
+    <!-- a notificação da própria sessão, que existe para o processo não ser
+         o primeiro que o sistema recolhe (GameService.kt) -->
+    <string name="run_channel">Um jogo está em andamento</string>
+    <string name="run_working">Em andamento. Sair do app não encerra o jogo.</string>
+
+    <!-- editar o controle na tela -->
+    <string name="edit_pick_one">Toque em um controle para selecioná-lo. Arraste para mover, pinçe para redimensionar.</string>
+    <string name="edit_selected">%1$s — arraste para mover, pinçe para redimensionar</string>
+    <string name="edit_hint">Controles ocultos aparecem esmaecidos aqui para poderem ser ligados de novo.</string>
+    <string name="size">Tamanho</string>
+    <string name="opacity">Opacidade</string>
+    <string name="shown">Exibido</string>
+    <string name="toggle">Fica pressionado</string>
+    <string name="snap">Snap</string>
+    <string name="reset_one">Redefinir este</string>
+    <string name="reset_all">Redefinir tudo</string>
+    <string name="reset_all_explained">Cada controle volta para onde começou, com o tamanho original.</string>
+
+    <!-- identidade -->
+    <string name="wordmark">PES18 Recompiled para Android</string>
+    <string name="disclaimer">PORT DE FÃ NÃO OFICIAL. SEM AFILIAÇÃO COM A KONAMI. TRAGA SUA PRÓPRIA CÓPIA.</string>
+    <string name="detail_default_title">MENU PRINCIPAL</string>
+    <string name="detail_default_text">Escolha um item: os detalhes dele aparecem aqui, e escolhê-lo age na hora.</string>
+
+    <string name="version_tag">%1$s · build %2$d · EUROPE</string>
+    <string name="install_and_play">INSTALAR E JOGAR</string>
+
+    <!-- itens do menu principal -->
+    <string name="play">JOGAR</string>
+    <string name="entry_patches">PATCHES</string>
+    <string name="entry_select_folder">SELECIONAR PASTA DO JOGO</string>
+    <string name="entry_install">INSTALAR DE IMAGEM DE DISCO</string>
+    <string name="entry_settings">CONFIGURAÇÕES</string>
+    <string name="direct_launch">Jogar direto quando o app abrir</string>
+    <string name="select_folder_hint">O app primeiro procura o jogo neste celular por conta própria. Se não encontrar, aponte para a pasta que guarda seus arquivos do PES 2018 (default.xex e os arquivos .cpk). Se o Android ainda não deixou o app ler essa parte do armazenamento, ele pede primeiro.</string>
+    <string name="settings_hint">Imagem, desempenho, controles e arquivos do jogo para este port.</string>
+    <string name="patches_menu_hint">Pacotes de dados, dados editados e as versões anteriores; instala ao lado do jogo.</string>
+    <string name="install_game">Instalar os arquivos do jogo</string>
+    <string name="install_hint">Aponte isto para uma imagem de disco (.iso) da sua própria cópia do PES 2018, ou para a pasta onde os arquivos dele foram extraídos (default.xex e os arquivos .cpk). Só os arquivos de que o jogo precisa são copiados para o armazenamento do próprio app; são necessários cerca de 7 GB de espaço livre.</string>
+    <string name="status_not_installed">Nenhum dado de jogo ainda.\n\nEste app não contém dados de jogo. Jogue para instalar sua própria cópia, ou aponte o app para a pasta onde ele foi extraído.</string>
+    <string name="status_ready">Pronto para a partida.\nPasta do jogo: %1$s</string>
+    <string name="status_ready_auto">Pronto para a partida. Os arquivos do jogo foram encontrados neste celular:\n%1$s</string>
+    <string name="status_game_found">Jogo encontrado (%1$s):\n%2$s\n%3$s</string>
+    <string name="status_plays_from_folder">Joga-se desta pasta, nada é copiado.</string>
+    <string name="status_ready_setup">Pronto para instalar com um toque.</string>
+    <string name="status_more_sources">Mais %1$d fonte(s) encontrada(s).</string>
+    <string name="status_folder_missing">A pasta do jogo escolhida sumiu ou não pode ser lida:\n%1$s\n\nEscolha de novo.</string>
+    <string name="status_needs_access">A pasta do jogo está definida, mas o Android não deu ao app acesso para lê-la:\n%1$s</string>
+
+    <!-- escolher a pasta do jogo -->
+    <string name="pick_folder">Copiar uma pasta do jogo já extraída (sem permissão necessária)</string>
+    <string name="folder_title">Pasta do jogo</string>
+    <string name="folder_pick_folder">Pasta do jogo extraída</string>
+    <string name="folder_pick_image">Imagem de disco (.iso), jogada como está</string>
+    <string name="folder_not_image">Esse arquivo não é uma imagem de disco do PES 2018. Escolha o .iso da sua própria cópia, ou a pasta onde os arquivos dele foram extraídos.</string>
+    <string name="folder_no_xex">Essa pasta não tem default.xex. Escolha a pasta que guarda default.xex e os arquivos .cpk.</string>
+    <string name="folder_found_inside">Jogo encontrado um nível abaixo:\n%1$s</string>
+    <string name="folder_wrong_game">Este default.xex não é o executável do PES 2018 (Europe) a partir do qual este app foi recompilado. Pode não funcionar.</string>
+    <string name="folder_use_anyway">Usar mesmo assim</string>
+    <string name="folder_use_here">Usar esta pasta</string>
+    <string name="folder_set">O jogo vai rodar de:\n%1$s\n\nSaves e caches ficam na pasta pai dele.</string>
+    <string name="folder_unreadable_path">O Android entrega esta pasta como um documento, não como um caminho, então o jogo não pode rodar de onde ela está.</string>
+    <string name="folder_import_explained">Copiar %1$s de arquivos do jogo (default.xex, os arquivos .cpk) para dentro do app? %2$s livres.</string>
+    <string name="access_title">Acesso ao armazenamento necessário</string>
+    <string name="access_explained">O jogo lê seus arquivos por caminho, e o Android só deixa um app fazer isso fora da própria pasta quando você permite “Acesso a todos os arquivos”. Permita na próxima tela e volte: a pasta que você escolheu é lembrada.\n\nOu copie os arquivos para dentro do app; não precisa de permissão, mas usa o espaço duas vezes.</string>
+    <string name="allow_storage">Permitir acesso ao armazenamento</string>
+    <string name="copy_instead">Copiar para o app</string>
+    <string name="storage_granted">Acesso ao armazenamento: permitido</string>
+    <string name="storage_not_granted">Acesso ao armazenamento: não permitido (necessário para rodar de uma pasta fora do app)</string>
+    <string name="storage_explained">O Android só deixa um app ler arquivos fora da própria pasta quando você permite. Sem isso, coloque a imagem de disco em Android/data/%1$s/files e escolha de lá.</string>
+    <string name="use_this_folder">Usar esta pasta</string>
+
+    <!-- abas e seções das configurações -->
+    <string name="tab_graphics">GRÁFICOS E DESEMPENHO</string>
+    <string name="tab_performance">DESEMPENHO</string>
+    <string name="tab_controls">CONTROLES E SOM</string>
+    <string name="tab_advanced">AVANÇADO</string>
+    <string name="tab_files">ARQUIVOS DO JOGO</string>
+    <string name="section_preset">Predefinição de qualidade</string>
+    <string name="section_display">Tela</string>
+    <string name="section_image_quality">Qualidade de imagem</string>
+    <string name="section_frame_rate">Taxa de quadros</string>
+    <string name="section_thermal">Calor e bateria</string>
+    <string name="section_rendering">Renderização</string>
+    <string name="section_memory">Memória e carregamento</string>
+    <string name="section_experiments">Experimentos (para caçar bugs)</string>
+    <string name="experiments_hint">Para celulares com um bug de imagem, como um flash preto ou jogadores pretos. Mude um de cada vez, reinicie o jogo, jogue uma partida e capture (CAPTURE) com o que você viu. Volte atrás se não ajudar. Vale no próximo início.</string>
+    <string name="arena_hint">Tamanho da arena de quadros em MB. Celulares com muita memória usam uma grande por padrão; uma menor é a que os celulares que ficam certos usam.</string>
+    <string name="arena_auto">Automático</string>
+    <string name="exp_legacy">Caminho de renderização clássico</string>
+    <string name="exp_legacy_hint">Desenha com passes de renderização e estado assado, como os celulares mais antigos, em vez de renderização dinâmica.</string>
+    <string name="exp_no_table">Pular o passe da tabela de cores</string>
+    <string name="exp_no_table_hint">Mostra o quadro sem a tabela de cores de exibição do jogo.</string>
+    <string name="exp_bc_hw">Decodificação de texturas por hardware no Adreno</string>
+    <string name="exp_bc_hw_hint">Deixa a GPU decodificar as texturas BC sozinha, em vez da CPU. Desligado por padrão na Qualcomm por causa de uma cintilação antiga.</string>
+    <string name="exp_dynamic_depth">Estado de profundidade por desenho no Adreno</string>
+    <string name="exp_dynamic_depth_hint">Define profundidade, stencil e culling por desenho, em vez de assá-los nos pipelines (o padrão da Qualcomm é assado).</string>
+    <string name="exp_sync_large">Compilar pipelines grandes no quadro</string>
+    <string name="exp_sync_large_hint">Experimental, desligado por padrão. Pode construir o pipeline de um desenho grande bloqueado no quadro que precisa dele, com ritmo e limite para a sessão, e desiste se uma construção demorar demais. Vale no próximo início.</string>
+    <string name="section_testing">Testes</string>
+    <string name="section_developer">Desenvolvedor</string>
+    <string name="developer_tools">Ferramentas de desenvolvedor</string>
+    <string name="developer_tools_hint">Mostra as ferramentas só de debug em uma partida: o botão CAPTURE, o botão REC MACRO ao lado do Menu, a reprodução de macros no menu de pausa, o cartão de detalhes e o console do HUD, e as opções de teste abaixo. Deixe desligado para jogar.</string>
+    <string name="section_hud">HUD de desempenho</string>
+    <string name="hud_off">Desligado</string>
+    <string name="hud_minimal">Mínimo</string>
+    <string name="hud_normal">Normal</string>
+    <string name="hud_complete">Completo</string>
+    <string name="hud_level_hint">A leitura no canto superior esquerdo de uma partida. Mínimo: quadros por segundo. Normal: adiciona tempo de quadro e temperatura. Completo: adiciona CPU, memória e texturas em uma segunda linha. Também numa partida: pause e escolha “Performance HUD”.</string>
+    <string name="hud_menu">Performance HUD</string>
+    <string name="button_style">Rótulos dos botões</string>
+    <string name="button_style_playstation">PlayStation (✕ ○ □ △)</string>
+    <string name="button_style_xbox">Xbox (A B X Y)</string>
+    <string name="arrange_controls">Organizar os controles na tela</string>
+    <string name="arrange_controls_hint">Arraste um controle para movê-lo, pinçe ou use o controle deslizante de tamanho para redimensioná-lo, e oculte os que você não usa. Um controle solto sobre outro se afasta. Também numa partida: pause e escolha “Editar controles”.</string>
+    <string name="arrange_hint">Toque em um controle para pegá-lo</string>
+    <string name="advanced_warning">Para mexer e resolver problemas. Os padrões servem para a maioria dos celulares; as abas Gráficos e Desempenho cobrem as mudanças usuais.</string>
+    <string name="settings_help_strip">Cada mudança é salva no momento em que é feita, e vale quando a próxima partida começar. Toque em Voltar para retornar ao menu.</string>
+    <string name="preset_label">Predefinição: %1$s</string>
+    <string name="preset_low">Baixa</string>
+    <string name="preset_medium">Média</string>
+    <string name="preset_high">Alta</string>
+    <string name="preset_custom">Personalizada</string>
+    <string name="preset_detected">Este celular parece %1$s (%2$s; %3$s, %4$d núcleos rápidos a %5$d MHz, %6$.1f GB). Uma predefinição define a qualidade de renderização, as regras de calor e de carga da GPU, o multisampling, o FSR, o limite de quadros e o modo de pouca memória; mude qualquer um deles depois e a predefinição vira Personalizada.</string>
+    <string name="preset_gpu_unknown">GPU desconhecida</string>
+    <string name="section_sound">Som</string>
+    <string name="section_controls">Controles</string>
+    <string name="section_files">Arquivos do jogo</string>
+    <string name="resolution">Resolução da tela: %1$d%%</string>
+    <string name="resolution_hint">Quantos pixels são desenhados na tela, como uma parcela dela. A tela amplia o resultado. O PES desenha em 1280×720 fixos, então isto basicamente troca nitidez por bateria.</string>
+    <string name="render_scale">Multiplicador de renderização interna: %1$dx</string>
+    <string name="render_scale_hint">Desenha a partida em 2x ou 3x os 1280×720 do console. Precisa de muita GPU; deixe em 1x, a menos que o celular tenha folga.</string>
+    <string name="msaa">Bordas suaves (multisampling)</string>
+    <string name="msaa_hint">Impede que as linhas finas do gramado se quebrem em traços. Barato na maioria dos celulares; desligue se a partida engasgar.</string>
+    <string name="prefer_60">Travar a tela em 60 Hz</string>
+    <string name="prefer_60_hint">O quadro do console é um quadro de 60 Hz. Travar evita ritmo irregular e economiza bateria em telas de 90/120 Hz.</string>
+    <string name="scene_scale">Qualidade de renderização da partida: %1$d%%</string>
+    <string name="ball_scale">Tamanho da bola: %1$d%%</string>
+    <string name="ball_scale_hint" formatted="false">Desenha a bola da partida deste tamanho maior para acompanhá-la melhor numa tela pequena. 100% é o tamanho original.</string>
+    <string name="scene_scale_hint" formatted="false">O tamanho em que a cena 3D é desenhada antes de ser esticada para o quadro. 75% é o padrão: cerca de 44% menos pixels para uma imagem que a maioria dos jogadores não distingue. Vá a 100% num celular forte.</string>
+    <string name="heat_scale">Reduzir a qualidade quando quente</string>
+    <string name="heat_scale_hint" formatted="false">A qualidade de renderização da partida acima vira o máximo em que a imagem é desenhada. Conforme o Android relata o celular esquentando (moderado, severo, crítico), a imagem é reduzida, até 50%, antes de a GPU ser limitada, e volta a subir quando esfria. Os passos são mantidos por alguns segundos; um deles aparece como a cena sendo redesenhada por um momento.</string>
+    <string name="load_scale">Reduzir a qualidade quando a GPU ficar para trás</string>
+    <string name="load_scale_hint">Reduz a imagem quando os passes de renderização demoram demais para o quadro e volta a subir quando há folga. Ele só enxerga o tempo de passe da GPU, que no Snapdragon 865 não era o que tornava uma partida lenta, então lá ele raramente age. Experimental.</string>
+    <string name="perf_hint">Dica de desempenho do sistema</string>
+    <string name="perf_hint_hint">Diz ao Android quanto tempo cada quadro levou, para que ele possa subir ou baixar o clock da CPU e da GPU. Não faz nada num celular que o recusa, como o Snapdragon 865 no Android 13; desligue se um celular esquentar mais com ele.</string>
+    <string name="crowd">Torcida do estádio</string>
+    <string name="crowd_hint">Desligado deixa as arquibancadas vazias e poupa o renderizador e a GPU do desenho da torcida, o que mantém o celular um pouco mais frio numa partida. O jogo continua a animá-la. Vale na próxima vez que o jogo abrir.</string>
+    <string name="fsr">Upscaling mais nítido (FSR)</string>
+    <string name="black_guard">Guarda de quadros pretos (experimental)</string>
+    <string name="black_guard_hint">Para celulares em que a imagem pisca em preto a cada três quadros: um quadro preto solitário é substituído pelo quadro anterior. Lê cada quadro de volta, então custa velocidade. Vale no próximo início do jogo.</string>
+    <string name="fsr_hint">Usa um passe de upscale e nitidez AMD FSR em vez de um esticamento simples. Custa alguns quadros num celular quente.</string>
+    <string name="frame_gen">Geração de quadros (30 para 60)</string>
+    <string name="frame_gen_hint">O jogo desenha 30 quadros por segundo e um quadro gerado entre cada dois preenche as lacunas, então a tela de 60 Hz fica suave com cerca de metade do trabalho e do calor. Movimento rápido pode parecer macio. Define o limite de 30 fps enquanto estiver ligado.</string>
+    <string name="fsr_sharp">Nitidez: %1$.1f</string>
+    <string name="widescreen">Widescreen (preencher a tela)</string>
+    <string name="fill_screen">Preencher a tela (esticar)</string>
+    <string name="fill_screen_hint">Estica o jogo por toda a tela numa tela mais estreita que 16:9, como um tablet, em vez de mostrar faixas pretas em cima e embaixo. A imagem fica esticada fora de forma. Vale no próximo início.</string>
+    <string name="section_game_text">Texto do jogo</string>
+    <string name="section_language">Idioma</string>
+    <string name="language_system">Padrão do sistema</string>
+    <string name="language_id">Bahasa Indonesia</string>
+    <string name="language_en">English</string>
+    <string name="language_es">Español</string>
+    <string name="language_pt">Português</string>
+    <string name="game_text_follows">Os menus e as mensagens do próprio jogo seguem o idioma do app: o indonésio traz a tradução incluída; qualquer outra escolha joga no inglês original do jogo. O app mantém os arquivos traduzidos na pasta mods ao lado do jogo, e o jogo os lê de lá; os arquivos que você colocar nessa pasta nunca são alterados.</string>
+    <string name="game_text_state_id">Agora o texto do jogo está em indonésio.</string>
+    <string name="game_text_state_other">Agora o texto do jogo está no inglês original do jogo.</string>
+    <string name="widescreen_hint">Alarga a câmera do jogo para o formato do celular e preenche a tela inteira, em vez de mostrar faixas pretas nas laterais. Menus e a barra de placar são esticados para os lados. Vale no próximo início.</string>
+    <string name="fps_limit">Limite de quadros: %1$d FPS</string>
+    <string name="fps_limit_off">Limite de quadros: desligado (60 FPS)</string>
+    <string name="fps_limit_hint">Tira a partida do ritmo de 60 Hz e a limita a esta quantidade de quadros por segundo. Mais baixo é mais frio e dura mais. Numa tela de 60 Hz, 30 dá o movimento mais uniforme; de 35 a 55 pode trepidar.</string>
+    <string name="low_memory">Modo de pouca memória</string>
+    <string name="low_memory_hint">Pula o buffer de sombras de vértices grande. Use em celulares de 6 GB ou menos, ou se a partida for encerrada em segundo plano.</string>
+    <string name="texture_budget_auto">Memória de texturas: escolhida para este celular</string>
+    <string name="texture_budget">Memória de texturas: %1$d MB</string>
+    <string name="texture_hint">Quanto o cache de texturas pode guardar antes de soltar o que não é desenhado há tempos. Deixado sozinho, o runtime escolhe um número a partir da memória deste celular.</string>
+    <string name="prewarm_all">Compilar todos os shaders na abertura</string>
+    <string name="prewarm_all_hint">Compila cada pipeline registrada antes da tela de título, em vez de durante o jogo. A abertura leva minutos com o cache frio, mas o pontapé inicial fica livre de engasgos de shader depois.</string>
+    <string name="show_stats">Mostrar contador de FPS</string>
+    <string name="hide_stats">Ocultar quadros por segundo</string>
+    <string name="audio_on">Som</string>
+    <string name="touch_controls">Controles na tela</string>
+    <string name="use_gamepad">Usar um controle físico</string>
+    <string name="gamepad_p2">O controle físico é o jogador 2 (testes)</string>
+    <string name="gamepad_p2_hint">Os controles de toque continuam sendo o jogador 1; o primeiro controle físico move o jogador 2. Vale quando uma partida é iniciada.</string>
+    <string name="gamepad_hint">Desligue para ignorar controles por completo. Alguns celulares relatam um acessório como um controle com um analógico fora do centro, o que faz um jogador correr sozinho.</string>
+    <string name="vibration">Vibração</string>
+    <string name="edit_controls_where">O controle na tela é editado na partida: pause e escolha “Editar controles”.</string>
+    <string name="forget_install">Esquecer a pasta do jogo</string>
+    <string name="forget_explained">Os arquivos ficam no celular; o app simplesmente para de usá-los, e uma nova pasta pode ser escolhida. Se os arquivos ainda estiverem num lugar que o app procura, ele os encontrará de novo sozinho.</string>
+    <string name="paths_line">Pasta do jogo:\n%1$s</string>
+    <string name="paths_none">Nenhuma pasta do jogo escolhida ainda.</string>
+
+    <!-- macros de controle -->
+    <string name="macro_record">Gravar macro de controle</string>
+    <string name="macro_stop_record">Parar a gravação</string>
+    <string name="macro_play">Reproduzir macro</string>
+    <string name="macro_stop_play">Parar a macro</string>
+    <string name="macro_recording">Gravando o controle… pressione STOP REC para terminar.</string>
+    <string name="macro_saved">%1$d eventos salvos como “%2$s”.</string>
+    <string name="macro_nothing">Nada foi gravado: pressione algo no controle primeiro.</string>
+    <string name="macro_none">Nenhuma macro gravada ainda.</string>
+    <string name="macro_done">Macro: %1$s</string>
+
+    <string name="macro_name_title">Dê um nome a esta macro</string>
+    <string name="macro_name_hint">Nome da macro</string>
+    <string name="macro_existing">Já salvas: %1$s</string>
+    <string name="macro_save">Salvar</string>
+
+    <!-- botão de captura -->
+    <string name="capture_started">Captura iniciada: jogue e pressione STOP quando o problema tiver acontecido.</string>
+    <string name="capture_stop_title">Salvar a captura</string>
+    <string name="capture_name_hint">Nome (por exemplo flicker-kickoff)</string>
+    <string name="capture_note_hint">O que deu errado?</string>
+    <string name="capture_save">Salvar</string>
+    <string name="capture_discard">Descartar</string>
+    <string name="capture_saving">Salvando…</string>
+    <string name="captures_title">Capturas</string>
+    <string name="captures_open">Gerenciar capturas</string>
+    <string name="captures_hint">Toque numa captura para compartilhá-la, salvá-la na sua pasta Downloads ou apagá-la. Pressione e segure para apagar. Cada uma é uma pasta de logs, configurações, relatórios de engine e de tela e quadros de tela.</string>
+    <string name="captures_none">Nenhuma captura ainda. Ligue Configurações &gt; Avançado &gt; Ferramentas de desenvolvedor e pressione CAPTURE numa partida.</string>
+    <string name="captures_summary">%1$d capturas, %2$s</string>
+    <string name="captures_row">%1$s, %2$d arquivos</string>
+    <string name="captures_save_folder">Salvar em Downloads</string>
+    <string name="captures_saved_to">Salvo em %1$s</string>
+    <string name="captures_save_failed">Não foi possível criar ou salvar o zip.</string>
+    <string name="captures_delete">Apagar</string>
+    <string name="captures_delete_one">Apagar esta captura do celular?</string>
+    <string name="captures_clear_all">Apagar todas as capturas</string>
+    <string name="captures_clear_all_body">Todas as capturas do celular serão apagadas. As que você compartilhou ou salvou em outro lugar não são tocadas.</string>
+    <string name="capture_saved_title">Captura salva</string>
+    <string name="capture_saved_body">Salva como captures/%1$s. Compartilhe para enviar tudo o que há na pasta (log, configurações, relatório de engine e de tela, quadros de tela) como um único zip.</string>
+    <string name="capture_share">Compartilhar</string>
+    <string name="capture_saved">Salva: captures/%1$s. Diga a Claude o nome dela.</string>
+    <string name="capture_failed">A captura falhou: %1$s</string>
+
+    <!-- PATCHES -->
+    <string name="patches_title">Patches</string>
+    <string name="patches_header_title">PATCHES</string>
+    <string name="patches_header_ready">PATCH E DADOS EDITADOS INSTALADOS</string>
+    <string name="patches_header_patch_only">PATCH INSTALADO</string>
+    <string name="patches_header_edit_only">DADOS EDITADOS INSTALADOS</string>
+    <string name="patches_header_empty">SEM PATCH NEM DADOS EDITADOS</string>
+    <string name="patches_header_no_game">SEM PASTA DO JOGO</string>
+    <string name="patches_header_game">Pasta do jogo:\n%1$s</string>
+    <string name="patches_header_no_game_body">Escolha uma pasta do jogo antes que um patch possa ser instalado.</string>
+    <string name="patches_header_iso">O JOGO É UMA IMAGEM DE DISCO</string>
+    <string name="patches_header_iso_body">Patches são instalados numa pasta do jogo extraída. Este jogo roda direto da imagem de disco:\n%1$s</string>
+    <string name="patches_header_system">SAVE GLOBAL · %1$s</string>
+    <string name="patches_system_untouched">intocado</string>
+    <string name="patches_system_updated">atualizado por um patch</string>
+    <string name="patches_preview_note">Estes números são lidos da pasta do jogo. Um backup é o slot anterior, guardado em patch-backups para que nem o runtime nem um backup de saves possa sobrescrevê-lo.</string>
+    <string name="patches_working">ATUALIZANDO A PASTA DO JOGO…</string>
+    <string name="patches_help_strip">LIDO DA PASTA DO JOGO · DADOS INSTALADOS E O ÚNICO BACKUP POR SLOT</string>
+    <string name="patches_section_patch">PATCH</string>
+    <string name="patches_section_edited">DADOS EDITADOS</string>
+    <string name="patches_section_restore">RESTAURAR ANTERIOR</string>
+
+    <string name="patches_status_installed">INSTALADO</string>
+    <string name="patches_status_incomplete">INCOMPLETO</string>
+    <string name="patches_status_none">NÃO INSTALADO</string>
+    <string name="patches_patch_none_name">Nenhum pacote de dados</string>
+    <string name="patches_edit_none_name">Nenhum save de edição</string>
+    <string name="patches_patch_none">Nenhum pacote de dados instalado. INSTALAR PATCH abre o fluxo de importação.</string>
+    <string name="patches_patch_incomplete">INCOMPLETO · Faltam arquivos no pacote de dados. SUBSTITUA-o, ou remova-o e use o jogo como está.</string>
+    <string name="patches_patch_hint">O pacote de dados mora na pasta do jogo. RESTAURAR traz o anterior de volta.</string>
+    <string name="patches_edit_none">Nenhum save de edição instalado. DADOS EDITADOS é o save de edição, não o save do sistema.</string>
+    <string name="patches_edit_incomplete">INCOMPLETO · Faltam arquivos no save de edição. SUBSTITUA-o, ou remova-o.</string>
+    <string name="patches_edit_hint">EDIT00000000 · não SYSTEM00000000</string>
+    <string name="patches_patch_meta">%1$s · instalado %2$s</string>
+    <string name="patches_patch_stats">%1$d CPK · %2$s · %3$d itens</string>
+    <string name="patches_edit_meta">%1$s · instalado %2$s</string>
+    <string name="patches_edit_stats">v%1$d · %2$s jogadores · %3$d times · %4$s</string>
+
+    <string name="patches_replace">SUBSTITUIR</string>
+    <string name="patches_restore">RESTAURAR</string>
+    <string name="patches_remove_patch">REMOVER PATCH</string>
+    <string name="patches_remove_edit">REMOVER DADOS EDITADOS</string>
+    <string name="patches_restore_patch">RESTAURAR PATCH</string>
+    <string name="patches_restore_edit">RESTAURAR DADOS EDITADOS</string>
+    <string name="patches_delete_backup">APAGAR BACKUP</string>
+    <string name="patches_no_backup">Nenhum backup neste slot</string>
+    <string name="patches_backup_hint">Um backup é o slot anterior renomeado, não uma segunda cópia. Um é mantido por slot; apagá-lo libera o espaço dele.</string>
+    <string name="patches_backup_none">Nenhum backup ainda. Um aparece quando um patch ou um save de edição é substituído.</string>
+    <string name="patches_backup_meta">%1$s · %2$s</string>
+
+    <string name="patches_replace_patch_title">Substituir o PATCH?</string>
+    <string name="patches_replace_edit_title">Substituir os DADOS EDITADOS?</string>
+    <string name="patches_replace_body">Os arquivos novos são copiados primeiro para a área temporária, então o espaço de pico inclui a área temporária, o backup e as partes da origem. O que deve acontecer com %1$s?\n\nMANTER COMO BACKUP: os dados instalados agora vão para RESTAURAR ANTERIOR.\nLIBERAR O BACKUP ANTIGO PRIMEIRO: o backup que já existe é apagado antes da área temporária, e depois os dados instalados agora são mantidos.\nSEM BACKUP: os dados instalados agora são descartados.</string>
+    <string name="patches_keep_backup">MANTER COMO BACKUP</string>
+    <string name="patches_keep_backup_note">Os dados instalados agora vão para RESTAURAR ANTERIOR.</string>
+    <string name="patches_free_old">LIBERAR O BACKUP ANTIGO PRIMEIRO</string>
+    <string name="patches_free_old_note">Apague o backup que já existe, e depois mantenha os dados instalados agora.</string>
+    <string name="patches_no_backup_option">SEM BACKUP</string>
+    <string name="patches_no_backup_note">Descarta os dados instalados agora. Não podem ser restaurados.</string>
+    <string name="patches_remove_patch_title">Remover o patch?</string>
+    <string name="patches_remove_patch_body">O pacote de dados instalado é removido da pasta do jogo. O jogo ainda pode abrir no seu próprio estado.</string>
+    <string name="patches_remove_patch_backup">O pacote de dados instalado é removido da pasta do jogo. Uma cópia em RESTAURAR ANTERIOR é mantida.</string>
+    <string name="patches_remove_edit_title">Remover os dados editados?</string>
+    <string name="patches_remove_edit_body">O save de edição é removido da pasta do jogo.</string>
+    <string name="patches_remove_edit_backup">O save de edição é removido da pasta do jogo. Uma cópia em RESTAURAR ANTERIOR é mantida.</string>
+    <string name="patches_restore_patch_title">Restaurar o patch anterior?</string>
+    <string name="patches_restore_patch_body">O patch instalado agora é posto de lado como o único backup, e %1$s toma o lugar dele.</string>
+    <string name="patches_restore_edit_title">Restaurar os dados editados anteriores?</string>
+    <string name="patches_restore_edit_body">O save de edição instalado agora é posto de lado como o único backup, e %1$s toma o lugar dele.</string>
+    <string name="patches_delete_backup_title">Apagar este backup?</string>
+    <string name="patches_delete_backup_body">Isto libera %1$s. Não pode ser desfeito.</string>
+    <string name="patches_game_running">Saia do jogo primeiro: os dados dele não podem ser substituídos enquanto ele roda.</string>
+    <string name="patches_removed">Removido (prévia).</string>
+
+    <!-- o fluxo de importação -->
+    <string name="patch_import_title">Instalar patch</string>
+    <string name="patch_import_heading">INSTALAR PATCH</string>
+    <string name="patch_import_pick_hint">Escolha o patch do jeito que foi baixado, ou a pasta onde ele foi extraído. A origem é escaneada antes que qualquer coisa seja gravada.</string>
+    <string name="patch_import_archive">ARQUIVO DO PATCH (.ZIP / .RAR / .7Z)</string>
+    <string name="patch_import_folder">PASTA DO PATCH EXTRAÍDA</string>
+    <string name="patch_import_multipart">PASTA MULTIPARTE (PARTE 1)</string>
+    <string name="patch_import_multipart_source">%1$s · %2$d partes</string>
+    <string name="patch_import_folder_default">pasta do patch</string>
+    <string name="patch_import_unknown_source">patch</string>
+    <string name="patch_import_unknown_name">o patch</string>
+    <string name="patch_import_source_none">Nenhuma origem escolhida.</string>
+    <string name="patch_import_source">Origem: %1$s</string>
+    <string name="patch_import_password_title">Senha do arquivo</string>
+    <string name="patch_import_password_hint">Se este arquivo estiver travado, digite a senha dele. Ela é usada só nesta importação e não é guardada.</string>
+    <string name="patch_import_password_field">Senha (deixe vazio se não houver)</string>
+    <string name="patch_import_password_use">USAR SENHA</string>
+    <string name="patch_import_password_skip">SEM SENHA</string>
+    <string name="patch_import_scanning">ESCANEANDO A ORIGEM…</string>
+    <string name="patch_import_scanning_hint">Procurando o pacote de dados, o save de edição e os arquivos que não pertencem a nenhum dos dois.</string>
+    <string name="patch_import_ready">PRONTO PARA INSTALAR</string>
+    <string name="patch_import_summary_source">%1$s · %2$s</string>
+    <string name="patch_import_focus">Substituindo %1$s · política de backup: %2$s</string>
+    <string name="patch_import_patch_toggle">PATCH · pacote de dados — %1$d CPK, %2$s</string>
+    <string name="patch_import_edit_toggle">DADOS EDITADOS · save de edição — %1$s jogadores, %2$d times</string>
+    <string name="patch_import_advanced">AVANÇADO  ▸</string>
+    <string name="patch_import_advanced_open">AVANÇADO  ▾</string>
+    <string name="patch_import_system_toggle">SAVE GLOBAL · SYSTEM00000000</string>
+    <string name="patch_import_system_hint">Muda o save de sistema compartilhado de todos os modos. Deixe desligado, a menos que o patch diga que precisa dele.</string>
+    <string name="patch_import_system_warning">O SAVE GLOBAL SERÁ SUBSTITUÍDO</string>
+    <string name="patch_system_confirm_title">Substituir o save global?</string>
+    <string name="patch_system_confirm_body">SYSTEM00000000 guarda configurações e progresso de todos os modos. Instalá-lo os substitui. Um backup é mantido, mas o progresso não é mesclado. Deixe desligado, a menos que o patch exija.</string>
+    <string name="patch_system_confirm_positive">SUBSTITUIR O SAVE GLOBAL</string>
+    <string name="patch_system_confirm_negative">MANTER MEU SAVE</string>
+    <string name="patch_import_skipped">PULADOS · %1$d arquivos que não pertencem a nenhum patch (readme.txt, preview.png)</string>
+    <string name="patch_import_no_dpfilelist">Nenhum DpFileList dentro do pacote de dados: o jogo não verá os novos arquivos CPK.</string>
+    <string name="patch_import_peak_title">ESPAÇO DE PICO NECESSÁRIO (NÃO É O TAMANHO FINAL)</string>
+    <string name="patch_import_peak_value">%1$s</string>
+    <string name="patch_import_peak_breakdown">Área temporária %1$s + backup %2$s + spool %3$s. Uma reserva de %4$s está incluída.</string>
+    <string name="patch_import_peak_freed"> O backup antigo é liberado primeiro: %1$s.</string>
+    <string name="patch_import_low_space">ESPAÇO INSUFICIENTE · %1$s livres, %2$s necessários no pico. Libere espaço, ou escolha LIBERAR O BACKUP ANTIGO ao substituir.</string>
+    <string name="patch_import_nothing">Marque PATCH ou DADOS EDITADOS para instalar algo.</string>
+    <string name="patch_import_install">INSTALAR PATCH</string>
+    <string name="patch_import_busy">OUTRA OPERAÇÃO DE PATCH ESTÁ EM ANDAMENTO. ESPERE TERMINAR.</string>
+    <string name="patch_import_cancel">CANCELAR</string>
+    <string name="patch_import_installing">INSTALANDO O PATCH…</string>
+    <string name="patch_import_progress">%1$s  (%2$d%%)</string>
+    <string name="patch_import_stop">PARAR</string>
+    <string name="patch_import_cancel_title">Parar a instalação?</string>
+    <string name="patch_import_cancel_body">A cópia temporária é removida. O patch já instalado fica como estava, e o backup não muda.</string>
+    <string name="patch_import_cancel_keep">CONTINUAR INSTALANDO</string>
+    <string name="patch_import_cancel_stop">PARAR A INSTALAÇÃO</string>
+    <string name="patch_import_result_success">PATCH INSTALADO</string>
+    <string name="patch_import_result_success_body">%1$s está instalado. Os dados anteriores estão em RESTAURAR ANTERIOR.</string>
+    <string name="patch_import_result_cancelled">INSTALAÇÃO CANCELADA</string>
+    <string name="patch_import_result_cancelled_body">Nada foi mudado. A origem continua onde você a deixou.</string>
+    <string name="patch_import_result_failed">A INSTALAÇÃO FALHOU</string>
+    <string name="patch_import_result_failed_body">A importação parou: %1$s</string>
+    <string name="patch_import_not_restored">Os dados anteriores não puderam ser totalmente restaurados. Use RESTAURAR ANTERIOR na tela PATCHES antes de jogar, ou restaure de patch-backups.</string>
+    <string name="patch_import_result_corrupt">ORIGEM CORROMPIDA</string>
+    <string name="patch_import_result_corrupt_body">Uma parte da origem não pôde ser lida. Verifique o download, ou copie de novo para o celular.</string>
+    <string name="patch_import_result_missing_part">PARTE FALTANDO</string>
+    <string name="patch_import_result_missing_part_body">Falta uma das partes na pasta de origem. Coloque todas as partes numa pasta e escolha a parte 1.</string>
+    <string name="patch_import_result_wrong_title">NÃO É UM PATCH DO PES 2018</string>
+    <string name="patch_import_result_wrong_title_body">Esta origem não carrega os dados do título PES 2018. Verifique se você escolheu o patch, não um complemento de estádio ou de placar.</string>
+    <string name="patch_import_result_no_dpfilelist">SEM DPFILELIST</string>
+    <string name="patch_import_result_no_dpfilelist_body">O pacote de dados não tem DpFileList, então o jogo não carregará os arquivos CPK dele. Use um pacote que inclua a lista.</string>
+    <string name="patch_import_result_no_packages">NÃO É UM PACOTE DO XBOX</string>
+    <string name="patch_import_result_no_packages_body">Nenhum pacote do Xbox 360 encontrado. Use o pacote do jeito que foi baixado; um pacote de PC ou de PES 2017 não funciona aqui.</string>
+    <string name="patch_import_result_done">PRONTO</string>
+    <string name="patch_import_result_note">Instalado na pasta do jogo. Os dados anteriores estão em RESTAURAR ANTERIOR quando um backup foi mantido.</string>
+    <string name="patch_import_badge_installed">INSTALADO</string>
+    <string name="patch_import_badge_cancelled">CANCELADO</string>
+    <string name="patch_import_badge_failed">FALHOU</string>
+    <string name="patch_import_badge_warning">AVISO</string>
+    <string name="patch_import_backup_keep">MANTER COMO BACKUP</string>
+    <string name="patch_import_backup_free">LIBERAR O BACKUP ANTIGO</string>
+    <string name="patch_import_backup_none">SEM BACKUP</string>
+    <string name="patch_import_help_strip">NADA É GRAVADO ATÉ INSTALAR PATCH · CANCELAR DEIXA O JOGO COMO ESTAVA</string>
+    <string name="patch_install_channel">Instalação de patch</string>
+    <string name="patch_install_notification_title">Patch do PES 2018</string>
+    <string name="patch_install_phase_preparing">Preparando a importação…</string>
+    <string name="patch_install_phase_scanning">Escaneando a origem…</string>
+    <string name="patch_install_phase_staging">Copiando os arquivos selecionados…</string>
+    <string name="patch_install_phase_verifying">Verificando os arquivos temporários…</string>
+    <string name="patch_install_phase_swapping">Substituindo os arquivos instalados…</string>
+    <string name="patch_install_phase_cleaning">Limpando…</string>
+    <string name="patch_install_done">Patch instalado</string>
+    <string name="patch_import_stopping">PARANDO APÓS O ARQUIVO ATUAL…</string>
+    <!-- revisão 10.1: a verificação de atualizações e a tela Sobre -->
+    <string name="check_for_updates">VERIFICAR ATUALIZAÇÕES</string>
+    <string name="update_checking">Verificando atualizações…</string>
+    <string name="update_up_to_date">Você está na build mais recente (build %1$d).</string>
+    <string name="update_check_failed">Não foi possível verificar atualizações. Verifique sua conexão.</string>
+    <string name="update_available_entry">ATUALIZAÇÃO DISPONÍVEL: %1$s</string>
+    <string name="update_prerelease_warning">Build de teste: pode travar. Inclua a string da build ao relatar.</string>
+    <string name="update_open_page">Abrir a página do lançamento</string>
+    <string name="update_sha">SHA-256: %1$s</string>
+    <string name="update_no_version">Existe um lançamento mais novo, mas o número da build dele não pôde ser lido. Abra a página do lançamento.</string>
+
+    <!-- a tela Sobre -->
+    <string name="about_title">Sobre</string>
+    <string name="about_project">PES 2018 recomp — uma recompilação de fã do Pro Evolution Soccer 2018 para Android.</string>
+    <string name="about_source">Código-fonte desta build</string>
+    <string name="about_license">Licença</string>
+    <string name="about_not_affiliated">Sem afiliação com a Konami. Nenhum dado de jogo incluído.</string>
+    <string name="about_credits">Construído sobre trabalho anterior: o mw2-recompiled, de PaulCombal e GuruMachanica (GPL-3.0), forneceu o runtime do Xbox 360 e a estrutura do launcher da qual este port foi adaptado, e dzakyraf/pes2017-recomp é o port do PES 2017 a montante. XenonRecomp é de hedge-dev; o README do repositório traz a lista completa.</string>
+    <string name="about_third_party">Marca do GitHub: Octicons, licença MIT.</string>
+    <string name="about_octicons_license">GitHub mark (Octicons) — MIT License.\n\nCopyright (c) GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
+    <string name="about_row">Sobre o PES 2018 recomp</string>
+</resources>

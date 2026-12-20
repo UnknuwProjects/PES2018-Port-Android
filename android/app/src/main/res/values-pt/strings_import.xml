@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings da tela de importação que só existem porque uma execução pode
+  sobreviver à tela: o registro terminal, o resultado interrompido e o toque
+  na notificação. Fora de strings.xml para que a mudança de estado terminal
+  tenha seu próprio arquivo.
+-->
+<resources>
+
+    <string name="patch_import_checking">VERIFICANDO A ÚLTIMA INSTALAÇÃO…</string>
+
+    <string name="patch_import_result_interrupted">INSTALAÇÃO INTERROMPIDA</string>
+    <string name="patch_import_result_interrupted_body">A instalação parou antes de terminar. O patch que já estava instalado é mantido como estava, e a cópia temporária é limpa na próxima vez que o app abrir.</string>
+    <string name="patch_import_interrupted_hint">Tente instalar de novo, ou verifique a tela PATCHES antes de jogar.</string>
+    <string name="patch_import_badge_interrupted">INTERROMPIDA</string>
+    <string name="patch_import_result_retry">TENTAR DE NOVO</string>
+
+    <string name="patch_install_notification_progress">%1$s · %2$d%%\n%3$s</string>
+    <string name="patch_install_notification_progress_no_file">%1$s · %2$d%%</string>
+    <string name="patch_install_stopped_by_system">O Android parou o serviço de instalação</string>
+    <string name="patch_install_stopping">Parando a instalação…</string>
+    <string name="patch_install_source_missing">A origem da importação sumiu.</string>
+    <string name="patch_install_stopped_unexpectedly">O serviço de instalação parou cedo</string>
+    <string name="patch_install_result_unconfirmed">O app não pôde confirmar que a instalação terminou. Verifique a tela PATCHES antes de jogar.</string>
+
+</resources>
