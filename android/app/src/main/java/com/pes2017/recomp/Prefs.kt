@@ -296,6 +296,18 @@ class Prefs(context: Context) {
     var cheatHideLinesmen: Boolean
         get() = store.getBoolean(KEY_CHEAT_HIDE_LINESMEN, false)
         set(value) = store.edit().putBoolean(KEY_CHEAT_HIDE_LINESMEN, value).apply()
+    var cheatFoulChance: Int
+        get() = store.getInt(KEY_CHEAT_FOUL_CHANCE, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_CHEAT_FOUL_CHANCE, value.coerceIn(0, 100)).apply()
+    var cheatOffsideChance: Int
+        get() = store.getInt(KEY_CHEAT_OFFSIDE_CHANCE, 100).coerceIn(0, 100)
+        set(value) = store.edit().putInt(KEY_CHEAT_OFFSIDE_CHANCE, value.coerceIn(0, 100)).apply()
+    var cheatShotPower: Int
+        get() = store.getInt(KEY_CHEAT_SHOT_POWER, 250).coerceIn(100, 500)
+        set(value) = store.edit().putInt(KEY_CHEAT_SHOT_POWER, value.coerceIn(100, 500)).apply()
+    var cheatTurboRate: Int
+        get() = store.getInt(KEY_CHEAT_TURBO_RATE, 5).coerceIn(2, 20)
+        set(value) = store.edit().putInt(KEY_CHEAT_TURBO_RATE, value.coerceIn(2, 20)).apply()
     var cheatTurbo: Boolean
         get() = store.getBoolean(KEY_CHEAT_TURBO, false)
         set(value) = store.edit().putBoolean(KEY_CHEAT_TURBO, value).apply()
@@ -762,6 +774,10 @@ class Prefs(context: Context) {
         private const val KEY_CHEAT_HIDE_REFEREE = "cheatHideReferee"
         private const val KEY_CHEAT_HIDE_LINESMEN = "cheatHideLinesmen"
         private const val KEY_CHEAT_TURBO = "cheatTurbo"
+        private const val KEY_CHEAT_FOUL_CHANCE = "cheatFoulChance"
+        private const val KEY_CHEAT_OFFSIDE_CHANCE = "cheatOffsideChance"
+        private const val KEY_CHEAT_SHOT_POWER = "cheatShotPower"
+        private const val KEY_CHEAT_TURBO_RATE = "cheatTurboRate"
         private const val KEY_FSR_SHARP = "fsrSharpness"
         private const val KEY_GRADE_BRIGHTNESS = "gradeBrightness"
         private const val KEY_GRADE_CONTRAST = "gradeContrast"

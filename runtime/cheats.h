@@ -17,8 +17,28 @@
 
 namespace cheats
 {
-    // Super Shot: the 1000.0 constant at guest 0x8201A2DC becomes 2500.0.
-    inline constexpr double kSuperShotScale = 2500.0 / 1000.0;
+    // Shot power: the panel sends a factor (1.0-5.0, default 2.5); the
+    // hook scales the shot-power answer by it. 0 or 1 means off.
+    inline double ShotScale(double wanted)
+    {
+        if (!(wanted > 1.0)) return 1.0;
+        return wanted > 5.0 ? 5.0 : wanted;
+    }
+
+    // Foul/offside leniency: the panel sends a percent chance the call
+    // is waved away. A tiny xorshift keeps it dependency-free; the roll
+    // only happens at decision points, a few times a match.
+    struct Leniency
+    {
+        uint32_t state = 0x9E3779B9u;
+        bool Wave(double percent)
+        {
+            if (!(percent > 0.0)) return false;
+            if (percent >= 100.0) return true;
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+            return (state % 1000u) < uint32_t(percent * 10.0);
+        }
+    };
 
     // The turbo clock: guest time runs this many times faster while the
     // switch is on. Anchored, so flipping it never jumps the clock: the

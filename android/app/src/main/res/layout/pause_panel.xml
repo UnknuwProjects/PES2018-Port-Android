@@ -1192,6 +1192,18 @@
                         android:layout_height="wrap_content"
                         android:text="@string/panel_cheat_no_foul" />
 
+                    <TextView
+                        android:id="@+id/panel_cheat_foul_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_foul_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="100" />
+
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_cheat_no_offside"
                         style="@style/PanelSwitch"
@@ -1199,12 +1211,36 @@
                         android:layout_height="wrap_content"
                         android:text="@string/panel_cheat_no_offside" />
 
+                    <TextView
+                        android:id="@+id/panel_cheat_offside_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_offside_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="100" />
+
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_cheat_super_shot"
                         style="@style/PanelSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/panel_cheat_super_shot" />
+
+                    <TextView
+                        android:id="@+id/panel_cheat_shot_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_shot_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="40" />
 
                     <androidx.appcompat.widget.SwitchCompat
                         android:id="@+id/panel_cheat_hide_referee"
@@ -1226,6 +1262,18 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/panel_cheat_turbo" />
+
+                    <TextView
+                        android:id="@+id/panel_cheat_turbo_label"
+                        style="@style/PanelHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content" />
+
+                    <SeekBar
+                        android:id="@+id/panel_cheat_turbo_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="18" />
 
                     <TextView
                         style="@style/PanelSection"

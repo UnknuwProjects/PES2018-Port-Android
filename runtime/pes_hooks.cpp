@@ -1529,27 +1529,30 @@ namespace
 {
     bool CheatOn(const char* name)
     {
-        // One registry entry per name; the lookup is a map find on a
-        // guest thread a few times a match, not a per-frame path.
         return env::LiveFlag(env::Live(name));
+    }
+    bool CheatWave(const char* name)
+    {
+        static thread_local cheats::Leniency leniency;
+        return leniency.Wave(env::LiveReal(name, 0.0));
     }
 }
 
 GUEST_HOOK(8273CD90)
 {
-    if (CheatOn("PES17_NO_FOUL")) return;
+    if (CheatWave("PES17_NO_FOUL")) return;
     GUEST_ORIG(8273CD90)(ctx, base);
 }
 
 GUEST_HOOK(8273E7F0)
 {
-    if (CheatOn("PES17_NO_FOUL")) return;
+    if (CheatWave("PES17_NO_FOUL")) return;
     GUEST_ORIG(8273E7F0)(ctx, base);
 }
 
 GUEST_HOOK(8273B6A8)
 {
-    if (CheatOn("PES17_NO_OFFSIDE"))
+    if (CheatWave("PES17_NO_OFFSIDE"))
     {
         ctx.r3.u64 = 255;
         return;
@@ -1560,6 +1563,6 @@ GUEST_HOOK(8273B6A8)
 GUEST_HOOK(828E7368)
 {
     GUEST_ORIG(828E7368)(ctx, base);
-    if (CheatOn("PES17_SUPER_SHOT"))
-        ctx.f1.f64 = double(float(ctx.f1.f64 * cheats::kSuperShotScale));
+    ctx.f1.f64 = double(float(ctx.f1.f64 *
+        cheats::ShotScale(env::LiveReal("PES17_SUPER_SHOT", 0.0))));
 }

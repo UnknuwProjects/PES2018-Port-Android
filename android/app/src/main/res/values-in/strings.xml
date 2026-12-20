@@ -87,12 +87,12 @@
     <string name="panel_cheat_ml_where">Ketuk untuk atur budget</string>
     <string name="panel_cheat_ml_squad">Skuad Liga Master</string>
     <string name="panel_cheat_ml_squad_where">Ketuk untuk naikkan skuad</string>
-    <string name="panel_cheat_no_foul">Pelanggaran dibiarkan</string>
-    <string name="panel_cheat_no_offside">Offside tidak ditiup</string>
-    <string name="panel_cheat_super_shot">Tendangan geledek (2,5x)</string>
-    <string name="panel_cheat_hide_referee">Wasit keluar lapangan</string>
-    <string name="panel_cheat_hide_linesmen">Hakim garis keluar lapangan</string>
-    <string name="panel_cheat_turbo">Turbo jam pertandingan (20x)</string>
+    <string name="panel_cheat_no_foul">Wasit Pura-Pura Nggak Lihat</string>
+    <string name="panel_cheat_no_offside">Hakim Garis Lagi Ngopi</string>
+    <string name="panel_cheat_super_shot">Tendangan Roket</string>
+    <string name="panel_cheat_hide_referee">Wasit Disuruh Istirahat</string>
+    <string name="panel_cheat_hide_linesmen">Hakim Garis Ikut Istirahat</string>
+    <string name="panel_cheat_turbo">Jam Pertandingan Ngebut</string>
     <string name="ml_funds_button">Dana Liga Master</string>
     <string name="ml_funds_title">Dana Liga Master</string>
     <string name="ml_funds_slot">%1$s · %4$s — Transfer $%2$s, Batas gaji $%3$s</string>
@@ -890,4 +890,7 @@
     <string name="shadows">Bayangan</string>
     <string name="player_detail_low">Detail pemain rendah</string>
     <string name="preset_540p">540p</string>
+    <string name="panel_cheat_chance">Peluang keputusan dibiarkan: %1$d%%</string>
+    <string name="panel_cheat_shot_power">Kekuatan tembakan: %1$d%%</string>
+    <string name="panel_cheat_turbo_rate">Kecepatan jam: %1$dx</string>
 </resources>

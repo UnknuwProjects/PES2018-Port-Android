@@ -19,7 +19,13 @@ int main()
 {
     using namespace cheats;
 
-    Check(kSuperShotScale == 2.5, "super shot scales by 2.5");
+    Check(ShotScale(0) == 1.0 && ShotScale(1) == 1.0, "shot off is identity");
+    Check(ShotScale(2.5) == 2.5 && ShotScale(99) == 5.0, "shot factor clamps");
+    Leniency leniency;
+    Check(!leniency.Wave(0) && leniency.Wave(100), "leniency ends are exact");
+    int waved = 0;
+    for (int i = 0; i < 10000; i++) if (leniency.Wave(50)) waved++;
+    Check(waved > 4500 && waved < 5500, "leniency 50 percent is near half");
 
     // Turbo: rate 1 is identity, flipping never jumps, the rate clamps.
     TurboClock clock;

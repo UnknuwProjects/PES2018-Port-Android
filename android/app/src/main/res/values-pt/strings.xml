@@ -87,12 +87,12 @@
     <string name="panel_cheat_ml_where">Toque para ajustar os orçamentos</string>
     <string name="panel_cheat_ml_squad">Elenco da Master League</string>
     <string name="panel_cheat_ml_squad_where">Toque para subir o elenco</string>
-    <string name="panel_cheat_no_foul">Faltas são ignoradas</string>
-    <string name="panel_cheat_no_offside">Impedimento não é marcado</string>
-    <string name="panel_cheat_super_shot">Chute potente (2,5x)</string>
-    <string name="panel_cheat_hide_referee">Árbitro fora de campo</string>
-    <string name="panel_cheat_hide_linesmen">Bandeirinhas fora de campo</string>
-    <string name="panel_cheat_turbo">Turbo do relógio (20x)</string>
+    <string name="panel_cheat_no_foul">O árbitro finge que não viu</string>
+    <string name="panel_cheat_no_offside">O bandeirinha foi tomar café</string>
+    <string name="panel_cheat_super_shot">Chute foguete</string>
+    <string name="panel_cheat_hide_referee">Árbitro mandado descansar</string>
+    <string name="panel_cheat_hide_linesmen">Bandeirinhas descansam também</string>
+    <string name="panel_cheat_turbo">Relógio da partida acelerado</string>
     <string name="ml_funds_button">Fundos da Master League</string>
     <string name="ml_funds_title">Fundos da Master League</string>
     <string name="ml_funds_slot">%1$s · %4$s — Transferências $%2$s, Teto salarial $%3$s</string>
@@ -890,4 +890,7 @@
     <string name="shadows">Sombras</string>
     <string name="player_detail_low">Detalhe baixo dos jogadores</string>
     <string name="preset_540p">540p</string>
+    <string name="panel_cheat_chance">Chance de deixar seguir: %1$d%%</string>
+    <string name="panel_cheat_shot_power">Força do chute: %1$d%%</string>
+    <string name="panel_cheat_turbo_rate">Velocidade do relógio: %1$dx</string>
 </resources>

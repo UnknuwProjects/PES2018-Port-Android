@@ -759,14 +759,14 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         NativeBridge.nativeSetOption("PES17_PLAYER_SHADOW", if (prefs.shadows) "1" else "0")
         NativeBridge.nativeSetOption("PES17_PLAYER_DETAIL_LOW", if (prefs.playerDetailLow) "1" else "0")
         // The match cheats (pause panel > Cheats), live switches.
-        NativeBridge.nativeSetOption("PES17_NO_FOUL", if (prefs.cheatNoFoul) "1" else "0")
-        NativeBridge.nativeSetOption("PES17_NO_OFFSIDE", if (prefs.cheatNoOffside) "1" else "0")
-        NativeBridge.nativeSetOption("PES17_SUPER_SHOT", if (prefs.cheatSuperShot) "1" else "0")
+        NativeBridge.nativeSetOption("PES17_NO_FOUL", if (prefs.cheatNoFoul) prefs.cheatFoulChance.toString() else "0")
+        NativeBridge.nativeSetOption("PES17_NO_OFFSIDE", if (prefs.cheatNoOffside) prefs.cheatOffsideChance.toString() else "0")
+        NativeBridge.nativeSetOption("PES17_SUPER_SHOT", if (prefs.cheatSuperShot) (prefs.cheatShotPower / 100.0).toString() else "0")
         NativeBridge.nativeSetOption("PES17_HIDE_REFEREE", if (prefs.cheatHideReferee) "1" else "0")
         NativeBridge.nativeSetOption(
             "PES17_HIDE_LINESMEN", if (prefs.cheatHideLinesmen) "1" else "0",
         )
-        NativeBridge.nativeSetOption("PES17_TURBO", if (prefs.cheatTurbo) "20" else "")
+        NativeBridge.nativeSetOption("PES17_TURBO", if (prefs.cheatTurbo) prefs.cheatTurboRate.toString() else "")
         // Reduced crowd updates its sprite atlas every other frame. Its master switch lives on
         // the pause panel's Testing tab: off, the reduced level draws in full
         // because PES17_CROWD_REDUCED is simply not sent. The switch itself is
@@ -1115,12 +1115,12 @@ class GameActivity : LocalizedActivity(), NativeListener, PausePanel.Host {
         requestRefreshFor(values.fps, values.frameGeneration, values.prefer60Hz)
         send("PES17_FRAMEGEN", if (effectiveFrameGen) "1" else "")
         flag("PES17_LOCK_FPS", values.lockFps)
-        flag("PES17_NO_FOUL", values.cheatNoFoul)
-        flag("PES17_NO_OFFSIDE", values.cheatNoOffside)
-        flag("PES17_SUPER_SHOT", values.cheatSuperShot)
+        send("PES17_NO_FOUL", if (values.cheatNoFoul) values.cheatFoulChance.toString() else "0")
+        send("PES17_NO_OFFSIDE", if (values.cheatNoOffside) values.cheatOffsideChance.toString() else "0")
+        send("PES17_SUPER_SHOT", if (values.cheatSuperShot) (values.cheatShotPower / 100.0).toString() else "0")
         flag("PES17_HIDE_REFEREE", values.cheatHideReferee)
         flag("PES17_HIDE_LINESMEN", values.cheatHideLinesmen)
-        send("PES17_TURBO", if (values.cheatTurbo) "20" else "")
+        send("PES17_TURBO", if (values.cheatTurbo) values.cheatTurboRate.toString() else "")
         send(
             "PES17_FPS_LIMIT",
             when {

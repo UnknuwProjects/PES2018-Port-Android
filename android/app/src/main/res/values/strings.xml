@@ -87,12 +87,12 @@
     <string name="panel_cheat_ml_where">Tap to set the budgets</string>
     <string name="panel_cheat_ml_squad">Master League squad</string>
     <string name="panel_cheat_ml_squad_where">Tap to raise the squad</string>
-    <string name="panel_cheat_no_foul">Fouls are waved on</string>
-    <string name="panel_cheat_no_offside">Offside flag stays down</string>
-    <string name="panel_cheat_super_shot">Power shot (2.5x)</string>
-    <string name="panel_cheat_hide_referee">Referee off the pitch</string>
-    <string name="panel_cheat_hide_linesmen">Linesmen off the pitch</string>
-    <string name="panel_cheat_turbo">Match clock turbo (20x)</string>
+    <string name="panel_cheat_no_foul">Referee Looks the Other Way</string>
+    <string name="panel_cheat_no_offside">Linesman Is on a Coffee Break</string>
+    <string name="panel_cheat_super_shot">Rocket Shot</string>
+    <string name="panel_cheat_hide_referee">Referee Sent for a Rest</string>
+    <string name="panel_cheat_hide_linesmen">Linesmen Rest Too</string>
+    <string name="panel_cheat_turbo">Match Clock on Fast-Forward</string>
     <string name="ml_funds_button">Master League funds</string>
     <string name="ml_funds_title">Master League funds</string>
     <string name="ml_funds_slot">%1$s · %4$s — Transfer $%2$s, Salary cap $%3$s</string>
@@ -896,4 +896,7 @@
     <string name="shadows">Shadows</string>
     <string name="player_detail_low">Low player detail</string>
     <string name="preset_540p">540p</string>
+    <string name="panel_cheat_chance">Chance the call is waved away: %1$d%%</string>
+    <string name="panel_cheat_shot_power">Shot power: %1$d%%</string>
+    <string name="panel_cheat_turbo_rate">Clock speed: %1$dx</string>
 </resources>

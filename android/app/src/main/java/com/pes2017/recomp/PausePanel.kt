@@ -169,6 +169,14 @@ class PausePanel(
     private lateinit var widescreenSwitch: SwitchCompat
     private lateinit var fillSwitch: SwitchCompat
     private lateinit var lockFpsSwitch: SwitchCompat
+    private lateinit var cheatFoulBar: SeekBar
+    private lateinit var cheatOffsideBar: SeekBar
+    private lateinit var cheatShotBar: SeekBar
+    private lateinit var cheatTurboBar: SeekBar
+    private lateinit var cheatFoulLabel: TextView
+    private lateinit var cheatOffsideLabel: TextView
+    private lateinit var cheatShotLabel: TextView
+    private lateinit var cheatTurboLabel: TextView
     private lateinit var cheatSwitches: List<Pair<SwitchCompat, (QuickGraphics.Values, Boolean) -> Unit>>
 
     // The Master League save overlay, over the panel: funds and squad.
@@ -473,6 +481,36 @@ class PausePanel(
                 if (!quiet) { set(values, on); refreshFooter() }
             }
         }
+        cheatFoulBar = panel.findViewById(R.id.panel_cheat_foul_bar)
+        cheatOffsideBar = panel.findViewById(R.id.panel_cheat_offside_bar)
+        cheatShotBar = panel.findViewById(R.id.panel_cheat_shot_bar)
+        cheatTurboBar = panel.findViewById(R.id.panel_cheat_turbo_bar)
+        cheatFoulLabel = panel.findViewById(R.id.panel_cheat_foul_label)
+        cheatOffsideLabel = panel.findViewById(R.id.panel_cheat_offside_label)
+        cheatShotLabel = panel.findViewById(R.id.panel_cheat_shot_label)
+        cheatTurboLabel = panel.findViewById(R.id.panel_cheat_turbo_label)
+        bindBar(cheatFoulBar) {
+            values.cheatFoulChance = it
+            cheatFoulLabel.text = activity.getString(R.string.panel_cheat_chance, it)
+            refreshFooter()
+        }
+        bindBar(cheatOffsideBar) {
+            values.cheatOffsideChance = it
+            cheatOffsideLabel.text = activity.getString(R.string.panel_cheat_chance, it)
+            refreshFooter()
+        }
+        bindBar(cheatShotBar) {
+            values.cheatShotPower = 100 + it * 10
+            cheatShotLabel.text =
+                activity.getString(R.string.panel_cheat_shot_power, values.cheatShotPower)
+            refreshFooter()
+        }
+        bindBar(cheatTurboBar) {
+            values.cheatTurboRate = 2 + it
+            cheatTurboLabel.text =
+                activity.getString(R.string.panel_cheat_turbo_rate, values.cheatTurboRate)
+            refreshFooter()
+        }
 
         // The crowd's three levels, on the Graphics page. A preset sets it,
         // so moving it by hand touches the preset like any picture setting.
@@ -723,6 +761,18 @@ class PausePanel(
                 values.cheatHideReferee, values.cheatHideLinesmen, values.cheatTurbo,
             ),
         ).forEach { (switch, on) -> switch.isChecked = on }
+        cheatFoulBar.progress = values.cheatFoulChance
+        cheatFoulLabel.text =
+            activity.getString(R.string.panel_cheat_chance, values.cheatFoulChance)
+        cheatOffsideBar.progress = values.cheatOffsideChance
+        cheatOffsideLabel.text =
+            activity.getString(R.string.panel_cheat_chance, values.cheatOffsideChance)
+        cheatShotBar.progress = (values.cheatShotPower - 100) / 10
+        cheatShotLabel.text =
+            activity.getString(R.string.panel_cheat_shot_power, values.cheatShotPower)
+        cheatTurboBar.progress = values.cheatTurboRate - 2
+        cheatTurboLabel.text =
+            activity.getString(R.string.panel_cheat_turbo_rate, values.cheatTurboRate)
         crowdGroup.check(crowdIds[values.crowd.ordinal])
         testingCrowdReducedSwitch.isChecked = values.testingCrowdReduced
         testingGpuDynResSwitch.isChecked = values.testingGpuDynRes
