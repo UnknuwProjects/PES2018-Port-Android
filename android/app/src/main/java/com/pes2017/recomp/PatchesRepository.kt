@@ -556,6 +556,33 @@ object PatchesRepository {
                 "problems" to report.problems.size.toString(),
             )
         }
+        // A patch installed before the list was normalized on install
+        // can carry the pack's padded DpFileList, which the title reads
+        // without opening any CPK. Rewrite it in place; no reinstall.
+        val normalized = synchronized(recoveryLock) {
+            runCatching {
+                InstalledPatchContents.normalize(
+                    File(root, InstallSlot.PATCH.relativePath),
+                )
+            }.getOrNull()
+        }
+        if (normalized != null) {
+            runCatching {
+                PatchStateStore.update(
+                    root,
+                    mapOf(
+                        "patch.dpBytes" to normalized.size.toString(),
+                        "patch.dpSha256" to sha256(normalized),
+                    ),
+                    emptySet(),
+                )
+            }
+            EventLog.note(
+                context,
+                "patch.dp-normalized",
+                "bytes" to normalized.size.toString(),
+            )
+        }
         PatchesDashboard.invalidate()
     }
 

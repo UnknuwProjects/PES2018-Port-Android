@@ -77,6 +77,26 @@ object InstalledPatchContents {
     }
 
     /**
+     * Rewrites a shipped list in the exact record form the game accepts.
+     * Some packs pad DpFileList.bin far past its last record; the title
+     * reads that list, checks the CPK names, then opens none of them.
+     * The same entries serialized here are opened normally. Returns the
+     * new bytes when the file changed, null when it was already exact,
+     * absent, or unreadable.
+     */
+    fun normalize(dir: File): ByteArray? {
+        val dp = dpFile(dir) ?: return null
+        if (dp.length() > MAX_DP_FILE_BYTES) return null
+        val current = runCatching { dp.readBytes() }.getOrNull() ?: return null
+        val entries = runCatching { DpFileListParser.parse(current) }.getOrNull()
+            ?: return null
+        val normalized = DpFileListParser.serialize(entries)
+        if (current.contentEquals(normalized)) return null
+        writeAtomically(File(dir, DP_FILE_LIST), normalized)
+        return normalized
+    }
+
+    /**
      * Rebuilds the list to name exactly [enabledNames] (case-insensitive),
      * leaving every file in place. Throws when the current list cannot be
      * read, leaving it untouched.

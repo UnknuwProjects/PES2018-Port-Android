@@ -503,8 +503,10 @@ class PatchInstaller(
     /**
      * The plan as the component selection leaves it.
      *
-     * Installing every CPK keeps the scanned plan untouched, DpFileList
-     * bytes included. Installing a subset rebuilds the list from the
+     * The DpFileList is always rebuilt from its parsed records, even
+     * when every CPK is installed: some packs pad the shipped list far
+     * past its last record, and the title then checks the CPK names
+     * without opening any of them. Installing a subset keeps only the
      * records that name a selected CPK, preserving their order and
      * priority, so the game is never sent after a CPK the player left
      * behind. A subset with no listed CPK drops the list entirely, which
@@ -512,9 +514,11 @@ class PatchInstaller(
      * the same shape a CPK-only pack already has.
      */
     private fun effectivePlan(plan: PatchPlan, selection: InstallSelection): PatchPlan {
-        if (selection.cpkNames == null) return plan
-        val cpks = selection.selectedCpks(plan)
-        if (cpks.size == plan.cpks.size) return plan
+        val cpks = if (selection.cpkNames == null) {
+            plan.cpks
+        } else {
+            selection.selectedCpks(plan)
+        }
         val wanted = cpks.map { it.innerName.lowercase(Locale.US) }.toSet()
         val dp = plan.dpFileList?.let { scanned ->
             val entries = scanned.entries.filter {

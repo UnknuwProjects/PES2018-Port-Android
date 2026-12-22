@@ -42,6 +42,23 @@ class InstalledPatchContentsTest {
         DpFileListParser.parse(File(dir, "DpFileList.bin").readBytes())
 
     @Test
+    fun paddedShippedListIsNormalized() {
+        val dir = installed("padded")
+        val exact = File(dir, "DpFileList.bin").readBytes()
+        // A pack list padded far past its last record: the title reads
+        // it, checks the CPK names, and opens none of them.
+        File(dir, "DpFileList.bin").writeBytes(exact + ByteArray(2404))
+
+        val normalized = InstalledPatchContents.normalize(dir)
+
+        assertTrue(normalized != null && normalized.contentEquals(exact))
+        assertTrue(File(dir, "DpFileList.bin").readBytes().contentEquals(exact))
+        assertEquals(names, listed(dir).map { it.name })
+        // Already exact: nothing to do.
+        assertNull(InstalledPatchContents.normalize(dir))
+    }
+
+    @Test
     fun disablingPresentationKeepsFilesAndListOrder() {
         val dir = installed("disable")
         val before = listed(dir)
