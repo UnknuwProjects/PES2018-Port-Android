@@ -426,7 +426,7 @@
     <string name="exp_dynamic_depth">Estado de profundidade por desenho no Adreno</string>
     <string name="exp_dynamic_depth_hint">Define profundidade, stencil e culling por desenho, em vez de assá-los nos pipelines (o padrão da Qualcomm é assado).</string>
     <string name="exp_sync_large">Compilar pipelines grandes no quadro</string>
-    <string name="exp_sync_large_hint">Experimental, desligado por padrão. Pode construir o pipeline de um desenho grande bloqueado no quadro que precisa dele, com ritmo e limite para a sessão, e desiste se uma construção demorar demais. Vale no próximo início.</string>
+    <string name="exp_sync_large_hint">Ativado por padrão. Pode construir o pipeline de um desenho grande bloqueado no quadro que precisa dele, com ritmo e limite para a sessão, e desiste se uma construção demorar demais. Vale no próximo início.</string>
     <string name="section_testing">Testes</string>
     <string name="section_developer">Desenvolvedor</string>
     <string name="developer_tools">Ferramentas de desenvolvedor</string>

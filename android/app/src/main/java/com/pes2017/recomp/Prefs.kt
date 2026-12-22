@@ -329,7 +329,7 @@ class Prefs(context: Context) {
         get() = store.getBoolean(KEY_EXP_DYNAMIC_DEPTH, false)
         set(value) = store.edit().putBoolean(KEY_EXP_DYNAMIC_DEPTH, value).apply()
     var syncLargePipelines: Boolean
-        get() = store.getBoolean(KEY_EXP_SYNC_LARGE, false)
+        get() = store.getBoolean(KEY_EXP_SYNC_LARGE, true)
         set(value) = store.edit().putBoolean(KEY_EXP_SYNC_LARGE, value).apply()
 
     /** Show the frame before a lone black frame instead of it (PES17_BLACK_GUARD); reads every frame back, so it costs speed. */

@@ -426,7 +426,7 @@
     <string name="exp_dynamic_depth">Depth state per draw di Adreno</string>
     <string name="exp_dynamic_depth_hint">Mengatur depth, stencil, dan culling per draw, bukan di-bake ke pipeline (bawaan Qualcomm: di-bake).</string>
     <string name="exp_sync_large">Kompilasi pipeline besar saat frame berjalan</string>
-    <string name="exp_sync_large_hint">Eksperimental, nonaktif secara bawaan. Mengompilasi pipeline draw besar yang tertahan pada frame yang membutuhkannya, dengan batas waktu per sesi, dan berhenti jika kompilasi terlalu lama. Berlaku saat game dibuka berikutnya.</string>
+    <string name="exp_sync_large_hint">Aktif secara bawaan. Mengompilasi pipeline draw besar yang tertahan pada frame yang membutuhkannya, dengan batas waktu per sesi, dan berhenti jika kompilasi terlalu lama. Berlaku saat game dibuka berikutnya.</string>
     <string name="section_testing">Pengujian</string>
     <string name="section_developer">Developer</string>
     <string name="developer_tools">Alat Developer</string>
