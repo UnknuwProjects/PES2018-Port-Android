@@ -1083,6 +1083,7 @@ GUEST_HOOK(82A97400)
         // (beta-bf92438). The originals go back when mode 2 ends
         // (replay_skip::GateForce).
         std::lock_guard<std::mutex> latchLock(replayprobe::gSkipLatchMutex);
+        replayprobe::gGateForce.NoteMode(gate.mode);
         if (assist && gate.demo && !replayprobe::gGateForce.active)
         {
             if (probes) replayprobe::Snapshot(gate, "replay entry");
@@ -1093,7 +1094,7 @@ GUEST_HOOK(82A97400)
                      gate.phase, replay_skip::kControlPhase, gate.owner,
                      replayprobe::gGateForce.HeldOwner());
         }
-        if (replayprobe::gGateForce.Hold(assist, gate.mode))
+        if (replayprobe::gGateForce.Hold(assist, gate.mode, gate.phase))
             replayprobe::WriteGate(gate, replay_skip::kControlPhase,
                                    replayprobe::gGateForce.HeldOwner());
         else if (replayprobe::gGateForce.active)
@@ -1108,12 +1109,15 @@ GUEST_HOOK(82A97400)
                      "phase %u owner %u (assist off)",
                      phase, owner);
             }
-            else if (gate.mode != 2)
+            else if (gate.mode != 2 || gate.phase != phase)
             {
+                // Mode ended, or the title moved the phase itself
+                // (corner/half/full-time demo advancing): release
+                // without writing over its move.
                 replayprobe::gGateForce.Restore(gate.mode, gate.phase);
                 if (probes) LOGI("replaycensus: DEMO_SKIP control state released "
-                     "(was phase %u owner %u)",
-                     phase, owner);
+                     "(was phase %u owner %u, now mode %u phase %u)",
+                     phase, owner, gate.mode, gate.phase);
             }
         }
     }

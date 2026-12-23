@@ -148,6 +148,7 @@ namespace replay_skip
     struct GateForce
     {
         bool active = false;
+        bool spent = false; // released this demo stretch; do not re-arm
         uint32_t phase = 0; // originals, restored on expiry
         uint32_t owner = 0;
 
@@ -156,7 +157,7 @@ namespace replay_skip
         // values as the originals).
         void Arm(uint32_t mode, uint32_t phaseNow, uint32_t ownerNow)
         {
-            if (mode != 2 || active) return;
+            if (mode != 2 || active || spent) return;
             active = true;
             phase = phaseNow;
             owner = ownerNow;
@@ -165,9 +166,17 @@ namespace replay_skip
         // True while the gate should read phase 5 with the stable
         // owner: assist on and demo mode, press or no press. The
         // prompt is drawn (or not) at replay entry, before any press.
-        bool Hold(bool assistOn, uint32_t mode) const
+        // Only while the title still sits in the phase it entered in
+        // (or the forced 5): when the title itself moves the phase --
+        // corner, half-time and full-time demos advance through
+        // phases 1, 2 and 7 -- writing 5 back over its move wedges
+        // the transition with the players idle and the score overlay
+        // up (device log 2026-12-22, mode 2 phase 5 held over
+        // was 2/1, 2/2 and 2/7 for minutes). Its own move stands.
+        bool Hold(bool assistOn, uint32_t mode, uint32_t phaseNow) const
         {
-            return active && assistOn && mode == 2;
+            return active && assistOn && mode == 2 &&
+                   (phaseNow == kControlPhase || phaseNow == phase);
         }
 
         // The owner the gate reads while held: the title's own when
@@ -182,7 +191,17 @@ namespace replay_skip
         {
             if (!active) return false;
             active = false;
+            // Released inside the same demo stretch (the title moved
+            // its own phase): stay out until the stretch ends, or the
+            // next mapper call re-arms and wedges it again.
+            spent = mode == 2;
             return mode == 2 && phaseNow == kControlPhase;
+        }
+
+        // The demo stretch ended; the next replay may arm again.
+        void NoteMode(uint32_t mode)
+        {
+            if (mode != 2) spent = false;
         }
     };
 

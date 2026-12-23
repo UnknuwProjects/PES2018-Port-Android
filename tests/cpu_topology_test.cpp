@@ -161,6 +161,20 @@ namespace
         Check(cut.kind == TopologyKind::Clustered, "a cut-down mask still clusters");
         Check(cut.primeMask == 0x30, "prime is cut to the allowed big cores");
         Check(cut.workerMask == 0x0F, "workers keep the allowed little cores");
+        // Allowed mask keeps prime+performance but erases the worker
+        // cluster whole (the calling thread's own pin): the workers
+        // stay on their cluster instead of collapsing onto 4-6.
+        Freqs oneThreeFour;
+        Add(oneThreeFour, 0, 4, 2100000);
+        Add(oneThreeFour, 4, 3, 2800000);
+        Add(oneThreeFour, 7, 1, 3200000);
+        const auto pinned = Classify(oneThreeFour, 0xF0);
+        Check(pinned.primeMask == 0x80, "pinned 1+3+4 prime is core 7");
+        Check(pinned.perfMask == 0x70, "pinned 1+3+4 performance is 4-6");
+        Check(pinned.workerMask == 0x0F,
+              "pinned 1+3+4 workers keep the little cluster");
+        Check(cpu::PerformanceMask(pinned, false, false) == 0x7F,
+              "pinned 1+3+4 guest threads get cores 0-6");
         // No prime core allowed at all: nothing worth pinning.
         const auto none = Classify(freqs, 0x0F);
         Check(none.kind == TopologyKind::Unreadable, "no allowed prime core pins nothing");
@@ -185,19 +199,23 @@ namespace
         Check(PerformanceMask(narrow, false, false) != narrow.perfMask,
               "2+6 guest mask is wider than the old performance mask");
 
-        // 1+3+4: three performance cores are enough; unchanged.
+        // 1+3+4: three performance cores for some sixty guest threads
+        // plus a spinning yield loop wedged boot on the Xiaomi
+        // 2506BPN68G (2026-12-23); the guest threads get the worker
+        // cores too, main/consumer/presenter stay put.
         Freqs oneThreeFour;
         Add(oneThreeFour, 0, 4, 2100000);
         Add(oneThreeFour, 4, 3, 2800000);
         Add(oneThreeFour, 7, 1, 3200000);
         const auto mid = Classify(oneThreeFour);
-        Check(PerformanceMask(mid, false, false) == mid.perfMask,
-              "1+3+4 guest threads stay on the performance cluster");
+        Check(PerformanceMask(mid, false, false) ==
+                  (mid.perfMask | mid.workerMask),
+              "1+3+4 guest threads also get the worker cores");
         Check(PerformanceMask(mid, true, false) ==
                   (mid.perfMask | mid.workerMask),
               "wide still adds the worker cores on 1+3+4");
         Check(PerformanceMask(mid, false, true) ==
-                  (mid.perfMask | mid.primeMask),
+                  (mid.perfMask | mid.workerMask | mid.primeMask),
               "big still adds the prime core on 1+3+4");
 
         // 4+4: four performance cores; unchanged.

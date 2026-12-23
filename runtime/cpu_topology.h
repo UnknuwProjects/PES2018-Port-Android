@@ -96,8 +96,18 @@ namespace cpu
         topo.primeMask &= allowedMask;
         if (!selfPinned)
         {
-            topo.perfMask &= allowedMask;
-            topo.workerMask &= allowedMask;
+            // A cut that erases a whole cluster while keeping the
+            // faster ones is the same self-pin one cluster down: the
+            // calling thread already sits on prime+performance, so
+            // the worker cluster reads as forbidden and every role
+            // collapses onto three cores (Xiaomi 2506BPN68G log
+            // 2026-12-23: prime 7, performance/guest/worker all 4-6,
+            // boot wedged before the menu with a guest thread spinning
+            // NtYieldExecution millions of times). Keep a cluster the
+            // cut erases whole; if it really is a restriction,
+            // sched_setaffinity refuses and the caller logs it once.
+            if (topo.perfMask & allowedMask) topo.perfMask &= allowedMask;
+            if (topo.workerMask & allowedMask) topo.workerMask &= allowedMask;
         }
         if (!topo.primeMask)
         {
@@ -123,7 +133,7 @@ namespace cpu
     }
 
     // Where the guest threads and the command recorder may run. The
-    // performance mask alone, unless it is two cores or fewer with a
+    // performance mask alone, unless it is three cores or fewer with a
     // real worker cluster beside it: on a 2+6 part that pinned some
     // sixty guest threads, the recorder, the ring consumer, the
     // presenter and the main thread onto the big pair while six cores
@@ -137,7 +147,7 @@ namespace cpu
     inline uint32_t PerformanceMask(const Topology& topo, bool wide, bool big)
     {
         uint32_t mask = topo.perfMask ? topo.perfMask : topo.primeMask;
-        const bool narrow = CoreCount(mask) <= 2 &&
+        const bool narrow = CoreCount(mask) <= 3 &&
                             topo.workerMask && topo.workerMask != mask &&
                             CoreCount(topo.workerMask) >= 4;
         if ((wide || narrow) && topo.workerMask != mask)

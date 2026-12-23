@@ -110,19 +110,31 @@ int main()
     // for the whole mode 2 stretch with a stable owner and the
     // originals restored after -- unless the title moved on itself.
     GateForce force;
-    Check(!force.Hold(true, 2), "unarmed force holds nothing");
+    Check(!force.Hold(true, 2, 1), "unarmed force holds nothing");
     force.Arm(1, 0, 255);
     Check(!force.active, "live play never arms the force");
     force.Arm(2, 1, 255);
-    Check(force.Hold(true, 2), "mode 2 holds the gate from entry");
+    Check(force.Hold(true, 2, 1), "mode 2 holds the gate from entry");
+    Check(force.Hold(true, 2, 5), "forced phase 5 keeps holding");
+    Check(!force.Hold(true, 2, 2), "title advancing to phase 2 is not overwritten");
+    Check(!force.Hold(true, 2, 7), "title advancing to phase 7 is not overwritten");
     Check(force.HeldOwner() == 0, "unregistered owner reads stable 0");
-    Check(!force.Hold(true, 3), "live mode holds nothing");
-    Check(!force.Hold(false, 2), "assist off holds nothing");
+    Check(!force.Hold(true, 3, 1), "live mode holds nothing");
+    Check(!force.Hold(false, 2, 1), "assist off holds nothing");
+    // Title advanced its own phase: release, and do not re-arm in the
+    // same demo stretch.
+    Check(!force.Restore(2, 2), "title phase move is not restored over");
+    force.Arm(2, 2, 255);
+    Check(!force.active, "released gate does not re-arm mid-demo");
+    force.NoteMode(1);
+    force.Arm(2, 1, 255);
+    Check(force.active, "next demo stretch may arm again");
     force.Arm(2, kControlPhase, 10);
     Check(force.phase == 1 && force.owner == 255,
           "second press keeps the originals");
     Check(force.Restore(2, kControlPhase), "expiry in forced state restores");
     Check(!force.active, "restore disarms");
+    force.NoteMode(1);
     force.Arm(2, 1, 255);
     Check(!force.Restore(3, 1), "skip landed: title state stands");
     force.Arm(2, 1, 255);
