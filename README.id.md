@@ -121,9 +121,11 @@ mengubah salah satunya sesudah itu membuatnya jadi Kustom.
    untuk aplikasi yang dipasang di luar Play Store.
 2. Buka aplikasinya dan pilih folder tempat game-mu berada, atau file
    ISO-nya langsung.
-3. Di HP Mali, buka layar **Driver** dan unduh **MaliSX2** — di kebanyakan
-   GPU Mali dia terasa jauh lebih mulus daripada driver bawaan.
-4. Ketuk **Kick Off** dan main. Panel pause terbuka di tengah pertandingan;
+3. Buka **Driver grafis** untuk melihat driver yang tersedia. Pilih driver yang ingin dipakai.
+   - **Mali-G57, G68, G77, G78** — kalau **MaliSX2** belum ada di daftar, ketuk **Unduh driver**.
+   - **Adreno** — kalau sudah punya ZIP Turnip yang cocok dari sumber tepercaya, ketuk **Impor driver (.zip)** dan pilih ZIP tanpa mengekstraknya. Kalau kamu pakai [Driver Driver](https://github.com/chosen-man/driver-driver/blob/main/docs/start/id.md), cek folder kreatornya.
+   - Setelah diimpor, driver langsung terpilih. Untuk kembali ke **Driver bawaan HP**, ketuk baris pertama.
+4. Ketuk **MAIN** untuk mulai. Panel pause terbuka di tengah pertandingan;
    preset Hemat performa ada di tab Performa-nya.
 
 ## Periksa unduhanmu

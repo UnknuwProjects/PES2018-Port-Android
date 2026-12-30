@@ -129,9 +129,11 @@ vez; mudar qualquer uma depois a transforma em Personalizada.
    que é normal para apps instalados fora da Play Store.
 2. Abra o app e escolha a pasta onde está o seu jogo, ou o próprio arquivo
    ISO.
-3. Num celular Mali, abra a tela **Driver** e baixe o **MaliSX2** — na
-   maioria das GPUs Mali ele é bem mais suave que o driver de fábrica.
-4. Toque em **Kick Off** e jogue. O painel de pausa abre durante a partida;
+3. Abra **Driver gráfico** para ver os drivers disponíveis e escolher qual usar.
+   - **Mali-G57, G68, G77, G78** — se o **MaliSX2** ainda não estiver na lista, toque em **Baixar um driver**.
+   - **Adreno** — se você já tem um ZIP do Turnip compatível de uma fonte confiável, toque em **Importar um driver (.zip)** e escolha o ZIP sem descompactar. Se salvou pelo [Driver Driver](https://github.com/chosen-man/driver-driver/blob/main/docs/start/pt-BR.md), procure na pasta do criador.
+   - O driver importado já fica selecionado. Para voltar a usar **O driver do celular**, toque na primeira linha.
+4. Toque em **JOGAR** para começar. O painel de pausa abre durante a partida;
    o preset de economia fica na aba Desempenho dele.
 
 ## Verifique o seu download

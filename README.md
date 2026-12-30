@@ -120,9 +120,11 @@ any of them afterwards makes it Custom.
    app installed outside the Play Store.
 2. Open the app and choose the folder where your game lives, or the ISO file
    itself.
-3. On a Mali phone, open the **Driver** screen and download **MaliSX2** —
-   on most Mali GPUs it is noticeably smoother than the built-in driver.
-4. Tap **Kick Off** and play. The pause panel opens during a match; the
+3. Open **Graphics driver** to see what’s available and choose a driver.
+   - **Mali-G57, G68, G77, G78** — if **MaliSX2** isn’t listed yet, tap **Download a driver**.
+   - **Adreno** — if you have a compatible Turnip ZIP from a trusted source, tap **Import a driver (.zip)** and pick the ZIP without unpacking it. If you saved it with [Driver Driver](https://github.com/chosen-man/driver-driver/blob/main/docs/start/en.md), look in the creator’s folder.
+   - Importing a driver selects it. To switch back, tap the first row, **The phone's own driver**.
+4. Tap **KICK OFF** to start. The pause panel opens during a match; the
    performance saver preset is on its Performance tab.
 
 ## Verify your download
